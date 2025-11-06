@@ -16,21 +16,21 @@
 # used in shell scripts like build.sh, publish.sh, etc
 
 abslVersion=20230802.1
-antlrVersion=4.9.2
-arrowVersion=13.0.0
+antlrVersion=4.9.3
+arrowVersion=20.0.0
 catch2Version=2.13.8
-cmakeVersion=3.30.5
+cmakeVersion=3.31.6
 cudaVersion=12.6.1
 eigenVersion=3.4.0
-grpcVersion=1.38.0
+grpcVersion=1.71.0
 hwlocVersion=2.9.3
-nlohmannjsonVersion=3.10.5
+nlohmannjsonVersion=3.12.0
 openBlasVersion=0.3.23
 openMPIVersion=4.1.5
-papiVersion=7.0.1
+papiVersion=7.1.0
 # temporarily (2024-10-03) use tip of default branch for spdlog due to compilation issue of latest
 # release 1.14.1 in combination with external fmt 11.0.2
-spdlogVersion=e593f6695c6065e6b345fe2862f04a519ed484e0
+spdlogVersion=1.15.2
 ubuntuVersion=24.04
 hawqVersion=3.0.0.0
 liburingVersion=2.7

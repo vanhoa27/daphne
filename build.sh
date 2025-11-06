@@ -60,7 +60,7 @@ function printHelp {
     echo "  --fpgaopencl      Compile with support for Intel PAC D5005 FPGA"
     echo "  --mpi             Compile with support for MPI"
     echo "  --hdfs            Compile with support for HDFS"
-    echo "  --io_uring        Compile with support for io_uring"
+    echo "  --io-uring        Compile with support for io_uring"
     echo "  --no-papi         Compile without support for PAPI"
 }
 
@@ -764,7 +764,7 @@ if [ $WITH_DEPS -gt 0 ]; then
     #------------------------------------------------------------------------------
     # nlohmann/json (library for JSON parsing)
     #------------------------------------------------------------------------------
-    nlohmannjsonDirName=nlohmannjson
+    nlohmannjsonDirName=nlohmann
     nlohmannjsonSingleHeaderName=json.hpp
     dep_nlohmannjson=("nlohmannjson_v${nlohmannjsonVersion}" "v1")
 
@@ -1109,7 +1109,8 @@ daphne_msg "Build Daphne"
 
 cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVersion" \
     -DCMAKE_PREFIX_PATH="$installPrefix" \
-    $BUILD_CUDA $BUILD_FPGAOPENCL $BUILD_DEBUG $BUILD_MPI $BUILD_HDFS $BUILD_PAPI
+    $BUILD_CUDA $BUILD_FPGAOPENCL $BUILD_DEBUG $BUILD_MPI $BUILD_HDFS $BUILD_PAPI \
+    $EXTRA_CMAKE_FLAGS
 
 cmake --build "$daphneBuildDir" --target "$target"
 

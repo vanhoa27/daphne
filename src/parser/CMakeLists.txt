@@ -64,6 +64,9 @@ else()
 	message(FATAL_ERROR "ANTLR jar file not found")
 endif()
 
+# include utf8cpp, required for nixpkgs build of antlr4 (for utf8 support)
+find_package(utf8cpp)
+
 # *****************************************************************************
 
 include(GNUInstallDirs) # for ${CMAKE_INSTALL_LIBDIR}

@@ -45,6 +45,22 @@ cmake_policy(SET CMP0116 OLD)
 # Related to MLIR/LLVM
 # *****************************************************************************
 
+# From https://github.com/llvm/llvm-project/pull/150987/files
+# Patch: define dummy mlir-tblgen target for TableGen.cmake
+if(DEFINED MLIR_TABLEGEN_EXE AND NOT TARGET mlir-tblgen)
+  add_executable(mlir-tblgen IMPORTED GLOBAL)
+  set_target_properties(mlir-tblgen PROPERTIES
+    IMPORTED_LOCATION "${MLIR_TABLEGEN_EXE}"
+  )
+endif()
+
+if(DEFINED MLIR_TABLEGEN_EXE AND NOT TARGET MLIR-TBLGen)
+  add_executable(MLIR-TBLGen IMPORTED GLOBAL)
+  set_target_properties(MLIR-TBLGen PROPERTIES
+    IMPORTED_LOCATION "${MLIR_TABLEGEN_EXE}"
+  )
+endif()
+
 find_package(MLIR REQUIRED CONFIG)
 
 message(STATUS "Using MLIRConfig.cmake in: ${MLIR_DIR}")
@@ -162,6 +178,12 @@ endif()
 
 find_package(Arrow REQUIRED)
 find_package(Parquet REQUIRED)
+
+# the runtime depends on nlohmann json but cmake doesn't check it and misses pkg-config flags
+# the assumption is apparently that it installed system wide
+find_package(nlohmann_json REQUIRED)
+# we just make it globally available, patching each CMakeLists.txt is just pain
+link_libraries(nlohmann_json::nlohmann_json)
 
 # support for Eigen library
 find_package (Eigen3 REQUIRED)
