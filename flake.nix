@@ -44,6 +44,8 @@
           pkgs.cmake
           pkgs.gnumake
           pkgs.llvmPackages.bintools
+          pkgs.llvmPackages.clang
+          pkgs.llvmPackages.clang-tools
           pkgs.lbzip2
           pkgs.ninja
           pkgs.jre_minimal
