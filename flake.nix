@@ -37,9 +37,6 @@
           pkgs.cmakeCurses
           pkgs.cmake
           pkgs.gnumake
-          pkgs.llvmPackages_21.bintools
-          pkgs.llvmPackages_21.clang
-          pkgs.llvmPackages_21.clang-tools
           pkgs.lbzip2
           pkgs.ninja
           pkgs.jre_minimal
@@ -51,6 +48,9 @@
           llvm
           mlir
           tblgen
+          clang
+          clang-tools
+          bintools
           ;
       };
 
