@@ -4,6 +4,7 @@
   inputs = {
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable"; # for nlohmann_json 3.12.x
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.05"; # for everything else
+    nixpkgs-llvm.url = "github:nixos/nixpkgs/e7a609e865e1cc8d2ca543574a2a2b9ca3386c04"; # for llvm 21.1.0
   };
 
   outputs =
@@ -11,6 +12,7 @@
       self,
       nixpkgs,
       nixpkgs-unstable,
+      nixpkgs-llvm,
     }:
     let
       forEach =
@@ -35,62 +37,68 @@
           pkgs.cmakeCurses
           pkgs.cmake
           pkgs.gnumake
-          pkgs.llvmPackages.bintools
-          pkgs.llvmPackages.clang
-          pkgs.llvmPackages.clang-tools
+          pkgs.llvmPackages_21.bintools
+          pkgs.llvmPackages_21.clang
+          pkgs.llvmPackages_21.clang-tools
           pkgs.lbzip2
           pkgs.ninja
           pkgs.jre_minimal
           pkgs.python3
         ];
 
-      libraries = pkgs: [
-        pkgs.protobuf
-        pkgs.grpc
+      llvmPkgs = pkgs: {
+        inherit (nixpkgs-llvm.legacyPackages.${pkgs.system}.llvmPackages_21)
+          llvm
+          mlir
+          tblgen
+          ;
+      };
 
-        pkgs.utf8cpp # transitive dep of antlr4_9
-        pkgs.antlr4_9
-        (pkgs.antlr4_9.runtime.cpp.overrideAttrs (old: {
-          cmakeFlags = (lib.optionals (old ? cmakeFlags) old.cmakeFlags) ++ [
-            # include cmake install files
-            (lib.cmakeBool "ANTLR4_INSTALL" true)
-          ];
-        }))
+      libraries =
+        pkgs:
+        [
+          pkgs.protobuf
+          pkgs.grpc
 
-        nixpkgs-unstable.legacyPackages.${pkgs.system}.nlohmann_json
-        pkgs.fmt_11
+          pkgs.utf8cpp # transitive dep of antlr4_9
+          pkgs.antlr4_9
+          (pkgs.antlr4_9.runtime.cpp.overrideAttrs (old: {
+            cmakeFlags = (lib.optionals (old ? cmakeFlags) old.cmakeFlags) ++ [
+              # include cmake install files
+              (lib.cmakeBool "ANTLR4_INSTALL" true)
+            ];
+          }))
 
-        pkgs.papi
-        pkgs.mpi # openmpi
-        (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
-        pkgs.hwloc
-        pkgs.eigen # ~ eigen3
-        pkgs.arrow-cpp
-        pkgs.libuuid
-        pkgs.liburing
-        # pkgs.hadoop # for hdfs3, required for --hdfs
-        pkgs.libffi
-        pkgs.openblasCompat
-        pkgs.zlib
-        pkgs.bzip2
-        pkgs.libxml2
-        pkgs.pkg-config
-        pkgs.openssl
+          nixpkgs-unstable.legacyPackages.${pkgs.system}.nlohmann_json
+          pkgs.fmt_11
 
-        pkgs.ccache
+          pkgs.papi
+          pkgs.mpi # openmpi
+          (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
+          pkgs.hwloc
+          pkgs.eigen # ~ eigen3
+          pkgs.arrow-cpp
+          pkgs.libuuid
+          pkgs.liburing
+          # pkgs.hadoop # for hdfs3, required for --hdfs
+          pkgs.libffi
+          pkgs.openblasCompat
+          pkgs.zlib
+          pkgs.bzip2
+          pkgs.libxml2
+          pkgs.pkg-config
+          pkgs.openssl
 
-        # llvm
-        pkgs.llvmPackages_21.mlir
-        pkgs.llvmPackages_21.llvm
-        pkgs.llvmPackages_21.tblgen
-      ];
+          pkgs.ccache
+        ]
+        ++ (builtins.attrValues (llvmPkgs pkgs));
 
       cmakeFlags =
         pkgs:
         builtins.concatStringsSep " " [
           "-DANTLR4_JAR_LOCATION=$(echo ${pkgs.antlr4_9}/share/java/*.jar)"
-          (lib.cmakeFeature "MLIR_DIR" "${pkgs.llvmPackages_21.mlir.dev}/lib/cmake/mlir")
-          (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${pkgs.llvmPackages_21.tblgen}/bin/mlir-tblgen")
+          (lib.cmakeFeature "MLIR_DIR" "${(llvmPkgs pkgs).mlir.dev}/lib/cmake/mlir")
+          (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${(llvmPkgs pkgs).tblgen}/bin/mlir-tblgen")
           (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
         ];
     in
