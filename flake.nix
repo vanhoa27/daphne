@@ -2,7 +2,6 @@
   description = "daphne";
 
   inputs = {
-    nixpkgs-llvm.url = "github:Chaostheorie/nixpkgs/cr-llvm-17-backport"; # for llvmPackages_17
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable"; # for nlohmann_json 3.12.x
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.05"; # for everything else
   };
@@ -11,7 +10,6 @@
     {
       self,
       nixpkgs,
-      nixpkgs-llvm,
       nixpkgs-unstable,
     }:
     let
@@ -29,12 +27,6 @@
       # Why do they not keep their LLVM updated or at least depend on a fixed release?
       # As far as the lecturer said, cause they don't care/see it as a priority.
       # Just keep it all in a container and don't look to closely at what you are actually depending on, eh?
-      llvm = pkgs: {
-        inherit (nixpkgs-llvm.legacyPackages.${pkgs.system}.llvmPackages_17)
-          mlir
-          llvm
-          ;
-      };
 
       packages =
         pkgs:
@@ -52,49 +44,53 @@
           pkgs.python3
         ];
 
-      libraries =
-        pkgs:
-        [
-          pkgs.protobuf
-          pkgs.grpc
+      libraries = pkgs: [
+        pkgs.protobuf
+        pkgs.grpc
 
-          pkgs.utf8cpp # transitive dep of antlr4_9
-          pkgs.antlr4_9
-          (pkgs.antlr4_9.runtime.cpp.overrideAttrs (old: {
-            cmakeFlags = (lib.optionals (old ? cmakeFlags) old.cmakeFlags) ++ [
-              # include cmake install files
-              (lib.cmakeBool "ANTLR4_INSTALL" true)
-            ];
-          }))
+        pkgs.utf8cpp # transitive dep of antlr4_9
+        pkgs.antlr4_9
+        (pkgs.antlr4_9.runtime.cpp.overrideAttrs (old: {
+          cmakeFlags = (lib.optionals (old ? cmakeFlags) old.cmakeFlags) ++ [
+            # include cmake install files
+            (lib.cmakeBool "ANTLR4_INSTALL" true)
+          ];
+        }))
 
-          nixpkgs-unstable.legacyPackages.${pkgs.system}.nlohmann_json
-          pkgs.fmt_11
+        nixpkgs-unstable.legacyPackages.${pkgs.system}.nlohmann_json
+        pkgs.fmt_11
 
-          pkgs.papi
-          pkgs.mpi # openmpi
-          (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
-          pkgs.hwloc
-          pkgs.eigen # ~ eigen3
-          pkgs.arrow-cpp
-          pkgs.libuuid
-          pkgs.liburing
-          # pkgs.hadoop # for hdfs3, required for --hdfs
-          pkgs.libffi
-          pkgs.openblasCompat
-          pkgs.zlib
-          pkgs.bzip2
-          pkgs.libxml2
-          pkgs.pkg-config
-          pkgs.openssl
-        ]
-        ++ (builtins.attrValues (llvm pkgs));
+        pkgs.papi
+        pkgs.mpi # openmpi
+        (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
+        pkgs.hwloc
+        pkgs.eigen # ~ eigen3
+        pkgs.arrow-cpp
+        pkgs.libuuid
+        pkgs.liburing
+        # pkgs.hadoop # for hdfs3, required for --hdfs
+        pkgs.libffi
+        pkgs.openblasCompat
+        pkgs.zlib
+        pkgs.bzip2
+        pkgs.libxml2
+        pkgs.pkg-config
+        pkgs.openssl
+
+        pkgs.ccache
+
+        # llvm
+        pkgs.llvmPackages_21.mlir
+        pkgs.llvmPackages_21.llvm
+        pkgs.llvmPackages_21.tblgen
+      ];
 
       cmakeFlags =
         pkgs:
         builtins.concatStringsSep " " [
           "-DANTLR4_JAR_LOCATION=$(echo ${pkgs.antlr4_9}/share/java/*.jar)"
-          (lib.cmakeFeature "MLIR_DIR" "${(llvm pkgs).mlir.dev}/lib/cmake/mlir")
-          (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${(llvm pkgs).mlir}/bin/mlir-tblgen")
+          (lib.cmakeFeature "MLIR_DIR" "${pkgs.llvmPackages_21.mlir.dev}/lib/cmake/mlir")
+          (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${pkgs.llvmPackages_21.tblgen}/bin/mlir-tblgen")
           (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
         ];
     in
@@ -102,6 +98,7 @@
       devShells = forEach (
         system: pkgs: {
           default = pkgs.mkShell {
+            stdenv = pkgs.ccacheStdenv;
             packages = packages pkgs;
 
             shellHook = ''
@@ -109,6 +106,8 @@
 
               export EXTRA_CMAKE_FLAGS="${cmakeFlags pkgs}"
               export DAPHNE_ROOT=$PWD 
+              export CC=${lib.getExe' pkgs.ccacheWrapper "cc"}
+              export CXX=${lib.getExe' pkgs.ccacheWrapper "c++"}
             '';
           };
         }

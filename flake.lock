@@ -16,22 +16,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-llvm": {
-      "locked": {
-        "lastModified": 1762354997,
-        "narHash": "sha256-7uepBElyn9ephXuElPvyjEUkBH64POyhqXIgCfpweGI=",
-        "owner": "Chaostheorie",
-        "repo": "nixpkgs",
-        "rev": "90603414a5c26fa05953b4394e90a93a6a4c9128",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Chaostheorie",
-        "ref": "cr-llvm-17-backport",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
     "nixpkgs-unstable": {
       "locked": {
         "lastModified": 1762111121,
@@ -51,7 +35,6 @@
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
-        "nixpkgs-llvm": "nixpkgs-llvm",
         "nixpkgs-unstable": "nixpkgs-unstable"
       }
     }
