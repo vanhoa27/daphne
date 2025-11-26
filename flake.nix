@@ -34,6 +34,9 @@
         pkgs:
         (libraries pkgs)
         ++ [
+          pkgs.clang-tools
+          pkgs.clang
+          pkgs.bintools
           pkgs.cmakeCurses
           pkgs.cmake
           pkgs.gnumake
@@ -48,15 +51,13 @@
           llvm
           mlir
           tblgen
-          clang
-          clang-tools
-          bintools
           ;
       };
 
       libraries =
         pkgs:
-        [
+        (builtins.attrValues (llvmPkgs pkgs))
+        ++ [
           pkgs.protobuf
           pkgs.grpc
 
@@ -71,6 +72,7 @@
 
           nixpkgs-unstable.legacyPackages.${pkgs.system}.nlohmann_json
           pkgs.fmt_11
+          pkgs.catch2
 
           pkgs.papi
           (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
@@ -89,14 +91,14 @@
           pkgs.openssl
 
           pkgs.ccache
-        ]
-        ++ (builtins.attrValues (llvmPkgs pkgs));
+        ];
 
       cmakeFlags =
         pkgs:
         builtins.concatStringsSep " " [
           "-DANTLR4_JAR_LOCATION=$(echo ${pkgs.antlr4_9}/share/java/*.jar)"
           (lib.cmakeFeature "MLIR_DIR" "${(llvmPkgs pkgs).mlir.dev}/lib/cmake/mlir")
+          (lib.cmakeBool "CATCH_SYS" true)
           (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${(llvmPkgs pkgs).tblgen}/bin/mlir-tblgen")
           (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
         ];
