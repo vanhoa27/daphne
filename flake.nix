@@ -73,7 +73,6 @@
           pkgs.fmt_11
 
           pkgs.papi
-          pkgs.mpi # openmpi
           (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
           pkgs.hwloc
           pkgs.eigen # ~ eigen3

@@ -2,12 +2,16 @@
 
 Changelog from upstream daphne for BLE project.
 
-## 2025/11/06 - Nix flake support, GCC 14 & bug fixes
+## Docs
+
+### Build instructions
+
+- With nix, enter the devshell: `nix develop`
+- And build daphne: `bash build.sh --no-deps --io-uring`
+
+## 2025/11/26 - Nix flake support, GCC 14 & bug fixes
 
 - Adds a nix devshell as alternative to downloading & building all third party dependencies
-  - Daphne requires a specific LLVM snapshot which was not available in nixpkgs.
-    The nixpkgs patches for LLVM 17 were backports for this snapshot in `github:Chaostheorie/nixpkgs/cr-llvm-17-backport` as `llvmPackages_17`.
-    The nix cache at `https://cache.cobalt.rocks/central` will serve a cached version of this for `x86_64-linux`.
   - cmake build configuration was updated to work with current dependency versions
     - utf8cpp is required for full antlr4_shared features, added as dep
     - `nlohmann` was added to cmake configuration, currently only with `link_libraries` pending proper integration for each target
