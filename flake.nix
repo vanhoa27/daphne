@@ -101,6 +101,7 @@
           (lib.cmakeBool "CATCH_SYS" true)
           (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${(llvmPkgs pkgs).tblgen}/bin/mlir-tblgen")
           (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
+          (lib.cmakeFeature "CATCH_DIR" "${pkgs.catch2}/include")
         ];
     in
     {

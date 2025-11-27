@@ -13,7 +13,12 @@
 # limitations under the License.
 
 include_directories(${PROJECT_SOURCE_DIR}/test)
+
+if (CATCH_DIR)
+include_directories(${CATCH_DIR}/catch2) # for "catch.hpp"
+else()
 include_directories(${PROJECT_SOURCE_DIR}/thirdparty/catch2) # for "catch.hpp"
+endif()
 
 set(TEST_SOURCES
         run_tests.h
