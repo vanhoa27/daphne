@@ -56,7 +56,7 @@
         pkgs:
         (builtins.attrValues (llvmPkgs pkgs))
         ++ [
-          pkgs.protobuf_32
+          pkgs.protobuf_30
           pkgs.grpc
 
           pkgs.utf8cpp # transitive dep of antlr4_9
