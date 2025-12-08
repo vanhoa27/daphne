@@ -2,6 +2,12 @@
 
 Changelog from upstream daphne for BLE project.
 
+## Tasks
+
+- Daphne DSL, matrix multiplication
+- Tests fuer Korrektheit der Matrix multiplication
+- Baseline etablieren und bencharmk framework entwickeln/auswaehlen
+
 ## Docs
 
 ### Build instructions

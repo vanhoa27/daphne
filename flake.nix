@@ -3,6 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11"; # for everything else
+    nixpkgs-oldstable.url = "github:nixos/nixpkgs/nixos-25.05"; # for grpc
     nixpkgs-llvm.url = "github:nixos/nixpkgs/e7a609e865e1cc8d2ca543574a2a2b9ca3386c04"; # for llvm 21.1.0
   };
 
@@ -11,6 +12,7 @@
       self,
       nixpkgs,
       nixpkgs-llvm,
+      nixpkgs-oldstable,
     }:
     let
       forEach =
@@ -56,8 +58,8 @@
         pkgs:
         (builtins.attrValues (llvmPkgs pkgs))
         ++ [
-          pkgs.protobuf_30
-          pkgs.grpc
+          pkgs.protobuf_31 # for arrow
+          nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.grpc
 
           pkgs.utf8cpp # transitive dep of antlr4_9
           pkgs.antlr4_9
