@@ -2,8 +2,7 @@
   description = "daphne";
 
   inputs = {
-    nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable"; # for nlohmann_json 3.12.x
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-25.05"; # for everything else
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11"; # for everything else
     nixpkgs-llvm.url = "github:nixos/nixpkgs/e7a609e865e1cc8d2ca543574a2a2b9ca3386c04"; # for llvm 21.1.0
   };
 
@@ -11,7 +10,6 @@
     {
       self,
       nixpkgs,
-      nixpkgs-unstable,
       nixpkgs-llvm,
     }:
     let
@@ -47,7 +45,7 @@
         ];
 
       llvmPkgs = pkgs: {
-        inherit (nixpkgs-llvm.legacyPackages.${pkgs.system}.llvmPackages_21)
+        inherit (nixpkgs-llvm.legacyPackages.${pkgs.stdenv.hostPlatform.system}.llvmPackages_21)
           llvm
           mlir
           tblgen
@@ -70,7 +68,7 @@
             ];
           }))
 
-          nixpkgs-unstable.legacyPackages.${pkgs.system}.nlohmann_json
+          pkgs.nlohmann_json
           pkgs.fmt_11
           pkgs.catch2
 
@@ -98,7 +96,6 @@
         builtins.concatStringsSep " " [
           "-DANTLR4_JAR_LOCATION=$(echo ${pkgs.antlr4_9}/share/java/*.jar)"
           (lib.cmakeFeature "MLIR_DIR" "${(llvmPkgs pkgs).mlir.dev}/lib/cmake/mlir")
-          (lib.cmakeBool "CATCH_SYS" true)
           (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${(llvmPkgs pkgs).tblgen}/bin/mlir-tblgen")
           (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
           (lib.cmakeFeature "CATCH_DIR" "${pkgs.catch2}/include")

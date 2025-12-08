@@ -9,7 +9,17 @@ Changelog from upstream daphne for BLE project.
 - With nix, enter the devshell: `nix develop`
 - And build daphne: `bash build.sh --no-deps --io-uring`
 
-## 2025/11/26 - Nix flake support, GCC 14 & bug fixes
+## Changelog
+
+### 2025/12/08
+
+- Switch to NixOS 25.11 for the flake, this notably removes the dependency on nixos-unstable
+
+### 2025/12/05 - Test builds
+
+- Builds with tests are now supported, this required adjustements of the cmake config to include an explicit dependency on catch2
+
+### 2025/11/26 - Nix flake support, GCC 14 & bug fixes
 
 - Adds a nix devshell as alternative to downloading & building all third party dependencies
   - cmake build configuration was updated to work with current dependency versions
