@@ -4,9 +4,9 @@ Changelog from upstream daphne for BLE project.
 
 ## Tasks
 
-- Daphne DSL, matrix multiplication
-- Tests fuer Korrektheit der Matrix multiplication
-- Baseline etablieren und bencharmk framework entwickeln/auswaehlen
+- Hoa: Daphne DSL, matrix multiplication
+- Elias: Tests fuer Korrektheit der Matrix multiplication
+- Cobalt: Baseline etablieren und bencharmk framework entwickeln/auswaehlen
 
 ## Docs
 
