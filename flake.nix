@@ -58,8 +58,9 @@
         pkgs:
         (builtins.attrValues (llvmPkgs pkgs))
         ++ [
-          pkgs.protobuf_31 # for arrow
+          nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.protobuf_30 # for arrow
           nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.grpc
+          pkgs.abseil-cpp
 
           pkgs.utf8cpp # transitive dep of antlr4_9
           pkgs.antlr4_9
