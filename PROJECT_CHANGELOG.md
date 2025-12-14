@@ -13,7 +13,7 @@ Changelog from upstream daphne for BLE project.
 ### Build instructions
 
 - With nix, enter the devshell: `nix develop`
-- And build daphne: `bash build.sh --no-deps --io-uring`
+- And build daphne: `bash build.sh --no-deps --io-uring --debug --target all`
 
 ## Changelog
 

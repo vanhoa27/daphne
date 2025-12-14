@@ -49,9 +49,13 @@
       llvmPkgs = pkgs: {
         inherit (nixpkgs-llvm.legacyPackages.${pkgs.stdenv.hostPlatform.system}.llvmPackages_21)
           llvm
-          mlir
           tblgen
+          mlir
           ;
+
+        # mlir =
+        #   nixpkgs-llvm.legacyPackages.${pkgs.stdenv.hostPlatform.system}.llvmPackages_21.mlir.override
+        #     { devExtraCmakeFlags = [ (lib.cmakeBool "LLVM_ENABLE_RTTI" true) ]; };
       };
 
       libraries =
@@ -107,9 +111,9 @@
     {
       devShells = forEach (
         system: pkgs: {
-          default = pkgs.mkShell {
-            stdenv = pkgs.ccacheStdenv;
+          default = pkgs.mkShell.override { stdenv = pkgs.ccacheStdenv; } {
             packages = packages pkgs;
+            hardeningDisable = [ "all" ];
 
             shellHook = ''
               export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath (libraries pkgs)}:$LD_LIBRARY_PATH
