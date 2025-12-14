@@ -32,10 +32,8 @@
 
       packages =
         pkgs:
-        (libraries pkgs)
-        ++ [
+        [
           pkgs.clang-tools
-          pkgs.clang
           pkgs.bintools
           pkgs.cmakeCurses
           pkgs.compdb
@@ -45,7 +43,8 @@
           pkgs.ninja
           pkgs.jre_minimal
           pkgs.python3
-        ];
+        ]
+        ++ (libraries pkgs);
 
       llvmPkgs = pkgs: {
         inherit (nixpkgs-llvm.legacyPackages.${pkgs.stdenv.hostPlatform.system}.llvmPackages_21)
