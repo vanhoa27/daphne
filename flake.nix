@@ -38,6 +38,7 @@
           pkgs.clang
           pkgs.bintools
           pkgs.cmakeCurses
+          pkgs.compdb
           pkgs.cmake
           pkgs.gnumake
           pkgs.lbzip2
@@ -85,6 +86,7 @@
           pkgs.eigen # ~ eigen3
           pkgs.arrow-cpp
           pkgs.libuuid
+          pkgs.libcxx
           pkgs.liburing
           # pkgs.hadoop # for hdfs3, required for --hdfs
           pkgs.libffi
