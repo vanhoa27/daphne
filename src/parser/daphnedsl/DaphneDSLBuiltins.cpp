@@ -937,6 +937,17 @@ antlrcpp::Any DaphneDSLBuiltins::build(mlir::Location loc, const std::string &fu
         mlir::Value vec = args[1];
         return CompilerUtils::retValWithInferredType(builder.create<GemvOp>(loc, utils.unknownType, mat, vec));
     }
+    // NOTE: we add this for now as a builtin function; later when integrating directly into the runtime,
+    // we should probably remove this.
+    if (func == "matMul") { // gemm
+        checkNumArgsExact(loc, func, numArgs, 4);
+        mlir::Value matA = args[0];
+        mlir::Value matB = args[1];
+        mlir::Value transA = args[2];
+        mlir::Value transB = args[3];
+        return CompilerUtils::retValWithInferredType(
+            builder.create<MatMulOp>(loc, utils.unknownType, matA, matB, transA, transB));
+    }
     if (func == "isSymmetric") {
         // Check the function receives exactly one argument
         checkNumArgsExact(loc, func, numArgs, 1);
