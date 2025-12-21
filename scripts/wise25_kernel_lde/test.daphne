@@ -1,0 +1,33 @@
+# matrixes are implicitly of dimension n x 1 until you use bracketes to specify
+# [1, 0, -4.0] --> matrix<f64> with shape (3 x 1) their actual dimentions; in
+# this case they will wrap around to fit the dimension
+
+# by default all integer literals are set to be of type si64 and all floats to
+# be of type f64 if you set "u" or "f" at the end of the literal they will be
+# set to type ui64 and f32 respectively instead
+
+A = [
+  1.0, 2.0, 3.0,
+  1.0, 2.0, 3.0,
+  1.0, 2.0, 3.0
+](3, 3);
+
+B = [
+  3.0, 1.0, 2.0,
+  1.0, 2.0, 1.0,
+  3.0, 2.0, 2.0
+](3, 3);
+
+V = [1.0, 2.0, 3.0];
+V2 = [1.0, 2.0, 3.0](1, 3);
+
+## Matrix-Matirx Multiplication (GEMM)
+print(A @ B);
+
+## Matirx-Vector Multiplication (GEMV)
+print(A @ V);
+print(V2 @ A);
+
+## Matri-Matrix.T (SYRK)
+print(A @ t(A));
+print(B @ transpose(B));
