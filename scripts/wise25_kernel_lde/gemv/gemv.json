@@ -1,0 +1,11 @@
+[
+    {
+        "opMnemonic": "gemv",
+        "kernelFuncName": "generic_mat_mul",
+        "resTypes": ["DenseMatrix<double>"],
+        "argTypes": ["CSRMatrix<double>", "DenseMatrix<double>"],
+        "backend": "CPP",
+        "libPath": "gemv.so"
+    }
+]
+
