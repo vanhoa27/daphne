@@ -43,6 +43,7 @@
           pkgs.ninja
           pkgs.jre_minimal
           pkgs.python3
+          pkgs.gdb
         ]
         ++ (libraries pkgs);
 

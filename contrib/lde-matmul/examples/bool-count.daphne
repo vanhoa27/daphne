@@ -1,0 +1,3 @@
+a = fill(true, 16, 16);
+
+print(length::countBool(a));
