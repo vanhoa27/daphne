@@ -7,6 +7,6 @@
 #include <iostream>
 #include <stdexcept>
 
-void mySumSeq(float *res, const DenseMatrix<float> *arg, DaphneContext *ctx);
+void countBool(int64_t *res, const DenseMatrix<bool> *arg, DaphneContext *ctx);
 
 #endif

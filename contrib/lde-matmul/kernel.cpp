@@ -1,8 +1,8 @@
-#include <cstddef>
-#include <cstring>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <immintrin.h> // for the SIMD-enabled kernel
 #include <iostream>
 #include <stdexcept>
