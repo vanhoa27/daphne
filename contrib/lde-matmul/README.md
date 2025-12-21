@@ -12,4 +12,15 @@ The following step assumes you are in the nix devshell of the parent project and
 ## Usage
 
 1. compile daphne (heh)
-2. Run sample: `bash ./run-daphne.sh --kernel-ext contrib/lde-matmul/matmulKernel.json contrib/lde-matmul/examples/bool-count.daphne`
+2. Run sample: `bash ./run-daphne.sh --kernel-ext
+   contrib/lde-matmul/matmulKernel.json
+contrib/lde-matmul/examples/test-gemm.daphne`
+
+
+## Information on Kernel extensions
+
+- we can only use existing `opMnemonic` for built-in functions (see `src/ir/daphneir/DaphneOps.td`)
+
+- built-in functions for `syrk`, `gemv` already exist for `gemm` I temp added
+`matMul` in DaphneDSLBuiltins (we should probably remove that when integrating
+directly into the kernel)
