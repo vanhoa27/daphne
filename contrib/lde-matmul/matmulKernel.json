@@ -59,7 +59,8 @@
       "DenseMatrix<float>"
     ],
     "argTypes": [
-      "DenseMatrix<float>"
+      "DenseMatrix<float>",
+      "bool"
     ],
     "backend": "CPP",
     "libPath": "build/libsyrk.so"
