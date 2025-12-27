@@ -1,2 +1,4 @@
 CompileFlags:
-  CompilationDatabase: build/
+  CompilationDatabase: ./build/
+  Compiler: c++
+  BuiltinHeaders: QueryDriver
