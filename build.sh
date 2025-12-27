@@ -455,6 +455,7 @@ BUILD_HDFS="-DUSE_HDFS=OFF"
 BUILD_IO_URING="-DUSE_IO_URING=OFF"
 BUILD_PAPI="-DUSE_PAPI=ON"
 WITH_DEPS=1
+BUILD_CONTRIB="-DBUILD_CONTRIB=OFF"
 WITH_SUBMODULE_UPDATE=1
 
 while [[ $# -gt 0 ]]; do
@@ -493,6 +494,10 @@ while [[ $# -gt 0 ]]; do
     --cuda)
         echo using CUDA
         export BUILD_CUDA="-DUSE_CUDA=ON"
+        ;;
+    --no-contrib)
+        echo building without contrib
+        export BUILD_CONTRIB="-DBUILD_CONTRIB=ON"
         ;;
     --fpgaopencl)
         echo using FPGAOPENCL
@@ -1107,9 +1112,9 @@ fi
 
 daphne_msg "Build Daphne"
 
-cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVersion" \
+cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVersion" -DCMAKE_LINKER_TYPE=MOLD \
     -DCMAKE_PREFIX_PATH="$installPrefix" \
-    $BUILD_CUDA $BUILD_FPGAOPENCL $BUILD_DEBUG $BUILD_MPI $BUILD_HDFS $BUILD_PAPI \
+    $BUILD_CUDA $BUILD_CONTRIB $BUILD_FPGAOPENCL $BUILD_DEBUG $BUILD_MPI $BUILD_HDFS $BUILD_PAPI \
     $EXTRA_CMAKE_FLAGS
 
 cmake --build "$daphneBuildDir" --target "$target"

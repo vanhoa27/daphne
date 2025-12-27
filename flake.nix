@@ -3,7 +3,6 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11"; # for everything else
-    nixpkgs-oldstable.url = "github:nixos/nixpkgs/nixos-25.05"; # for grpc
     nixpkgs-llvm.url = "github:nixos/nixpkgs/e7a609e865e1cc8d2ca543574a2a2b9ca3386c04"; # for llvm 21.1.0
   };
 
@@ -12,7 +11,6 @@
       self,
       nixpkgs,
       nixpkgs-llvm,
-      nixpkgs-oldstable,
     }:
     let
       forEach =
@@ -41,9 +39,11 @@
           pkgs.gnumake
           pkgs.lbzip2
           pkgs.ninja
+          pkgs.re2c
           pkgs.jre_minimal
           pkgs.python3
           pkgs.gdb
+          pkgs.mold
         ]
         ++ (libraries pkgs);
 
@@ -63,8 +63,10 @@
         pkgs:
         (builtins.attrValues (llvmPkgs pkgs))
         ++ [
-          nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.protobuf_30 # for arrow
-          nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.grpc
+          # nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.protobuf_30 # for arrow
+          # nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.grpc
+          pkgs.grpc
+          pkgs.protobuf_30
           pkgs.abseil-cpp
 
           pkgs.utf8cpp # transitive dep of antlr4_9
@@ -87,6 +89,10 @@
           pkgs.arrow-cpp
           pkgs.libuuid
           pkgs.libcxx
+          pkgs.re2
+          pkgs.libgcc.lib
+          pkgs.c-ares
+          pkgs.icu
           pkgs.liburing
           # pkgs.hadoop # for hdfs3, required for --hdfs
           pkgs.libffi
