@@ -495,8 +495,8 @@ while [[ $# -gt 0 ]]; do
         echo using CUDA
         export BUILD_CUDA="-DUSE_CUDA=ON"
         ;;
-    --no-contrib)
-        echo building without contrib
+    --contrib)
+        echo building with contrib
         export BUILD_CONTRIB="-DBUILD_CONTRIB=ON"
         ;;
     --fpgaopencl)

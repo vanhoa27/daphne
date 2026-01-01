@@ -1,6 +1,6 @@
 #include <iostream>
 #include <runtime/local/datastructures/DenseMatrix.h>
-#include "gemm.hpp"
+#include "gemm.h"
 
 
 extern "C" {
