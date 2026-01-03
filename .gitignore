@@ -65,3 +65,4 @@ profiler/
 precompiled-dependencies/
 /cmake*/
 /data
+papi_hl_output*

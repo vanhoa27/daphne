@@ -9,19 +9,26 @@ set(CMAKE_OPTIMIZE_DEPENDENCIES 1)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
-# set(DAPHNE "../../")
-add_library(matmulKernel SHARED kernel.cpp)
-add_library(gemm SHARED gemm/gemm.cpp)
-add_library(gemv SHARED gemv/gemv.cpp)
-add_library(syrk SHARED syrk/syrk.cpp)
+add_library(gemm SHARED gemm/gemm.cpp gemm/gemm.hpp)
+add_library(gemv SHARED gemv/gemv.cpp gemv/gemv.hpp)
+add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.h)
 
-target_include_directories(gemm PRIVATE ${DAPHNE}/src/ gemm/ /usr/local/include/)
-target_include_directories(gemv PRIVATE ${DAPHNE}/src/ gemv/ /usr/local/include/)
-target_include_directories(syrk PRIVATE ${DAPHNE}/src/ syrk/ /usr/local/include/)
+if(NOT DEFINED DAPHNE)
+    list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
+
+    target_link_libraries(gemm PUBLIC ${LIBS})
+    target_link_libraries(gemv PUBLIC ${LIBS})
+    target_link_libraries(syrk PUBLIC ${LIBS})
+else()
+    # if daphne is defined -> standalone dev
+    list(APPEND LIBS ${DAPHNE}/src/ /usr/local/include/)
+
+    target_include_directories(gemm PUBLIC ${LIBS})
+    target_include_directories(gemv PUBLIC ${LIBS})
+    target_include_directories(syrk PUBLIC ${LIBS})
+endif()
+
 
 target_compile_options(gemm PRIVATE -O3 -mavx2)
 target_compile_options(gemv PRIVATE -O3 -mavx2)
 target_compile_options(syrk PRIVATE -O3 -mavx2)
-
-target_include_directories(matmulKernel PRIVATE ${DAPHNE}/src/)
-target_compile_options(matmulKernel PRIVATE -O3 -mavx2)

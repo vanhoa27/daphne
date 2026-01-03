@@ -62,6 +62,7 @@ function printHelp {
     echo "  --hdfs            Compile with support for HDFS"
     echo "  --io-uring        Compile with support for io_uring"
     echo "  --no-papi         Compile without support for PAPI"
+    echo "  --contrib         Compile with contrib packages"
 }
 
 #******************************************************************************
@@ -495,7 +496,7 @@ while [[ $# -gt 0 ]]; do
         echo using CUDA
         export BUILD_CUDA="-DUSE_CUDA=ON"
         ;;
-    --no-contrib)
+    --contrib)
         echo building without contrib
         export BUILD_CONTRIB="-DBUILD_CONTRIB=ON"
         ;;
@@ -1112,7 +1113,7 @@ fi
 
 daphne_msg "Build Daphne"
 
-cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVersion" -DCMAKE_LINKER_TYPE=MOLD \
+cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVersion" \
     -DCMAKE_PREFIX_PATH="$installPrefix" \
     $BUILD_CUDA $BUILD_CONTRIB $BUILD_FPGAOPENCL $BUILD_DEBUG $BUILD_MPI $BUILD_HDFS $BUILD_PAPI \
     $EXTRA_CMAKE_FLAGS

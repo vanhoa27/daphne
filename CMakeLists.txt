@@ -279,11 +279,11 @@ add_subdirectory(src/util)
 
 add_dependencies(CompilerUtils MLIRDaphneTransformsIncGen)
 
-add_subdirectory(daphne-opt)
-add_subdirectory(test)
-
 ### Add contrib, optional
 if(BUILD_CONTRIB)
     add_subdirectory(contrib/lde-matmul)
-    set(DAPHNE ".")
 endif()
+
+add_subdirectory(daphne-opt)
+add_subdirectory(test)
+

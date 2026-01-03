@@ -1,13 +1,14 @@
 #pragma once
+#include <iostream>
+#include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 #include <stdexcept>
-#include <iostream>
 
 class DaphneContext;
 
 template <class VT>
 void generic_mat_mul_temp(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, bool transa,
-                          bool transb, DaphneContext *ctx) {
+                          bool transb, DCTX(ctx)) {
 
     std::cout << "Naive GEMM called!\n";
 

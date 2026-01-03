@@ -1,7 +1,7 @@
+#include "syrk.h"
+
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
-
-#include <syrk.h>
 
 #include <iostream>
 
@@ -13,7 +13,7 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
     }
 
     if (!transLeft) {
-        throw std::runtime_error("not transLeft is not implemented yet");
+        throw std::runtime_error("transLeft == false, not implemented yet");
     }
 
     // A @ t(A), a x b @ b x a > a a
