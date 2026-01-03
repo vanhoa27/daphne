@@ -1,17 +1,5 @@
 [
   {
-    "opMnemonic": "length",
-    "kernelFuncName": "countBool",
-    "resTypes": [
-      "int64_t"
-    ],
-    "argTypes": [
-      "DenseMatrix<bool>"
-    ],
-    "backend": "CPP",
-    "libPath": "build/libmatmulKernel.so"
-  },
-  {
     "opMnemonic": "matMul",
     "kernelFuncName": "naive_mat_mul_int32",
     "resTypes": [
