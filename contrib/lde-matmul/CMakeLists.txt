@@ -19,9 +19,11 @@ target_include_directories(gemm PRIVATE ${DAPHNE}/src/ gemm/ /usr/local/include/
 target_include_directories(gemv PRIVATE ${DAPHNE}/src/ gemv/ /usr/local/include/)
 target_include_directories(syrk PRIVATE ${DAPHNE}/src/ syrk/ /usr/local/include/)
 
-target_compile_options(gemm PRIVATE -O3 -mavx2)
-target_compile_options(gemv PRIVATE -O3 -mavx2)
-target_compile_options(syrk PRIVATE -O3 -mavx2)
+# https://coffeebeforearch.github.io/2020/06/23/mmul.html
+# https://stackoverflow.com/questions/72218980/gcc-v12-1-warning-about-serial-compilation
+target_compile_options(gemm PRIVATE -O3 -mavx2 -march=native -mtune=native -flto=auto -fuse-linker-plugin)
+target_compile_options(gemv PRIVATE -O3 -mavx2 -march=native -mtune=native -flto=auto -fuse-linker-plugin)
+target_compile_options(syrk PRIVATE -O3 -mavx2 -march=native -mtune=native -flto=auto -fuse-linker-plugin)
 
 target_include_directories(matmulKernel PRIVATE ${DAPHNE}/src/)
 target_compile_options(matmulKernel PRIVATE -O3 -mavx2)

@@ -113,7 +113,7 @@ success = true;
     P = X @ Y;
 
     if (utils.mat_eps_comparison(S, P) == false) {
-        print("Random Test 1 Fail!");
+        print("Random Test 2 Fail!");
         success = false;
     }
 }
@@ -128,7 +128,7 @@ success = true;
     P = X @ Y;
 
     if (utils.mat_eps_comparison(S, P) == false) {
-        print("Random Test 1 Fail!");
+        print("Random Test 3 Fail!");
         success = false;
     }
 }
@@ -142,7 +142,20 @@ success = true;
     P = X @ Y;
 
     if (utils.mat_eps_comparison(S, P) == false) {
-        print("Random Test 1 Fail!");
+        print("Random Test 4 Fail!");
+        success = false;
+    }
+}
+
+{
+    X = rand(10^2, 10^3, as.f64(1), as.f64(3), 1, 34234);
+    Y = rand(10^3, 10^2, as.f64(1), as.f64(3), 1, 42233);
+
+    S = matMul::generic_mat_mul(X, Y, false, false);
+    P = X @ Y;
+
+    if (utils.mat_eps_comparison(S, P) == false) {
+        print("Random Test 5 Fail!");
         success = false;
     }
 }

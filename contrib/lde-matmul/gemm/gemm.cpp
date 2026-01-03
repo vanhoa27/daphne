@@ -1,11 +1,16 @@
+#include "gemm.h"
+#include "runtime/local/context/DaphneContext.h"
 #include <iostream>
 #include <runtime/local/datastructures/DenseMatrix.h>
-#include "gemm.h"
-
 
 extern "C" {
 void generic_mat_mul(DenseMatrix<double> *&res, const DenseMatrix<double> *lhs, const DenseMatrix<double> *rhs,
-                     bool transa, bool transb, DaphneContext *ctx) {
-    generic_mat_mul_temp<double>(res, lhs, rhs, transa, transb, ctx);
+                     DaphneContext *ctx, bool transa = false, bool transb = false) {
+    generic_mat_mul_temp<double>(res, lhs, rhs, ctx, transa, transb);
+}
+
+void naive_mat_mul_int32(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *lhs, const DenseMatrix<int32_t> *rhs,
+                         DaphneContext *ctx, bool transa = false, bool transb = false) {
+    generic_mat_mul_temp<int32_t>(res, lhs, rhs, ctx, transa, transb);
 }
 }
