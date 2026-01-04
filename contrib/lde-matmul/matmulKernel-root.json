@@ -1,0 +1,56 @@
+[
+  {
+    "opMnemonic": "matMul",
+    "kernelFuncName": "naive_mat_mul_int32",
+    "resTypes": [
+      "DenseMatrix<int32_t>"
+    ],
+    "argTypes": [
+      "DenseMatrix<int32_t>",
+      "DenseMatrix<int32_t>"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libgemm.so"
+  },
+  {
+    "opMnemonic": "matMul",
+    "kernelFuncName": "generic_mat_mul",
+    "resTypes": [
+      "DenseMatrix<double>"
+    ],
+    "argTypes": [
+      "DenseMatrix<double>",
+      "DenseMatrix<double>",
+      "bool",
+      "bool"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libgemm.so"
+  },
+  {
+    "opMnemonic": "gemv",
+    "kernelFuncName": "generic_mat_mul",
+    "resTypes": [
+      "DenseMatrix<double>"
+    ],
+    "argTypes": [
+      "CSRMatrix<double>",
+      "DenseMatrix<double>"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libgemv.so"
+  },
+  {
+    "opMnemonic": "syrk",
+    "kernelFuncName": "syrkFloat",
+    "resTypes": [
+      "DenseMatrix<float>"
+    ],
+    "argTypes": [
+      "DenseMatrix<float>",
+      "bool"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libsyrk.so"
+  }
+]

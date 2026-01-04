@@ -32,8 +32,12 @@
           pkgs.clang-tools
           pkgs.cmakeCurses
           pkgs.compdb
-          pkgs.python3
           pkgs.gdb
+
+          (pkgs.python3.withPackages (ps: [
+            ps.numpy
+            ps.click
+          ]))
         ]
         ++ (libraries pkgs);
 
