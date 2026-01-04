@@ -33,6 +33,7 @@
           pkgs.cmakeCurses
           pkgs.compdb
           pkgs.gdb
+          self.packages.${pkgs.stdenv.hostPlatform.system}.papi-cat
 
           (pkgs.python3.withPackages (ps: [
             ps.numpy
@@ -55,6 +56,7 @@
     {
       packages = forEach (pkgs: {
         default = pkgs.callPackage ./contrib/nix/package.nix (llvmPkgs pkgs);
+        papi-cat = pkgs.callPackage ./contrib/nix/cat.nix { };
       });
       devShells = forEach (pkgs: {
         default = pkgs.mkShell.override { stdenv = pkgs.ccacheStdenv; } {
