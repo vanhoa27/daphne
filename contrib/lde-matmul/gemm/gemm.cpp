@@ -1,6 +1,6 @@
-#include "gemm.h"
-#include "runtime/local/context/DaphneContext.h"
+#include "gemm.hpp"
 #include <iostream>
+#include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 extern "C" {

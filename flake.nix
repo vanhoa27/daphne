@@ -13,13 +13,11 @@
       nixpkgs-llvm,
     }:
     let
+      inherit (nixpkgs) lib;
+
       forEach =
         lambda:
-        nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
-          system: lambda system nixpkgs.legacyPackages.${system}
-        );
-
-      inherit (nixpkgs) lib;
+        lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: lambda nixpkgs.legacyPackages.${system});
 
       # NOTE: the MLIR-based IR uses the fold API that was removed a few years ago,
       # so we need a pre-release, already yanked (not in 17 anymore, also not in 16) API
@@ -32,18 +30,10 @@
         pkgs:
         [
           pkgs.clang-tools
-          pkgs.bintools
           pkgs.cmakeCurses
           pkgs.compdb
-          pkgs.cmake
-          pkgs.gnumake
-          pkgs.lbzip2
-          pkgs.ninja
-          pkgs.re2c
-          pkgs.jre_minimal
           pkgs.python3
           pkgs.gdb
-          pkgs.mold
         ]
         ++ (libraries pkgs);
 
@@ -53,86 +43,37 @@
           tblgen
           mlir
           ;
-
-        # mlir =
-        #   nixpkgs-llvm.legacyPackages.${pkgs.stdenv.hostPlatform.system}.llvmPackages_21.mlir.override
-        #     { devExtraCmakeFlags = [ (lib.cmakeBool "LLVM_ENABLE_RTTI" true) ]; };
       };
 
-      libraries =
-        pkgs:
-        (builtins.attrValues (llvmPkgs pkgs))
-        ++ [
-          # nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.protobuf_30 # for arrow
-          # nixpkgs-oldstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.grpc
-          pkgs.grpc
-          pkgs.protobuf_30
-          pkgs.abseil-cpp
-
-          pkgs.utf8cpp # transitive dep of antlr4_9
-          pkgs.antlr4_9
-          (pkgs.antlr4_9.runtime.cpp.overrideAttrs (old: {
-            cmakeFlags = (lib.optionals (old ? cmakeFlags) old.cmakeFlags) ++ [
-              # include cmake install files
-              (lib.cmakeBool "ANTLR4_INSTALL" true)
-            ];
-          }))
-
-          pkgs.nlohmann_json
-          pkgs.fmt_11
-          pkgs.catch2
-
-          pkgs.papi
-          (pkgs.spdlog.override { fmt = pkgs.fmt_11; })
-          pkgs.hwloc
-          pkgs.eigen # ~ eigen3
-          pkgs.arrow-cpp
-          pkgs.libuuid
-          pkgs.libcxx
-          pkgs.re2
-          pkgs.libgcc.lib
-          pkgs.c-ares
-          pkgs.icu
-          pkgs.liburing
-          # pkgs.hadoop # for hdfs3, required for --hdfs
-          pkgs.libffi
-          pkgs.openblasCompat
-          pkgs.zlib
-          pkgs.bzip2
-          pkgs.libxml2
-          pkgs.pkg-config
-          pkgs.openssl
-
-          pkgs.ccache
-        ];
-
-      cmakeFlags =
-        pkgs:
-        builtins.concatStringsSep " " [
-          "-DANTLR4_JAR_LOCATION=$(echo ${pkgs.antlr4_9}/share/java/*.jar)"
-          (lib.cmakeFeature "MLIR_DIR" "${(llvmPkgs pkgs).mlir.dev}/lib/cmake/mlir")
-          (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${(llvmPkgs pkgs).tblgen}/bin/mlir-tblgen")
-          (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
-          (lib.cmakeFeature "CATCH_DIR" "${pkgs.catch2}/include")
-        ];
+      # pkgs.hadoop # for hdfs3, required for --hdfs, not yet tested
+      libraries = pkgs: (builtins.attrValues (llvmPkgs pkgs)) ++ [ pkgs.ccache ];
     in
     {
-      devShells = forEach (
-        system: pkgs: {
-          default = pkgs.mkShell.override { stdenv = pkgs.ccacheStdenv; } {
-            packages = packages pkgs;
-            hardeningDisable = [ "all" ];
+      packages = forEach (pkgs: {
+        default = pkgs.callPackage ./contrib/nix/package.nix (llvmPkgs pkgs);
+      });
+      devShells = forEach (pkgs: {
+        default = pkgs.mkShell.override { stdenv = pkgs.ccacheStdenv; } {
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+          packages = packages pkgs;
+          hardeningDisable = [ "all" ];
 
-            shellHook = ''
-              export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath (libraries pkgs)}:$LD_LIBRARY_PATH
+          shellHook = ''
+            export LD_LIBRARY_PATH=${
+              lib.makeLibraryPath self.packages.${pkgs.stdenv.hostPlatform.system}.default.buildInputs
+            }:$LD_LIBRARY_PATH
+            export LD_LIBRARY_PATH=${
+              lib.makeLibraryPath self.packages.${pkgs.stdenv.hostPlatform.system}.default.nativeBuildInputs
+            }:$LD_LIBRARY_PATH
 
-              export EXTRA_CMAKE_FLAGS="${cmakeFlags pkgs}"
-              export DAPHNE_ROOT=$PWD 
-              export CC=${lib.getExe' pkgs.ccacheWrapper "cc"}
-              export CXX=${lib.getExe' pkgs.ccacheWrapper "c++"}
-            '';
-          };
-        }
-      );
+            export EXTRA_CMAKE_FLAGS="${
+              builtins.concatStringsSep " " self.packages.${pkgs.stdenv.hostPlatform.system}.default.cmakeFlags
+            }"
+            export DAPHNE_ROOT="$PWD" 
+            export CC=${lib.getExe' pkgs.ccacheWrapper "cc"}
+            export CXX=${lib.getExe' pkgs.ccacheWrapper "c++"}
+          '';
+        };
+      });
     };
 }
