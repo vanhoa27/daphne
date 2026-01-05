@@ -6,8 +6,8 @@
 class DaphneContext;
 
 template <class VT>
-inline void generic_mat_mul_temp(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
-                                 DaphneContext *ctx, bool transa, bool transb) {
+inline void generic_mat_mul_basic(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
+                                  DaphneContext *ctx, bool transa, bool transb) {
 
     const size_t rows = lhs->getNumRows();
     const size_t cols = rhs->getNumCols();
@@ -35,6 +35,48 @@ inline void generic_mat_mul_temp(DenseMatrix<VT> *&res, const DenseMatrix<VT> *l
         for (int inner = 0; inner < inners; ++inner) {
             for (size_t col = 0; col < cols; ++col) {
                 valuesRes[row * cols + col] += valuesLhs[row * inners + inner] * valuesRhs[inner * cols + col];
+            }
+        }
+    }
+}
+
+// NOTE: testing out tiling, need much more testing for mutliple different cases to determine exact block size ...
+// for now I just blocksize to 128
+template <class VT>
+inline void generic_mat_mul_tiling(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
+                                   DaphneContext *ctx, bool transa, bool transb) {
+
+    // std::cout << "called tiling kernel\n";
+
+    const size_t rows = lhs->getNumRows();
+    const size_t cols = rhs->getNumCols();
+    constexpr size_t tileSize = 128;
+
+    const size_t inners = lhs->getNumCols();
+    const size_t innersRhs = rhs->getNumRows();
+
+    if (inners != innersRhs) {
+        throw std::runtime_error("Gemm - #cols of matA and #rows of matB must be the same");
+    }
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    if (res == nullptr)
+        res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, true);
+
+    auto *valuesRes = res->getValues();
+    // memset(valuesRes, 0, sizeof(VT) * rows * cols);
+
+    for (int innerTile = 0; innerTile < inners; innerTile += tileSize) {
+        for (int row = 0; row < rows; row++) {
+            // int innerTileEnd = innerTile + tileSize;
+            int innerTileEnd = std::min(inners, innerTile + tileSize);
+
+            for (int inner = innerTile; inner < innerTileEnd; inner++) {
+                for (int column = 0; column < cols; column++) {
+                    valuesRes[row * cols + column] += valuesLhs[row * inners + inner] * valuesRhs[inner * cols + column];
+                }
             }
         }
     }
