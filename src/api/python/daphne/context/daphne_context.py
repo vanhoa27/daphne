@@ -119,7 +119,7 @@ class DaphneContext(object):
         # Return the matrix, and the original shape if return_shape is set to True.
         return (matrix, (original_mat_length, original_mat_dim2_length, original_mat_dim3_length)) if return_shape else matrix
     
-    def from_numpy(self, mat: np.array, shared_memory=True, verbose=False, return_shape=False):
+    def from_numpy(self, mat: np.array, shared_memory=True, verbose=False, return_shape=False) -> Matrix | tuple[Matrix, list[int]]:
         """Generates a `DAGNode` representing a matrix with data given by a numpy `array`.
         :param mat: The numpy array.
         :param shared_memory: Whether to use shared memory data transfer (True) or not (False).

@@ -33,58 +33,62 @@ if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
     from daphne.context.daphne_context import DaphneContext
 
+
 class DaphneDSLScript:
-    daphnedsl_script :str
+    daphnedsl_script: str
     inputs: Dict[str, DAGNode]
-    out_var_name:List[str]
+    out_var_name: List[str]
     _variable_counter: int
 
     def __init__(self, context) -> None:
         self.daphne_context = context
-        self.daphnedsl_script = ''
+        self.daphnedsl_script = ""
         self.inputs = {}
         self.out_var_name = []
         self._variable_counter = 0
-    
+
     def build_code(self, dag_root: DAGNode, type="shared memory"):
         baseOutVarString = self._dfs_dag_nodes(dag_root)
         if dag_root._output_type != OutputType.NONE:
             self.out_var_name.append(baseOutVarString)
             if dag_root.output_type == OutputType.MATRIX:
                 if type == "files":
-                    self.add_code(f'writeMatrix({baseOutVarString},"{TMP_PATH}/{baseOutVarString}.csv");')
-                    return TMP_PATH +"/" + baseOutVarString + ".csv"
+                    self.add_code(
+                        f'writeMatrix({baseOutVarString},"{TMP_PATH}/{baseOutVarString}.csv");'
+                    )
+                    return TMP_PATH + "/" + baseOutVarString + ".csv"
                 elif type == "shared memory":
-                    self.add_code(f'saveDaphneLibResult({baseOutVarString});')
+                    self.add_code(f"saveDaphneLibResult({baseOutVarString});")
                     return None
                 else:
                     raise RuntimeError(f"unknown way to transfer the data: '{type}'")
             elif dag_root.output_type == OutputType.FRAME:
                 if type == "files":
-                    self.add_code(f'writeFrame({baseOutVarString},"{TMP_PATH}/{baseOutVarString}.csv");')
+                    self.add_code(
+                        f'writeFrame({baseOutVarString},"{TMP_PATH}/{baseOutVarString}.csv");'
+                    )
                     return TMP_PATH + "/" + baseOutVarString + ".csv"
                 elif type == "shared memory":
-                    self.add_code(f'saveDaphneLibResult({baseOutVarString});')
+                    self.add_code(f"saveDaphneLibResult({baseOutVarString});")
                     return None
                 else:
                     raise RuntimeError(f"unknown way to transfer the data: '{type}'")
             elif dag_root.output_type == OutputType.SCALAR:
                 # We transfer scalars back to Python by wrapping them into a 1x1 matrix.
-                self.add_code(f'saveDaphneLibResult(as.matrix({baseOutVarString}));')
+                self.add_code(f"saveDaphneLibResult(as.matrix({baseOutVarString}));")
                 return None
             else:
-                self.add_code(f'print({baseOutVarString});')
+                self.add_code(f"print({baseOutVarString});")
                 return None
-            
 
-    def add_code(self, code:str)->None:
+    def add_code(self, code: str) -> None:
         """Add a line of DaphneDSL code to our script
-        
+
         :param code: the DaphneDSL code line
         """
-        self.daphnedsl_script += code +'\n'
-    
-    def clear(self, dag_root:DAGNode):
+        self.daphnedsl_script += code + "\n"
+
+    def clear(self, dag_root: DAGNode):
         self._dfs_clear_dag_nodes(dag_root)
         self._variable_counter = 0
 
@@ -96,45 +100,68 @@ class DaphneDSLScript:
         # Check if the file exists
         if not os.path.exists(temp_out_path):
             raise RuntimeError(f"file '{temp_out_path}' does not exist")
-        
-        #os.environ['OPENBLAS_NUM_THREADS'] = '1'
-        res = DaphneLib.daphne(ctypes.c_char_p(str.encode(PROTOTYPE_PATH)), ctypes.c_char_p(str.encode(temp_out_path)))
+
+        # args[0] = nullptr
+        args = ctypes.POINTER(ctypes.c_char_p)()
+        arg_count = 0
+
+        # if DAPHNE_KERNEL_EXT is defined -> args[2] = "--kernel-ext" "$DAPHNE_KERNEL_EXT"
+        kernelExt = os.environ.get("DAPHNE_KERNEL_EXT")
+        if kernelExt is not None:
+            arg_count = 2
+            args = (ctypes.c_char_p * arg_count)(
+                *[
+                    ctypes.c_char_p(arg.encode("utf-8"))
+                    for arg in ["--kernel-ext", kernelExt]
+                ]
+            )
+
+        # os.environ['OPENBLAS_NUM_THREADS'] = '1'
+        res = DaphneLib.daphne_args(
+            ctypes.c_char_p(str.encode(PROTOTYPE_PATH)),
+            ctypes.c_char_p(str.encode(temp_out_path)),
+            ctypes.c_size_t(arg_count),
+            args,
+        )
         if res != 0:
             # Error message with DSL code line.
             error_message = DaphneLib.getResult().error_message.decode("utf-8")
             # Remove DSL code line from error message.
             # index_code_line = error_message.find("Source file ->") - 29
             # error_message = error_message[:index_code_line]
-            
-            raise RuntimeError(f"Error in DaphneDSL script: {error_message}")
-        #os.environ['OPENBLAS_NUM_THREADS'] = '32'
 
-    def _dfs_dag_nodes(self, dag_node: VALID_INPUT_TYPES)->str:
+            raise RuntimeError(f"Error in DaphneDSL script: {error_message}")
+        # os.environ['OPENBLAS_NUM_THREADS'] = '32'
+
+    def _dfs_dag_nodes(self, dag_node: VALID_INPUT_TYPES) -> str:
         """Uses Depth-First-Search to create code from DAG
         :param dag_node: current DAG node
         :return: the variable name the current DAG node operation created
         """
         if not isinstance(dag_node, DAGNode):
             if isinstance(dag_node, bool):
-                return 'true' if dag_node else 'false'
+                return "true" if dag_node else "false"
             return str(dag_node)
 
         # If the node already has a name, then it is already defined
         # in the script, therefore reuse.
         if dag_node.daphnedsl_name != "":
             return dag_node.daphnedsl_name
-        
+
         if dag_node._source_node is not None:
             self._dfs_dag_nodes(dag_node._source_node)
         # For each node do the dfs operation and save the variable names in `input_var_names`.
         # Get variable names of unnamed parameters.
-        unnamed_input_vars = [self._dfs_dag_nodes(input_node) for input_node in dag_node.unnamed_input_nodes]
+        unnamed_input_vars = [
+            self._dfs_dag_nodes(input_node)
+            for input_node in dag_node.unnamed_input_nodes
+        ]
 
         named_input_vars = {}
         if dag_node.named_input_nodes:
             for name, input_node in dag_node.named_input_nodes.items():
                 named_input_vars[name] = self._dfs_dag_nodes(input_node)
-                
+
         # Check if the node gets a name after multi-returns.
         # If it has, return that name.
         if dag_node.daphnedsl_name != "":
@@ -146,7 +173,8 @@ class DaphneDSLScript:
             self.add_input_from_python(dag_node.daphnedsl_name, dag_node)
 
         code_line = dag_node.code_line(
-            dag_node.daphnedsl_name, unnamed_input_vars, named_input_vars)
+            dag_node.daphnedsl_name, unnamed_input_vars, named_input_vars
+        )
         self.add_code(code_line)
         return dag_node.daphnedsl_name
 
@@ -157,7 +185,7 @@ class DaphneDSLScript:
         """
         self.inputs[var_name] = input_var
 
-    def _dfs_clear_dag_nodes(self, dag_node:VALID_INPUT_TYPES)->str:
+    def _dfs_clear_dag_nodes(self, dag_node: VALID_INPUT_TYPES) -> str | None:
         if not isinstance(dag_node, DAGNode):
             return
         if not dag_node._daphnedsl_name:
@@ -172,10 +200,10 @@ class DaphneDSLScript:
                     node._daphnedsl_name = ""
         if not dag_node.named_input_nodes:
             return
-        for name,n in dag_node._named_input_nodes.items():
+        for name, n in dag_node._named_input_nodes.items():
             self._dfs_clear_dag_nodes(n)
 
-    def _next_unique_var(self)->str:
+    def _next_unique_var(self) -> str:
         var_id = self._variable_counter
         self._variable_counter += 1
-        return f'V{var_id}'
+        return f"V{var_id}"
