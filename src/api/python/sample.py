@@ -8,7 +8,7 @@ import numpy as np
 dc = DaphneContext()
 
 # Create data in numpy.
-a = np.arange(8.0).reshape((2, 4))
+a = np.arange(8.0, dtype=np.float32).reshape((2, 4))
 
 # Transfer data to DaphneLib (lazily evaluated).
 X = dc.from_numpy(a)
@@ -17,10 +17,15 @@ assert isinstance(X, Matrix)
 print("How DAPHNE sees the data from numpy:")
 X.print().compute()
 
+print("syrk: ")
 print(X.syrk().compute())
+print("syrk::syrkFloat: ")
 print(X.syrk("::syrkFloat").compute())
 
+
+print("matMul: ")
 print(X.gemm(X.transpose()).compute())
+print("matMul::generic_mat_mul: ")
 print(X.gemm(X.transpose(), affinity="::generic_mat_mul").compute())
 
 # Add 100 to each value in X.
