@@ -58,7 +58,7 @@ def generate(dim: int, vt: str, data_out, meta_out, rng_seed: Optional[int]):
 
     for _ in range(dim):
         mat = rng.random([1, dim], dtype=vts[vt])
-        non_zeroes += dim - np.count_nonzero(mat)
+        non_zeroes += np.count_nonzero(mat)
         writer.writerow(mat[0])
 
     json.dump(
