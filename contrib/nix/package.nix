@@ -23,7 +23,6 @@
   python3,
   antlr4_9,
   jre_minimal, # antlr
-  mold, # linker
   # libraries
   grpc,
   protobuf_30,
@@ -75,7 +74,6 @@ stdenv.mkDerivation (finalAttrs: {
     ninja
     re2c
     jre_minimal
-    mold
     pkg-config
     antlr4_9
     llvm

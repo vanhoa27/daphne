@@ -19,13 +19,6 @@
         lambda:
         lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: lambda nixpkgs.legacyPackages.${system});
 
-      # NOTE: the MLIR-based IR uses the fold API that was removed a few years ago,
-      # so we need a pre-release, already yanked (not in 17 anymore, also not in 16) API
-      # See also https://discourse.llvm.org/t/psa-old-fold-signature-has-been-removed-entirely/68683
-      # Why do they not keep their LLVM updated or at least depend on a fixed release?
-      # As far as the lecturer said, cause they don't care/see it as a priority.
-      # Just keep it all in a container and don't look to closely at what you are actually depending on, eh?
-
       packages =
         pkgs:
         [
