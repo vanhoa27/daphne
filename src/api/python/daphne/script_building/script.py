@@ -21,13 +21,13 @@
 #
 # -------------------------------------------------------------
 
-from daphne.script_building.dag import DAGNode, OutputType
-from daphne.utils.consts import VALID_INPUT_TYPES, TMP_PATH, PROTOTYPE_PATH
-from daphne.utils.daphnelib import DaphneLib
-
 import ctypes
 import os
-from typing import List, Dict, TYPE_CHECKING
+from typing import TYPE_CHECKING, Dict, List
+
+from daphne.script_building.dag import DAGNode, OutputType
+from daphne.utils.consts import PROTOTYPE_PATH, TMP_PATH, VALID_INPUT_TYPES
+from daphne.utils.daphnelib import DaphneLib
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
@@ -47,7 +47,7 @@ class DaphneDSLScript:
         self.out_var_name = []
         self._variable_counter = 0
 
-    def build_code(self, dag_root: DAGNode, type="shared memory"):
+    def build_code(self, dag_root: DAGNode, type="shared memory") -> str | None:
         baseOutVarString = self._dfs_dag_nodes(dag_root)
         if dag_root._output_type != OutputType.NONE:
             self.out_var_name.append(baseOutVarString)

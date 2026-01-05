@@ -21,17 +21,17 @@
 #
 # -------------------------------------------------------------
 
-from daphne.operator.operation_node import OperationNode
-from daphne.operator.nodes.matrix import Matrix
+import textwrap
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, Sequence, Tuple
+
 from daphne.operator.nodes.frame import Frame
+from daphne.operator.nodes.matrix import Matrix
 from daphne.operator.nodes.scalar import Scalar
+from daphne.operator.operation_node import OperationNode
 from daphne.script_building.dag import OutputType
-from daphne.utils.consts import VALID_INPUT_TYPES
 from daphne.script_building.nested_script import NestedDaphneDSLScript
 from daphne.utils import analyzer
-
-from typing import TYPE_CHECKING, Dict, Iterable, Sequence, Tuple, Callable
-import textwrap
+from daphne.utils.consts import VALID_INPUT_TYPES
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
@@ -39,10 +39,16 @@ if TYPE_CHECKING:
 
 
 class Cond(OperationNode):
-    _outputs: Iterable['OperationNode']
+    _outputs: Iterable["OperationNode"]
 
-    def __init__(self, daphne_context: 'DaphneContext', pred: Callable, then_fn: Callable, else_fn: Callable,
-                 unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] = None) -> 'Cond':
+    def __init__(
+        self,
+        daphne_context: "DaphneContext",
+        pred: Callable,
+        then_fn: Callable,
+        else_fn: Callable,
+        unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] = None,
+    ) -> "Cond":
         """
         Operational node that represents if-then-else statement functionality.
         Its reserved variable is left unused and is not added ot the generated script.
@@ -59,13 +65,21 @@ class Cond(OperationNode):
         _unnamed_input_nodes = list(unnamed_input_nodes)
         # analyze if the passed functions fulfill the requirements
         if else_fn is not None:
-            if analyzer.get_number_argument(then_fn) != analyzer.get_number_argument(else_fn):
-                raise ValueError(f"{then_fn} and {else_fn} do not have the same number of arguents")
+            if analyzer.get_number_argument(then_fn) != analyzer.get_number_argument(
+                else_fn
+            ):
+                raise ValueError(
+                    f"{then_fn} and {else_fn} do not have the same number of arguents"
+                )
             elif analyzer.get_number_argument(then_fn) != len(unnamed_input_nodes):
-                raise ValueError(f"{then_fn} and {else_fn} do not have the same number of arguments as input nodes")
+                raise ValueError(
+                    f"{then_fn} and {else_fn} do not have the same number of arguments as input nodes"
+                )
         else:
             if analyzer.get_number_argument(then_fn) != len(unnamed_input_nodes):
-                raise ValueError(f"{then_fn} does not have the same number of arguments as input nodes")
+                raise ValueError(
+                    f"{then_fn} does not have the same number of arguments as input nodes"
+                )
 
         if analyzer.get_number_argument(pred) != 0:
             raise ValueError(f"{pred} has more then 0 arguments")
@@ -79,7 +93,9 @@ class Cond(OperationNode):
             self.else_fn = lambda: else_fn(*unnamed_input_nodes)
         # get the variables in outer scope to the according functions
         outer_vars_then = analyzer.get_outer_scope_variables(then_fn)
-        outer_vars_else = analyzer.get_outer_scope_variables(else_fn) if else_fn else dict()
+        outer_vars_else = (
+            analyzer.get_outer_scope_variables(else_fn) if else_fn else dict()
+        )
         outer_vars_both = {**outer_vars_then, **outer_vars_else}
         outer_vars_pred = analyzer.get_outer_scope_variables(pred)
         # append the outer scope variables to input nodes so these
@@ -91,7 +107,7 @@ class Cond(OperationNode):
             if node:
                 _unnamed_input_nodes.append(node)
         # evaluate the predicate upfront
-        _named_input_nodes.update({'pred': pred()})
+        _named_input_nodes.update({"pred": pred()})
         # TODO: decide if here is the best place for this piece of code: maybe just after the first analysis
         # initiate the output operation nodes
         self._outputs = list()
@@ -100,22 +116,31 @@ class Cond(OperationNode):
             if isinstance(node, Matrix):
                 new_matrix_node = Matrix(daphne_context, None, [node], copy=True)
             elif isinstance(node, Frame):
-                new_matrix_node =  Frame(daphne_context, None, [node], copy=True)
-            elif isinstance(node, Scalar):  
+                new_matrix_node = Frame(daphne_context, None, [node], copy=True)
+            elif isinstance(node, Scalar):
                 new_matrix_node = Scalar(daphne_context, None, [node], copy=True)
             else:
                 raise ValueError(f"Unsupported input node type {type(node)}")
             new_matrix_node._source_node = self
             self._outputs.append(new_matrix_node)
-        
-        super().__init__(daphne_context, 'cond', unnamed_input_nodes=_unnamed_input_nodes, named_input_nodes=_named_input_nodes,
-                         output_type=OutputType.NONE)
 
-    def __getitem__(self, index) -> Tuple['Matrix']:
+        super().__init__(
+            daphne_context,
+            "cond",
+            unnamed_input_nodes=_unnamed_input_nodes,
+            named_input_nodes=_named_input_nodes,
+            output_type=OutputType.NONE,
+        )
+
+    def __getitem__(self, index) -> Tuple["Matrix"]:
         return self._outputs[index]
-        
-    def code_line(self, var_name: str, unnamed_input_vars: Sequence[str],
-                  named_input_vars: Dict[str, str]) -> str:
+
+    def code_line(
+        self,
+        var_name: str,
+        unnamed_input_vars: Sequence[str],
+        named_input_vars: Dict[str, str],
+    ) -> str:
         """
         Generates the DaphneDSL code block for the if-then-else statement.
         Here the 'then_fn' and 'else_fn' (if not None) are being
@@ -130,7 +155,7 @@ class Cond(OperationNode):
         # get tuple of output operation nodes for the 'then_fn'
         then_fn_outputs = self.then_fn()
         if not isinstance(then_fn_outputs, tuple):
-            then_fn_outputs = (then_fn_outputs, )
+            then_fn_outputs = (then_fn_outputs,)
         # generate the code lines for the 'then_fn' functionality
         then_script = NestedDaphneDSLScript(self.daphne_context, self.nested_level + 1)
         # get the inner scope variable names storing the output operation nodes
@@ -152,7 +177,9 @@ class Cond(OperationNode):
             if not isinstance(else_fn_outputs, tuple):
                 else_fn_outputs = (else_fn_outputs,)
             # generate the code lines for the 'else_fn' functionality
-            else_script = NestedDaphneDSLScript(self.daphne_context, self.nested_level + 1)
+            else_script = NestedDaphneDSLScript(
+                self.daphne_context, self.nested_level + 1
+            )
             # get the inner scope variable names storing the output operation nodes
             else_names = else_script.build_code(else_fn_outputs)
             # store the generated code lines as string
@@ -165,7 +192,7 @@ class Cond(OperationNode):
             multiline_str += textwrap.indent(else_body, prefix="    ")
             multiline_str += "}"
 
-        return multiline_str 
+        return multiline_str
 
     def compute(self) -> None:
         raise NotImplementedError("'Cond' node is not intended to be computed")

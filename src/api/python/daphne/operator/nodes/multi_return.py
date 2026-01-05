@@ -21,28 +21,44 @@
 #
 # -------------------------------------------------------------
 
-from daphne.operator.operation_node import OperationNode
+import textwrap
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Dict,
+    Iterable,
+    Sequence,
+    Tuple,
+    Union,
+    get_type_hints,
+)
+
 from daphne.operator.nodes.frame import Frame
 from daphne.operator.nodes.matrix import Matrix
 from daphne.operator.nodes.scalar import Scalar
+from daphne.operator.operation_node import OperationNode
 from daphne.script_building.dag import OutputType
-from daphne.utils.consts import VALID_INPUT_TYPES, VALID_COMPUTED_TYPES
-from daphne.utils.helpers import create_params_string
-from daphne.utils.analyzer import get_argument_types
 from daphne.script_building.nested_script import NestedDaphneDSLScript
-
-import textwrap
-from typing import TYPE_CHECKING, Union, Dict, Iterable, Sequence, Callable, Tuple, get_type_hints
+from daphne.utils.analyzer import get_argument_types
+from daphne.utils.consts import VALID_COMPUTED_TYPES, VALID_INPUT_TYPES
+from daphne.utils.helpers import create_params_string
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
     from daphne.context.daphne_context import DaphneContext
 
-class MultiReturn(OperationNode):
-    _outputs: Iterable['OperationNode']
 
-    def __init__(self, daphne_context: 'DaphneContext', operation:str, output_nodes: Iterable[VALID_INPUT_TYPES], unnamed_input_nodes: Union[str, Iterable[VALID_INPUT_TYPES]]=None, 
-                named_input_nodes: Dict[str, VALID_INPUT_TYPES]=None):
+class MultiReturn(OperationNode):
+    _outputs: Iterable["OperationNode"]
+
+    def __init__(
+        self,
+        daphne_context: "DaphneContext",
+        operation: str,
+        output_nodes: Iterable[VALID_INPUT_TYPES],
+        unnamed_input_nodes: Union[str, Iterable[VALID_INPUT_TYPES]] = None,
+        named_input_nodes: Dict[str, VALID_INPUT_TYPES] = None,
+    ):
         """
         Operational node that represents calling a function with potentially multiple return values.
         Its reserved variable is left unused and is not added ot the generated script, however
@@ -57,13 +73,24 @@ class MultiReturn(OperationNode):
         # set this node to be a source node for each retrun value node
         for node in self._outputs:
             node._source_node = self
-        super().__init__(daphne_context, operation, unnamed_input_nodes, named_input_nodes, OutputType.MULTI_RETURN, False)
-    
+        super().__init__(
+            daphne_context,
+            operation,
+            unnamed_input_nodes,
+            named_input_nodes,
+            OutputType.MULTI_RETURN,
+            False,
+        )
+
     def __getitem__(self, index):
         return self._outputs[index]
 
-    def code_line(self, var_name: str, unnamed_input_vars: Sequence[str],
-                  named_input_vars: Dict[str, str]) -> str:
+    def code_line(
+        self,
+        var_name: str,
+        unnamed_input_vars: Sequence[str],
+        named_input_vars: Dict[str, str],
+    ) -> str:
         """
         Generates the code line for calling a function with potentially multiple return values.
         Here the names of the return/output nodes are derived by the 'var_name' of the multi-return node.
@@ -73,21 +100,22 @@ class MultiReturn(OperationNode):
         :param named_input_vars:
         :return:
         """
-        inputs_comma_sep = create_params_string(
-            unnamed_input_vars, named_input_vars)
-        output_list=list()
+        inputs_comma_sep = create_params_string(unnamed_input_vars, named_input_vars)
+        output_list = list()
         for idx, output_node in enumerate(self._outputs):
-            name = f'{var_name}_{idx}'
+            name = f"{var_name}_{idx}"
             output_node.daphnedsl_name = name
             output_list.append(name)
         output_str = ",".join(output_list)
-        return f'{output_str}={self.operation}({inputs_comma_sep});'
-    
+        return f"{output_str}={self.operation}({inputs_comma_sep});"
+
     def compute(self) -> None:
         raise NotImplementedError("'MultiReturn' node is not intended to be computed")
 
     @staticmethod
-    def define_function(context: 'DaphneContext', callback: Callable[..., Tuple[VALID_COMPUTED_TYPES]]) -> Tuple[str, Iterable[VALID_COMPUTED_TYPES]]:
+    def define_function(
+        context: "DaphneContext", callback: Callable[..., Tuple[VALID_COMPUTED_TYPES]]
+    ) -> Tuple[str, Iterable[VALID_COMPUTED_TYPES]]:
         """
         Generate DaphneDSL function defintion.
 
@@ -111,19 +139,21 @@ class MultiReturn(OperationNode):
             elif arg_type == Scalar:
                 new_matrix = Scalar(context, None)
             else:
-                raise ValueError(f"Not allowed type hint {arg_type} for the 'dctx.function' signature")
+                raise ValueError(
+                    f"Not allowed type hint {arg_type} for the 'dctx.function' signature"
+                )
             new_matrix.daphnedsl_name = f"ARG_{i}"
             input_nodes.append(new_matrix)
         # initiate return/output nodes to represent the return values for generating the function definition
-        callback_outputs = callback(*input_nodes)        
-        if (not isinstance(callback_outputs, tuple)):
-            callback_outputs = (callback_outputs, )
+        callback_outputs = callback(*input_nodes)
+        if not isinstance(callback_outputs, tuple):
+            callback_outputs = (callback_outputs,)
         # check if all return values are valid types
         for node in callback_outputs:
             if not isinstance(node, (Matrix, Frame, Scalar)):
                 raise ValueError(f"Not valid output node type {type(node)}")
         # generate the script witht the function definition
-        script = NestedDaphneDSLScript(context, 1, 'F')
+        script = NestedDaphneDSLScript(context, 1, "F")
         names = script.build_code(callback_outputs)
         function_definition = str()
         function_definition += f"def {function_name}({','.join(map(lambda x: x.daphnedsl_name, input_nodes))}) {{\n"
@@ -133,5 +163,3 @@ class MultiReturn(OperationNode):
         # store the definition at the context
         context._functions[function_name] = function_definition
         return function_name, callback_outputs
-
-

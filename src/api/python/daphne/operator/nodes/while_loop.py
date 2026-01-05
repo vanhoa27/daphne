@@ -21,17 +21,17 @@
 #
 # -------------------------------------------------------------
 
-from daphne.operator.operation_node import OperationNode
+import textwrap
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, Sequence, Tuple
+
+from daphne.operator.nodes.frame import Frame
 from daphne.operator.nodes.matrix import Matrix
 from daphne.operator.nodes.scalar import Scalar
-from daphne.operator.nodes.frame import Frame
+from daphne.operator.operation_node import OperationNode
 from daphne.script_building.dag import OutputType
-from daphne.utils.consts import VALID_INPUT_TYPES
 from daphne.script_building.nested_script import NestedDaphneDSLScript
 from daphne.utils import analyzer
-
-from typing import TYPE_CHECKING, Dict, Iterable, Sequence, Tuple, Callable
-import textwrap
+from daphne.utils.consts import VALID_INPUT_TYPES
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
@@ -39,8 +39,13 @@ if TYPE_CHECKING:
 
 
 class WhileLoop(OperationNode):
-    def __init__(self, daphne_context: 'DaphneContext', cond: Callable, callback: Callable,
-                 unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] = None) -> 'WhileLoop':
+    def __init__(
+        self,
+        daphne_context: "DaphneContext",
+        cond: Callable,
+        callback: Callable,
+        unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] = None,
+    ) -> "WhileLoop":
         """
         Operational node that represents while-loop functionality.
         Its reserved variable is left unused and is not added ot the generated script.
@@ -55,9 +60,13 @@ class WhileLoop(OperationNode):
         _unnamed_input_nodes = list(unnamed_input_nodes)
         # analyze if the passed functions fulfill the requirements
         if analyzer.get_number_argument(cond) != analyzer.get_number_argument(callback):
-            raise ValueError(f"{cond} and {callback} do not have the same number of arguments")
+            raise ValueError(
+                f"{cond} and {callback} do not have the same number of arguments"
+            )
         elif analyzer.get_number_argument(callback) != len(unnamed_input_nodes):
-            raise ValueError(f"{callback} does not have the same number of arguments as input nodes")
+            raise ValueError(
+                f"{callback} does not have the same number of arguments as input nodes"
+            )
 
         # spare storing the arguments additionally by redefining the functions
         self.callback = lambda: callback(*unnamed_input_nodes)
@@ -81,22 +90,30 @@ class WhileLoop(OperationNode):
             if isinstance(node, Matrix):
                 new_matrix_node = Matrix(daphne_context, None, [node], copy=True)
             elif isinstance(node, Frame):
-                new_matrix_node =  Frame(daphne_context, None, [node], copy=True)
-            elif isinstance(node, Scalar):  
+                new_matrix_node = Frame(daphne_context, None, [node], copy=True)
+            elif isinstance(node, Scalar):
                 new_matrix_node = Scalar(daphne_context, None, [node], copy=True)
             else:
                 raise ValueError(f"Unsupported input node type {type(node)}")
             new_matrix_node._source_node = self
             self._outputs.append(new_matrix_node)
 
-        super().__init__(daphne_context, 'while_loop', unnamed_input_nodes=_unnamed_input_nodes,
-                         output_type=OutputType.NONE)
+        super().__init__(
+            daphne_context,
+            "while_loop",
+            unnamed_input_nodes=_unnamed_input_nodes,
+            output_type=OutputType.NONE,
+        )
 
-    def __getitem__(self, index) -> Tuple['Matrix']:
-        return self._outputs[index] 
+    def __getitem__(self, index) -> Tuple["Matrix"]:
+        return self._outputs[index]
 
-    def code_line(self, var_name: str, unnamed_input_vars: Sequence[str],
-                  named_input_vars: Dict[str, str]) -> str:
+    def code_line(
+        self,
+        var_name: str,
+        unnamed_input_vars: Sequence[str],
+        named_input_vars: Dict[str, str],
+    ) -> str:
         """
         Generates the DaphneDSL code block for while-loop statement.
         Here the 'callback' and 'cond' are being
@@ -123,7 +140,9 @@ class WhileLoop(OperationNode):
         cond_outputs = self.cond()
         if not isinstance(cond_outputs, tuple):
             cond_outputs = (cond_outputs,)
-        cond_script = NestedDaphneDSLScript(self.daphne_context, self.nested_level + 1, 'C')
+        cond_script = NestedDaphneDSLScript(
+            self.daphne_context, self.nested_level + 1, "C"
+        )
         cond_name = cond_script.build_code(cond_outputs)[0]
         cond_body = cond_script.daphnedsl_script
 

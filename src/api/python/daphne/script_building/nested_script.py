@@ -21,28 +21,30 @@
 #
 # -------------------------------------------------------------
 
-from daphne.script_building.dag import DAGNode, OutputType
-from daphne.operator.operation_node import OperationNode
-from daphne.utils.consts import VALID_INPUT_TYPES, TMP_PATH, PROTOTYPE_PATH
-from daphne.utils.daphnelib import DaphneLib
-from daphne.script_building.script import DaphneDSLScript
-
 import ctypes
 import os
-from typing import List, Dict, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Dict, List, Tuple
+
+from daphne.operator.operation_node import OperationNode
+from daphne.script_building.dag import DAGNode, OutputType
+from daphne.script_building.script import DaphneDSLScript
+from daphne.utils.consts import PROTOTYPE_PATH, TMP_PATH, VALID_INPUT_TYPES
+from daphne.utils.daphnelib import DaphneLib
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
     from daphne.context.daphne_context import DaphneContext
-    
+
+
 class NestedDaphneDSLScript(DaphneDSLScript):
     var_prefix: str
-    def __init__(self, context, nested_level=1, var_prefix='L') -> None:
+
+    def __init__(self, context, nested_level=1, var_prefix="L") -> None:
         super().__init__(context)
         self._nested_level = nested_level
         self.var_prefix = var_prefix
 
-    def build_code(self, dag_tuple: Tuple['DAGNode']):
+    def build_code(self, dag_tuple: Tuple["DAGNode"]):
         names = list()
         for node in dag_tuple:
             names.append(self._dfs_dag_nodes(node))
@@ -50,13 +52,13 @@ class NestedDaphneDSLScript(DaphneDSLScript):
 
     def execute(self):
         raise TypeError("NestedDaphneDSLScript can not be executed!")
-    
-    def _dfs_dag_nodes(self, dag_node: VALID_INPUT_TYPES)->str:
+
+    def _dfs_dag_nodes(self, dag_node: VALID_INPUT_TYPES) -> str:
         if isinstance(dag_node, OperationNode) and dag_node._source_node is not None:
             dag_node._source_node.nested_level += 1
         return super()._dfs_dag_nodes(dag_node)
 
-    def _next_unique_var(self)->str:
+    def _next_unique_var(self) -> str:
         var_id = self._variable_counter
         self._variable_counter += 1
-        return f'{self.var_prefix}{self._nested_level}_V{var_id}'
+        return f"{self.var_prefix}{self._nested_level}_V{var_id}"

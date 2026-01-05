@@ -23,34 +23,53 @@
 
 __all__ = ["Function"]
 
-from daphne.operator.operation_node import OperationNode
+import json
+import os
+import textwrap
+from copy import copy
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Dict,
+    Iterable,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
+
+import numpy as np
+
 from daphne.operator.nodes.matrix import Matrix
+from daphne.operator.operation_node import OperationNode
 from daphne.script_building.dag import OutputType
 from daphne.script_building.nested_script import NestedDaphneDSLScript
 from daphne.utils import analyzer
-from daphne.utils.consts import VALID_INPUT_TYPES, VALID_ARITHMETIC_TYPES, BINARY_OPERATIONS, TMP_PATH
-
-import numpy as np
-from copy import copy
-import textwrap
-import json
-import os
-from typing import Union, TYPE_CHECKING, Dict, Iterable, Optional, Sequence, Callable, Tuple
+from daphne.utils.consts import (
+    BINARY_OPERATIONS,
+    TMP_PATH,
+    VALID_ARITHMETIC_TYPES,
+    VALID_INPUT_TYPES,
+)
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
     from daphne.context.daphne_context import DaphneContext
-    
+
+
 class Function(OperationNode):
     __num_args: int
 
-    def __init__(self, daphne_context: 'DaphneContext', callback: Callable,
-                 unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] = None)->'Function':
+    def __init__(
+        self,
+        daphne_context: "DaphneContext",
+        callback: Callable,
+        unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] = None,
+    ) -> "Function":
         self.nested_level = 0  # default value
         _named_input_nodes = dict()
         _unnamed_input_nodes = copy(unnamed_input_nodes)
 
-        
         outer_vars_callback = analyzer.get_outer_scope_variables(callback)
         for node in outer_vars_callback.values():
             if node:
@@ -63,14 +82,23 @@ class Function(OperationNode):
             self._output.append(new_matrix_node)
         self.callback = lambda: callback(*self._output)
 
-        super().__init__(daphne_context, 'function', unnamed_input_nodes=_unnamed_input_nodes,
-            named_input_nodes=_named_input_nodes, output_type=OutputType.NONE)
-    
-    def get_output(self) -> Tuple['Matrix']:
+        super().__init__(
+            daphne_context,
+            "function",
+            unnamed_input_nodes=_unnamed_input_nodes,
+            named_input_nodes=_named_input_nodes,
+            output_type=OutputType.NONE,
+        )
+
+    def get_output(self) -> Tuple["Matrix"]:
         return tuple(self._output)
-    
-    def code_line(self, var_name: str, unnamed_input_vars: Sequence[str],
-                  named_input_vars: Dict[str, str]) -> str:
+
+    def code_line(
+        self,
+        var_name: str,
+        unnamed_input_vars: Sequence[str],
+        named_input_vars: Dict[str, str],
+    ) -> str:
         """
         Generates the DaphneDSL code block for do-while-loop statement.
         Here the 'callback' and 'cond' are being
@@ -85,7 +113,7 @@ class Function(OperationNode):
         # handle loop body evaluation and code generation
         callback_outputs = self.callback()
         if not isinstance(callback_outputs, tuple):
-            callback_outputs = (callback_outputs, )
+            callback_outputs = (callback_outputs,)
         # TODO: check why here is used sef.nested_level without +1
         callback_script = NestedDaphneDSLScript(self.daphne_context, self.nested_level)
         callback_names = callback_script.build_code(callback_outputs)
@@ -103,12 +131,15 @@ class Function(OperationNode):
 
         return multiline_str
 
-
-    def compute(self, type="shared memory") -> 'OperationNode':
+    def compute(self, type="shared memory") -> "OperationNode":
         raise NotImplementedError
 
-    def call(self, *args) -> 'OperationNode':
+    def call(self, *args) -> "OperationNode":
         if len(args) != self.__num_args:
-            raise RuntimeError(f"Number of given arguments does NOT correspond to the number of the expected arguments: {self.__num_args} args expected")
+            raise RuntimeError(
+                f"Number of given arguments does NOT correspond to the number of the expected arguments: {self.__num_args} args expected"
+            )
 
-        return OperationNode(self.daphne_context, self.operation , args, output_type=OutputType.NONE)
+        return OperationNode(
+            self.daphne_context, self.operation, args, output_type=OutputType.NONE
+        )
