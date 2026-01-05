@@ -27,9 +27,11 @@
           pkgs.compdb
           pkgs.gdb
           self.packages.${pkgs.stdenv.hostPlatform.system}.papi-cat
+          pkgs.uv
 
           (pkgs.python3.withPackages (ps: [
             ps.numpy
+            ps.pandas
             ps.click
           ]))
         ]
@@ -68,9 +70,10 @@
             export EXTRA_CMAKE_FLAGS="${
               builtins.concatStringsSep " " self.packages.${pkgs.stdenv.hostPlatform.system}.default.cmakeFlags
             }"
-            export DAPHNE_ROOT="$PWD" 
+            export DAPHNE_ROOT="$(git rev-parse --show-toplevel)" 
             export CC=${lib.getExe' pkgs.ccacheWrapper "cc"}
             export CXX=${lib.getExe' pkgs.ccacheWrapper "c++"}
+            export DAPHNELIB_DIR_PATH="$(git rev-parse --show-toplevel)/lib"
           '';
         };
       });
