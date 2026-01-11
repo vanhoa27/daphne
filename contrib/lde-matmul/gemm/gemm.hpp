@@ -4,8 +4,6 @@
 #include <runtime/local/datastructures/DenseMatrix.h>
 #include <stdexcept>
 
-class DaphneContext;
-
 template <class VT>
 void generic_mat_mul_temp(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, bool transa,
                           bool transb, DCTX(ctx)) {

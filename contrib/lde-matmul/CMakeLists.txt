@@ -16,6 +16,11 @@ add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.h)
 if(NOT DEFINED DAPHNE)
     list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
 
+    if(USE_PAPI)
+        find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
+        list(APPEND LIBS ${PAPI_LIB})
+    endif()
+
     target_link_libraries(gemm PUBLIC ${LIBS})
     target_link_libraries(gemv PUBLIC ${LIBS})
     target_link_libraries(syrk PUBLIC ${LIBS})

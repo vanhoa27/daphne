@@ -5,14 +5,26 @@
 
 #include <iostream>
 
+#if USE_PAPI
+#include <papi.h>
+#endif
+
 extern "C" {
 // Performs the operation t(A) @ A if transLeft is true; or A @ t(A), otherwise.
 void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, DCTX(ctx)) {
+#if USE_PAPI
+    PAPI_hl_region_begin("syrk");
+#endif
+
     if (res == nullptr) {
         res = DataObjectFactory::create<DenseMatrix<float>>(arg->getNumRows(), arg->getNumRows(), true);
     }
 
     if (!transLeft) {
+#if USE_PAPI
+        PAPI_hl_region_end("syrk");
+#endif
+
         throw std::runtime_error("transLeft == false, not implemented yet");
     }
 
@@ -35,6 +47,10 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
             res->set(i, j, sum);
         }
     }
+
+#if USE_PAPI
+    PAPI_hl_region_end("syrk");
+#endif
 
     // void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, CTX(ctx)) {
     std::cerr << "syrk(" << res << ", " << arg << "[" << arg->getNumRows() << ", " << arg->getNumCols() << "]" << ", "
