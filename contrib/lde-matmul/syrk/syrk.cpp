@@ -13,7 +13,9 @@ extern "C" {
 // Performs the operation t(A) @ A if transLeft is true; or A @ t(A), otherwise.
 void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, DCTX(ctx)) {
 #if USE_PAPI
+    // if (ctx->getUserConfig().enable_profiling) {
     PAPI_hl_region_begin("syrk");
+    // }
 #endif
 
     if (res == nullptr) {
@@ -22,7 +24,9 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
 
     if (!transLeft) {
 #if USE_PAPI
+        // if (ctx->getUserConfig().enable_profiling) {
         PAPI_hl_region_end("syrk");
+        // }
 #endif
 
         throw std::runtime_error("transLeft == false, not implemented yet");
@@ -49,7 +53,9 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
     }
 
 #if USE_PAPI
+    // if (ctx->getUserConfig().enable_profiling) {
     PAPI_hl_region_end("syrk");
+    // }
 #endif
 
     // void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, CTX(ctx)) {
