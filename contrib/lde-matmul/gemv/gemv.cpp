@@ -4,8 +4,11 @@
 
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
-#include <runtime/local/instrumentation/KernelInstrumentation.h>
 #include <util/ErrorHandler.h>
+
+#if USE_PAPI
+#include <papi.h>
+#endif
 
 extern "C" {
 // ----------------------------------------------------------------------------
@@ -17,9 +20,22 @@ void _gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double
                                                                                  int kId, DCTX(ctx)) {
 
     try {
-        preKernelInstrumentation(kId, ctx);
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_begin("gemv_double");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
         gemv_optimized<DenseMatrix<double>, DenseMatrix<double>, DenseMatrix<double>>(*res, mat, vec, ctx);
-        postKernelInstrumentation(kId, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_end("gemv_double");
+#endif
+
     } catch (std::exception &e) {
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
     }
@@ -29,9 +45,21 @@ void _gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(De
                                                                               const DenseMatrix<float> *vec, int kId,
                                                                               DCTX(ctx)) {
     try {
-        preKernelInstrumentation(kId, ctx);
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_begin("gemv_float");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
         gemv_optimized<DenseMatrix<float>, DenseMatrix<float>, DenseMatrix<float>>(*res, mat, vec, ctx);
-        postKernelInstrumentation(kId, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_end("gemv_float");
+#endif
     } catch (std::exception &e) {
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
     }
@@ -42,9 +70,21 @@ void _gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int3
                                                                                     const DenseMatrix<int32_t> *vec,
                                                                                     int kId, DCTX(ctx)) {
     try {
-        preKernelInstrumentation(kId, ctx);
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_begin("gemv_int32");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
         gemv_optimized<DenseMatrix<int32_t>, DenseMatrix<int32_t>, DenseMatrix<int32_t>>(*res, mat, vec, ctx);
-        postKernelInstrumentation(kId, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_end("gemv_int32");
+#endif
     } catch (std::exception &e) {
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
     }
@@ -55,9 +95,21 @@ void _gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int6
                                                                                     const DenseMatrix<int64_t> *vec,
                                                                                     int kId, DCTX(ctx)) {
     try {
-        preKernelInstrumentation(kId, ctx);
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_begin("gemv_int64");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
         gemv_optimized<DenseMatrix<int64_t>, DenseMatrix<int64_t>, DenseMatrix<int64_t>>(*res, mat, vec, ctx);
-        postKernelInstrumentation(kId, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_end("gemv_int64");
+#endif
     } catch (std::exception &e) {
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
     }
