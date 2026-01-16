@@ -7,4 +7,4 @@ The project uses [`uv`](https://docs.astral.sh/uv/) for dependency management, t
 
 1. sync dependencies with `uv`: `uv sync`
 2. (if you don't use [`direnv`](https://direnv.net/)) configure kernel extension manifest path: `export DAPHNE_KERNEL_EXT=$(git rev-parse --show-toplevel)/contrib/lde-matmul/matmulKernel-root.json`
-3. run tests: `uv run pytests`
+3. run tests: `uv run pytest`

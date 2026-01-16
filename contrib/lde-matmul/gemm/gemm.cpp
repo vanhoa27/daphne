@@ -13,7 +13,7 @@ void generic_mat_mul(DenseMatrix<double> *&res, const DenseMatrix<double> *lhs, 
     PAPI_hl_region_begin("gemm-f64");
 #endif
 
-    generic_mat_mul_temp<double>(res, lhs, rhs, transa, transb, ctx);
+    generic_mat_mul_basic<double>(res, lhs, rhs, transa, transb, ctx);
 
 #if USE_PAPI
     PAPI_hl_region_end("gemm-f64");

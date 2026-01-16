@@ -1,0 +1,5 @@
+def mat_eps_comparison(matA, matB) {
+    # the epsilon tolerance is set arbitrairly, we may want to tweak that  
+    EPS = 1E-10; 
+    return aggMax(abs(matA - matB)) <= EPS; # only check if the highest delta is within tolerance
+}
