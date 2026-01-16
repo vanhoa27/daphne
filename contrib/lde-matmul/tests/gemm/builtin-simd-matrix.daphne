@@ -1,6 +1,0 @@
-X = rand(1024, 1024, as.f64(1), as.f64(20), 1, 34234);
-Y = rand(1024, 1024, as.f64(1), as.f64(20), 1, 42233);
-
-S = X @ Y;
-tmp = S[0,0]; # force evaluation
-# tmp = sum(S);

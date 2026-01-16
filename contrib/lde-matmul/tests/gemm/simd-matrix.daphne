@@ -1,7 +1,0 @@
-X = rand(10^3, 10^3, as.f64(1), as.f64(20), 1, 34234);
-Y = rand(10^3, 10^3, as.f64(1), as.f64(20), 1, 42233);
-
-S = matMul::generic_mat_mul(X, Y, false, false);
-tmp = S[0,0]; # force evaluation
-
-# tmp = sum(S);

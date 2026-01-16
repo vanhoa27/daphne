@@ -1,15 +1,6 @@
 X = rand(2 * 1024, 2 * 1024, as.f64(1), as.f64(3), 1, 34234);
 Y = rand(2 * 1024, 2 * 1024, as.f64(1), as.f64(3), 1, 42233);
 
-# S = matMul::generic_mat_mul(X, Y, false, false);
-# tmp = S[0,0]; # force evaluation
-
 S = matMul::generic_mat_mul(X, Y, false, false);
-# P = X @ Y;
 
-tmp = S[0,0];
-
-#if (utils.mat_eps_comparison(S, P) == false) {
-#    print("Random Test 4 Fail!");
-#}
-
+tmp = S[0,0]; # force evaluation

@@ -31,7 +31,7 @@ inline void generic_mat_mul_basic(DenseMatrix<VT> *&res, const DenseMatrix<VT> *
     // memset(valuesRes, 0, sizeof(VT) * rows * cols);
 
     for (size_t row = 0; row < rows; ++row) {
-        for (int inner = 0; inner < inners; ++inner) {
+        for (size_t inner = 0; inner < inners; ++inner) {
             for (size_t col = 0; col < cols; ++col) {
                 valuesRes[row * cols + col] += valuesLhs[row * inners + inner] * valuesRhs[inner * cols + col];
             }
@@ -67,13 +67,13 @@ inline void generic_mat_mul_tiling(DenseMatrix<VT> *&res, const DenseMatrix<VT> 
     auto *valuesRes = res->getValues();
     // memset(valuesRes, 0, sizeof(VT) * rows * cols);
 
-    for (int innerTile = 0; innerTile < inners; innerTile += tileSize) {
-        for (int row = 0; row < rows; row++) {
+    for (size_t innerTile = 0; innerTile < inners; innerTile += tileSize) {
+        for (size_t row = 0; row < rows; row++) {
             // int innerTileEnd = innerTile + tileSize;
-            int innerTileEnd = std::min(inners, innerTile + tileSize);
+            size_t innerTileEnd = std::min(inners, innerTile + tileSize);
 
-            for (int inner = innerTile; inner < innerTileEnd; inner++) {
-                for (int column = 0; column < cols; column++) {
+            for (size_t inner = innerTile; inner < innerTileEnd; inner++) {
+                for (size_t column = 0; column < cols; column++) {
                     valuesRes[row * cols + column] += valuesLhs[row * inners + inner] * valuesRhs[inner * cols + column];
                 }
             }
