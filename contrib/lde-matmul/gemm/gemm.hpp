@@ -1,11 +1,12 @@
 #pragma once
 #include <iostream>
 #include <runtime/local/datastructures/DenseMatrix.h>
+#include <runtime/local/context/DaphneContext.h>
 #include <stdexcept>
 
 template <class VT>
 inline void generic_mat_mul_basic(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
-                                  DaphneContext *ctx, bool transa, bool transb) {
+                                   bool transa, bool transb, DCTX(ctx)) {
 
     const size_t rows = lhs->getNumRows();
     const size_t cols = rhs->getNumCols();
@@ -42,7 +43,7 @@ inline void generic_mat_mul_basic(DenseMatrix<VT> *&res, const DenseMatrix<VT> *
 // for now I just blocksize to 128
 template <class VT>
 inline void generic_mat_mul_tiling(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
-                                   DaphneContext *ctx, bool transa, bool transb) {
+                                bool transa, bool transb, DCTX(ctx)) {
 
     // std::cout << "called tiling kernel\n";
 
