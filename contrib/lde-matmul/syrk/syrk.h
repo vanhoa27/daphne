@@ -4,5 +4,5 @@
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 extern "C" {
-void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, DCTX(ctx));
+void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, int kId, DCTX(ctx));
 }
