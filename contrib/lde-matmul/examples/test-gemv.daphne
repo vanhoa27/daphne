@@ -26,4 +26,3 @@ print(Yint);
 
 Sint = gemv(Xint, Yint);
 print(Sint);
-
