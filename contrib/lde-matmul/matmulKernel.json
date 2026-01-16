@@ -28,6 +28,21 @@
     "libPath": "build/libgemm.so"
   },
   {
+    "opMnemonic": "matMul",
+    "kernelFuncName": "generic_mat_mul_tiling",
+    "resTypes": [
+      "DenseMatrix<double>"
+    ],
+    "argTypes": [
+      "DenseMatrix<double>",
+      "DenseMatrix<double>",
+      "bool",
+      "bool"
+    ],
+    "backend": "CPP",
+    "libPath": "build/libgemm.so"
+  },
+  {
     "opMnemonic": "gemv",
     "kernelFuncName": "generic_mat_mul",
     "resTypes": [
