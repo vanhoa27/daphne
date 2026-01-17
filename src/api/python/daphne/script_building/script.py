@@ -106,15 +106,20 @@ class DaphneDSLScript:
         arg_count = 0
 
         # if DAPHNE_KERNEL_EXT is defined -> args[2] = "--kernel-ext" "$DAPHNE_KERNEL_EXT"
+        arg_list = []
+        vecEngine = os.environ.get("VEC_ENABLED")
         kernelExt = os.environ.get("DAPHNE_KERNEL_EXT")
+
+        if vecEngine is not None:
+            arg_list.append("--vec")
+
         if kernelExt is not None:
-            arg_count = 2
-            args = (ctypes.c_char_p * arg_count)(
-                *[
-                    ctypes.c_char_p(arg.encode("utf-8"))
-                    for arg in ["--kernel-ext", kernelExt]
-                ]
-            )
+            arg_list.extend(["--kernel-ext", kernelExt])
+
+        arg_count = len(arg_list)
+        args = (ctypes.c_char_p * arg_count)(
+            *[ctypes.c_char_p(arg.encode("utf-8")) for arg in arg_list]
+        ) if arg_count > 0 else ctypes.POINTER(ctypes.c_char_p)()
 
         # os.environ['OPENBLAS_NUM_THREADS'] = '1'
         res = DaphneLib.daphne_args(

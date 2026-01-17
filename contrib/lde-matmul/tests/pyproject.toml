@@ -11,4 +11,4 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-daphne-lib = { path = "../../../src/api/python" }
+daphne-lib = { path = "../../../src/api/python",  editable = true }

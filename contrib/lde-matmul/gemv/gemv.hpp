@@ -56,7 +56,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
             }
 
             if (res == nullptr)
-                res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_row, 1, false);
+                res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_row, 1, true);
 
             generic_gemv_Ax(res, lhs, rhs, ctx);
         } else {

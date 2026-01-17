@@ -24,3 +24,6 @@ contrib/lde-matmul/examples/test-gemm.daphne`
 - built-in functions for `syrk`, `gemv` already exist for `gemm` I temp added
 `matMul` in DaphneDSLBuiltins (we should probably remove that when integrating
 directly into the kernel)
+
+- we should look into the docs when integrating the kernels, specifically
+  `ImplementBuiltinKernel.md` 

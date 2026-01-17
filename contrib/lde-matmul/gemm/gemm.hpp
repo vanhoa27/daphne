@@ -7,6 +7,15 @@
 template <class VT>
 inline void generic_mat_mul_basic(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
                                    bool transa, bool transb, DCTX(ctx)) {
+    // std::cout << "Calling Naive Kernel!\n";
+    // TODO: implement 
+    if (transa) 
+        throw std::runtime_error("transa not implemented yet");
+    // TODO: implement
+    // In this case it would make sense to not loop reorder and instead of transposing b, 
+    // just treat B's rows as cols and vice versa
+    if (transb)
+        throw std::runtime_error("transb not implemented yet");
 
     const size_t rows = lhs->getNumRows();
     const size_t cols = rhs->getNumCols();
@@ -46,6 +55,12 @@ inline void generic_mat_mul_tiling(DenseMatrix<VT> *&res, const DenseMatrix<VT> 
                                 bool transa, bool transb, DCTX(ctx)) {
 
     // std::cout << "called tiling kernel\n";
+    // TODO: implement
+    if (transa) 
+        throw std::runtime_error("transa not implemented yet");
+    // TODO: implement
+    if (transb)
+        throw std::runtime_error("transb not implemented yet");
 
     const size_t rows = lhs->getNumRows();
     const size_t cols = rhs->getNumCols();
