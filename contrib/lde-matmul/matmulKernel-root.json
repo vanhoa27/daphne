@@ -147,8 +147,7 @@
     ],
     "argTypes": [
       "DenseMatrix<float>",
-      "bool",
-      "DaphneContext"
+      "bool"
     ],
     "backend": "CPP",
     "libPath": "../../build/contrib/lde-matmul/libsyrk.so"
