@@ -29,18 +29,13 @@ void gemv_optimized(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, DCTX(ctx)) 
 
 template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>> {
     static void apply(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
-
-        // std::cout << "Naive GEMV called!\n";
-
         const size_t lhs_nr_col = lhs->getNumCols();
         const size_t lhs_nr_row = lhs->getNumRows();
         const size_t rhs_nr_col = rhs->getNumCols();
         const size_t rhs_nr_row = rhs->getNumRows();
 
-        // setting the second condition temporary for now
-        // since otherwise the edge cases when 1x1 leads to an exception in the pytests
-        if (lhs_nr_row == 1 && rhs_nr_col != 1) { // t(x) @ A
-            if (lhs_nr_row != rhs_nr_col) {
+        if (lhs_nr_row == 1) { // t(x) @ A
+            if (lhs_nr_col != rhs_nr_row) {
                 throw std::runtime_error(std::format("Gemv[t(x) @ A] - #cols of vector and #rows of matrix must be the "
                                                      "same: matrix[{}x{}], vec[{}x{}]",
                                                      lhs_nr_col, lhs_nr_row, rhs_nr_col, rhs_nr_row));
@@ -58,7 +53,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
             }
 
             if (res == nullptr)
-                res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_row, 1, true);
+                res = DataObjectFactory::create<DenseMatrix<VT>>(rhs_nr_row, 1, true);
 
             generic_gemv_Ax<VT>(res, lhs, rhs, ctx);
         } else {
@@ -84,5 +79,15 @@ void generic_gemv_Ax(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const De
 
 template <class VT>
 void generic_gemv_xA(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
-    throw std::runtime_error("TODO: impl");
+    for (size_t mat_col{0}; mat_col < rhs->getNumCols(); ++mat_col) {
+        VT agg{0};
+        for (size_t mat_row{0}; mat_row < rhs->getNumRows(); ++mat_row) {
+            const VT vec_val = lhs->get(0, mat_row);
+            const VT mat_val = rhs->get(mat_row, mat_col);
+
+            agg += vec_val * mat_val;
+        }
+
+        res->set(0, mat_col, agg);
+    }
 }
