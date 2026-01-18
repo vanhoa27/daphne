@@ -438,7 +438,7 @@ std::vector<daphne::VectorSplit> daphne::GemvOp::getVectorSplits() {
 std::vector<daphne::VectorCombine> daphne::GemvOp::getVectorCombines() { 
     auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
     
-    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix row-vector)
+    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix x row-vector)
         return {daphne::VectorCombine::ADD}; 
     }
 
@@ -453,7 +453,7 @@ std::vector<std::pair<Value, Value>> daphne::GemvOp::createOpsOutputSizes(OpBuil
     auto one = builder.create<daphne::ConstantOp>(loc, builder.getIndexType(), builder.getIndexAttr(1));
     auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
 
-    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix row-vector)
+    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix x row-vector)
         return {{one, cols}};
     }
 
