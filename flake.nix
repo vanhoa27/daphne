@@ -33,6 +33,7 @@
           (pkgs.python3.withPackages (ps: [
             ps.numpy
             ps.pandas
+            ps.matplotlib
             ps.pydantic
             ps.click
           ]))

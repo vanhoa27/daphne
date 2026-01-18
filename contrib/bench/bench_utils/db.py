@@ -52,33 +52,20 @@ class Sample:
             self.id = res[0]
 
 
-class PapiMeasurementGroup:
-    id: int | None
+class PapiMeasurement:
     run: int
-    cpu: str
+    real_time: float
+    cycles: int
 
-    def __init__(self, run: int, cpu: str) -> None:
-        self.id = None
+    def __init__(self, run: int, real_time: float, cycles: int) -> None:
+        self.real_time = real_time
         self.run = run
-        self.cpu = cpu
+        self.cycles = cycles
 
-    def create(self, logger: logging.Logger, cur: sqlite3.Cursor):
-        if self.id is not None:
-            return
-
+    def create(self, cur: sqlite3.Cursor):
         cur.execute(
-            "insert into papi_measurement_groups (run, cpu) values (?, ?)",
-            [self.run, self.cpu],
-        ).fetchone()
-        self.id = cur.lastrowid
-        logger.info("created new papi measurements group %d", self.id)
-
-    def add_measurement(
-        self, cur: sqlite3.Cursor, iter: int, real_time: int, cycles: int
-    ):
-        cur.execute(
-            "insert into papi_measurements (group_id, iter, real_time_nsec, cycles) values (?, ?, ?, ?)",
-            [self.id, iter, real_time, cycles],
+            "insert into papi_measurements (run, real_time_nsec, cycles) values (?, ?, ?)",
+            [self.run, self.real_time, self.cycles],
         )
 
 
@@ -143,15 +130,33 @@ class Run:
 
     def ingest_papi(
         self,
-        logger: logging.Logger,
         cur: sqlite3.Cursor,
         papi_result: PapiResult,
     ):
-        papi_result.cpu_info
+        assert self.id is not None
 
-        PapiMeasurement(
-            self.id,
-        ).create()
+        region = ""
+        for thread in papi_result.threads.values():
+            for tregion in thread.regions.keys():
+                if tregion != "fixme":
+                    region = tregion
+                    break
+
+        cycles = sum(
+            [
+                int(thread.regions[region].cycles)
+                for thread in papi_result.threads.values()
+            ]
+        ) // len(papi_result.threads)
+        real_time = sum(
+            [
+                int(thread.regions[region].real_time_nsec)
+                for thread in papi_result.threads.values()
+            ]
+        ) / len(papi_result.threads)
+
+        for thread in papi_result.threads:
+            PapiMeasurement(self.id, real_time, cycles).create(cur)
 
     def ingest_hyperfine(
         self,
@@ -181,8 +186,7 @@ def setup_tables(cur: sqlite3.Cursor):
         "create table if not exists variants(id integer primary key, kernel text not null)",
         "create table if not exists samples(id integer primary key, name text not null)",
         "create table if not exists runs(id integer primary key, variant int not null references variants(id) on delete cascade on update cascade, sample int not null references samples(id) on delete cascade on update cascade)",
-        "create table if not exists papi_measurement_groups(id integer primary key, cpu text not null, run int not null references runs(id) on delete cascade on update cascade)",
-        "create table if not exists papi_measurements(iter int not null, cycles int not null, real_time_nsec int not null, group_id int not null references papi_measurement_groups(id) on delete cascade on update cascade)",
+        "create table if not exists papi_measurements(cycles int not null, real_time_nsec real not null, run int not null references run(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurement_groups(id integer primary key, system real not null, user real not null, run int not null references runs(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurements(id integer primary key, exit_code int not null, memory_usage_byte int not null, time real not null, group_id int not null references hyperfine_measurement_groups(id) on delete cascade on update cascade)",
     ]:
