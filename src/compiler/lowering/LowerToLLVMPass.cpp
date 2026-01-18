@@ -752,6 +752,10 @@ class VectorizedPipelineOpLowering : public OpConversionPattern<daphne::Vectoriz
         if (numRes > 0) {
             auto m32type = rewriter.getF32Type();
             auto m64type = rewriter.getF64Type();
+            // TODO: add all the value types to the vec engine that we want to support
+            auto mui32type = rewriter.getIntegerType(32, false);
+            auto mui64type = rewriter.getIntegerType(64, false);
+            auto msi32type = rewriter.getIntegerType(32, true);
             auto msi64type = rewriter.getIntegerType(64, true);
 
             auto res_elem_type = llvm::dyn_cast<mlir::daphne::MatrixType>(op->getResult(0).getType()).getElementType();
@@ -759,6 +763,12 @@ class VectorizedPipelineOpLowering : public OpConversionPattern<daphne::Vectoriz
                 operandType = daphne::MatrixType::get(getContext(), m64type);
             else if (res_elem_type == m32type)
                 operandType = daphne::MatrixType::get(getContext(), m32type);
+            else if (res_elem_type == mui32type) 
+                operandType = daphne::MatrixType::get(getContext(), mui32type);
+            else if (res_elem_type == mui64type)
+                operandType = daphne::MatrixType::get(getContext(), mui64type);
+            else if (res_elem_type == msi32type) 
+                operandType = daphne::MatrixType::get(getContext(), msi32type);
             else if (res_elem_type == msi64type)
                 operandType = daphne::MatrixType::get(getContext(), msi64type);
             else {

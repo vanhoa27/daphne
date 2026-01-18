@@ -9,6 +9,29 @@
 #endif
 
 extern "C" {
+
+void generic_mat_mul_float(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs, const DenseMatrix<float> *rhs,
+                            bool transa, bool transb, int kId, DCTX(ctx)) {
+    try {
+#if USE_PAPI
+        PAPI_hl_region_begin("gemm-f32");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
+        generic_mat_mul_basic<float>(res, lhs, rhs, transa, transb, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        PAPI_hl_region_end("gemm-f32");
+#endif
+    } catch (std::exception &e) {
+        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
+    }
+}
+
+
 void generic_mat_mul_double(DenseMatrix<double> *&res, const DenseMatrix<double> *lhs, const DenseMatrix<double> *rhs,
                             bool transa, bool transb, int kId, DCTX(ctx)) {
     try {
@@ -34,13 +57,17 @@ void generic_mat_mul_int32(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t
                            bool transa, bool transb, int kId, DCTX(ctx)) {
     try {
 #if USE_PAPI
-        PAPI_hl_region_begin("gemm-i32");
+        PAPI_hl_region_begin("gemm-si32");
 #endif
 
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
         generic_mat_mul_basic<int32_t>(res, lhs, rhs, transa, transb, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
 
 #if USE_PAPI
-        PAPI_hl_region_end("gemm-i32");
+        PAPI_hl_region_end("gemm-si32");
 #endif
     } catch (std::exception &e) {
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
@@ -52,7 +79,7 @@ void generic_mat_mul_int64(DenseMatrix<int64_t> *&res, const DenseMatrix<int64_t
 
     try {
 #if USE_PAPI
-        PAPI_hl_region_begin("gemm-i64");
+        PAPI_hl_region_begin("gemm-si64");
 #endif
 
         if (ctx->getUserConfig().enable_statistics)
@@ -62,10 +89,56 @@ void generic_mat_mul_int64(DenseMatrix<int64_t> *&res, const DenseMatrix<int64_t
             ctx->stopKernelTimer(kId);
 
 #if USE_PAPI
-        PAPI_hl_region_end("gemm-i64");
+        PAPI_hl_region_end("gemm-si64");
 #endif
     } catch (std::exception &e) {
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
     }
 }
+
+
+void generic_mat_mul_uint32(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint32_t> *lhs, const DenseMatrix<uint32_t> *rhs,
+                           bool transa, bool transb, int kId, DCTX(ctx)) {
+
+    try {
+#if USE_PAPI
+        PAPI_hl_region_begin("gemm-ui32");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
+        generic_mat_mul_basic<uint32_t>(res, lhs, rhs, transa, transb, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        PAPI_hl_region_end("gemm-ui32");
+#endif
+    } catch (std::exception &e) {
+        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
+    }
+}
+
+void generic_mat_mul_uint64(DenseMatrix<uint64_t> *&res, const DenseMatrix<uint64_t> *lhs, const DenseMatrix<uint64_t> *rhs,
+                           bool transa, bool transb, int kId, DCTX(ctx)) {
+
+    try {
+#if USE_PAPI
+        PAPI_hl_region_begin("gemm-ui64");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
+        generic_mat_mul_basic<uint64_t>(res, lhs, rhs, transa, transb, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#if USE_PAPI
+        PAPI_hl_region_end("gemm-ui64");
+#endif
+    } catch (std::exception &e) {
+        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
+    }
+}
+
 }

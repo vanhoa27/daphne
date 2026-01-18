@@ -380,3 +380,8 @@ void MTWrapper<DenseMatrix<VT>>::combineOutputs(DenseMatrix<VT> ***&res_, DenseM
 template class MTWrapper<DenseMatrix<double>>;
 template class MTWrapper<DenseMatrix<float>>;
 template class MTWrapper<DenseMatrix<int64_t>>;
+
+// TODO: add all MTWrapper instantiations when tyring to extend VecEngines supported types
+template class MTWrapper<DenseMatrix<int32_t>>;
+template class MTWrapper<DenseMatrix<uint32_t>>;
+template class MTWrapper<DenseMatrix<uint64_t>>;

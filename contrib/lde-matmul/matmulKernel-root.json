@@ -29,6 +29,51 @@
   },
   {
     "opMnemonic": "matMul",
+    "kernelFuncName": "generic_mat_mul_uint32",
+    "resTypes": [
+      "DenseMatrix<uint32_t>"
+    ],
+    "argTypes": [
+      "DenseMatrix<uint32_t>",
+      "DenseMatrix<uint32_t>",
+      "bool",
+      "bool"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libgemm.so"
+  },
+  {
+    "opMnemonic": "matMul",
+    "kernelFuncName": "generic_mat_mul_uint64",
+    "resTypes": [
+      "DenseMatrix<uint64_t>"
+    ],
+    "argTypes": [
+      "DenseMatrix<uint64_t>",
+      "DenseMatrix<uint64_t>",
+      "bool",
+      "bool"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libgemm.so"
+  },
+  {
+    "opMnemonic": "matMul",
+    "kernelFuncName": "generic_mat_mul_float",
+    "resTypes": [
+      "DenseMatrix<float>"
+    ],
+    "argTypes": [
+      "DenseMatrix<float>",
+      "DenseMatrix<float>",
+      "bool",
+      "bool"
+    ],
+    "backend": "CPP",
+    "libPath": "../../build/contrib/lde-matmul/libgemm.so"
+  },
+  {
+    "opMnemonic": "matMul",
     "kernelFuncName": "generic_mat_mul_double",
     "resTypes": [
       "DenseMatrix<double>"
