@@ -1,2 +1,4 @@
 *.csv
 *.meta
+*.db
+*-journal

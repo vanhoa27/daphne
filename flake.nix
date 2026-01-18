@@ -26,12 +26,14 @@
           pkgs.cmakeCurses
           pkgs.compdb
           pkgs.gdb
+          pkgs.hyperfine
           self.packages.${pkgs.stdenv.hostPlatform.system}.papi-cat
           pkgs.uv
 
           (pkgs.python3.withPackages (ps: [
             ps.numpy
             ps.pandas
+            ps.pydantic
             ps.click
           ]))
         ]
@@ -70,6 +72,7 @@
             export EXTRA_CMAKE_FLAGS="${
               builtins.concatStringsSep " " self.packages.${pkgs.stdenv.hostPlatform.system}.default.cmakeFlags
             }"
+            export PAPI_OUTPUT_DIRECTORY="$(git rev-parse --show-toplevel)/papi_hl_output" 
             export DAPHNE_ROOT="$(git rev-parse --show-toplevel)" 
             export CC=${lib.getExe' pkgs.ccacheWrapper "cc"}
             export CXX=${lib.getExe' pkgs.ccacheWrapper "c++"}
