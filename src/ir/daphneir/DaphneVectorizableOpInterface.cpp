@@ -17,6 +17,7 @@
 #include <compiler/utils/CompilerUtils.h>
 #include <ir/daphneir/Daphne.h>
 
+#include <mlir/Dialect/Vector/Utils/VectorUtils.h>
 #include <vector>
 
 namespace mlir::daphne {
@@ -425,13 +426,37 @@ std::vector<std::pair<Value, Value>> daphne::SyrkOp::createOpsOutputSizes(OpBuil
 }
 
 std::vector<daphne::VectorSplit> daphne::GemvOp::getVectorSplits() {
-    return {daphne::VectorSplit::ROWS, daphne::VectorSplit::ROWS};
+    auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
+    
+    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix row-vector)
+        return {daphne::VectorSplit::ROWS, daphne::VectorSplit::ROWS};
+    }
+
+    // A @ x (matrix x column-vector)
+    return {daphne::VectorSplit::ROWS, daphne::VectorSplit::NONE};
 }
-std::vector<daphne::VectorCombine> daphne::GemvOp::getVectorCombines() { return {daphne::VectorCombine::ADD}; }
+std::vector<daphne::VectorCombine> daphne::GemvOp::getVectorCombines() { 
+    auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
+    
+    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix row-vector)
+        return {daphne::VectorCombine::ADD}; 
+    }
+
+    // A @ x (matrix x column-vector)
+    return {daphne::VectorCombine::ROWS}; 
+}
 std::vector<std::pair<Value, Value>> daphne::GemvOp::createOpsOutputSizes(OpBuilder &builder) {
     auto loc = getLoc();
     auto sizeTy = builder.getIndexType();
     auto cols = builder.create<daphne::NumColsOp>(loc, sizeTy, getMat());
+    auto rows = builder.create<daphne::NumRowsOp>(loc, sizeTy, getMat());
     auto one = builder.create<daphne::ConstantOp>(loc, builder.getIndexType(), builder.getIndexAttr(1));
-    return {{cols, one}};
+    auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
+
+    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix row-vector)
+        return {{one, cols}};
+    }
+
+    // A @ x (matrix x column-vector)
+    return {{rows, one}};
 }

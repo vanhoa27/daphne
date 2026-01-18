@@ -1,4 +1,4 @@
-# _gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double
+# gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double
 
 X = [
 2.1, 2.1, 2.1,

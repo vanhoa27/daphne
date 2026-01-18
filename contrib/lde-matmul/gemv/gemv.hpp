@@ -37,7 +37,9 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
         const size_t rhs_nr_col = rhs->getNumCols();
         const size_t rhs_nr_row = rhs->getNumRows();
 
-        if (lhs_nr_row == 1) { // t(x) @ A
+        // setting the second condition temporary for now
+        // since otherwise the edge cases when 1x1 leads to an exception in the pytests
+        if (lhs_nr_row == 1 && rhs_nr_col != 1) { // t(x) @ A
             if (lhs_nr_row != rhs_nr_col) {
                 throw std::runtime_error(std::format("Gemv[t(x) @ A] - #cols of vector and #rows of matrix must be the "
                                                      "same: matrix[{}x{}], vec[{}x{}]",
@@ -45,7 +47,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
             }
 
             if (res == nullptr)
-                res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_col, 1, false);
+                res = DataObjectFactory::create<DenseMatrix<VT>>(1, rhs_nr_col, true);
 
             generic_gemv_xA<VT>(res, lhs, rhs, ctx);
         } else if (rhs_nr_col == 1) { // A @ x
@@ -68,7 +70,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
 template <class VT>
 void generic_gemv_Ax(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
     for (size_t mat_row{0}; mat_row < lhs->getNumRows(); ++mat_row) {
-        VT agg = VT(0);
+        VT agg{0};
         for (size_t mat_col{0}; mat_col < lhs->getNumCols(); ++mat_col) {
             const VT mat_val = lhs->get(mat_row, mat_col);
             const VT vec_val = rhs->get(mat_col, 0);

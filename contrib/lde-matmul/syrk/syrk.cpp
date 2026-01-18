@@ -17,8 +17,14 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
         PAPI_hl_region_begin("syrk");
 #endif
 
+    const size_t numRows = arg->getNumRows();
+    const size_t numCols = arg->getNumCols();
+
+    size_t resDim = transLeft ? numCols : numRows;
+    size_t innerDim = transLeft ? numRows : numCols;
+
     if (res == nullptr) {
-        res = DataObjectFactory::create<DenseMatrix<float>>(arg->getNumRows(), arg->getNumRows(), true);
+        res = DataObjectFactory::create<DenseMatrix<float>>(resDim, resDim, true);
     }
 
     if (!transLeft) {
@@ -31,8 +37,8 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
     }
 
     // A @ t(A), a x b @ b x a > a a
-    for (size_t i = 0; i < arg->getNumRows(); i++) {
-        for (size_t j = 0; j < arg->getNumRows(); j++) {
+    for (size_t i = 0; i < resDim; i++) {
+        for (size_t j = 0; j < resDim; j++) {
             // std::cerr << "working on row (" << i << ", " << j << ")" << std::endl;
             float sum = 0.0;
             // plan for SIMD
@@ -41,9 +47,9 @@ void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool tra
             //     for col in range(cols, step=8):
             //         acc += arg[i][col:col+8] * arg[j][col:col+8]
 
-            for (size_t col = 0; col < arg->getNumCols(); col++) {
+            for (size_t row = 0; row < innerDim; row++) {
                 // _mm256_add_ps
-                sum += arg->get(i, col) * arg->get(j, col);
+                sum += arg->get(row, i) * arg->get(row, j);
             }
 
             res->set(i, j, sum);
