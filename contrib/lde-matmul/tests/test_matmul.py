@@ -18,8 +18,8 @@ def test_matmul_double(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
     for _ in range(50):
-        m1 = rng.random([100, 100], dtype=np.double)
-        m2 = rng.random([100, 100], dtype=np.double)
+        m1 = rng.random([100, 100], dtype=np.float64)
+        m2 = rng.random([100, 100], dtype=np.float64)
 
         res = (
             context.from_numpy(m1)
@@ -36,8 +36,8 @@ def test_matmul_random_rec_double(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
     for _ in range(50):
-        m1 = rng.random([50, 100], dtype=np.double)
-        m2 = rng.random([100, 50], dtype=np.double)
+        m1 = rng.random([50, 100], dtype=np.float64)
+        m2 = rng.random([100, 50], dtype=np.float64)
 
         res = (
             context.from_numpy(m1)

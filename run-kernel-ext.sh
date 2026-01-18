@@ -7,4 +7,4 @@
 
 DAPHNE_ROOT=$PWD
 $DAPHNE_ROOT/bin/daphne --config UserConfig.json --timing --statistics --kernel-ext \
-    contrib/lde-matmul/matmulKernel.json $@
+    contrib/lde-matmul/matmulKernel-root.json:1 $@

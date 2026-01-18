@@ -30,7 +30,7 @@ void gemv_optimized(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, DCTX(ctx)) 
 template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>> {
     static void apply(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
 
-        std::cout << "Naive GEMV called!\n";
+        // std::cout << "Naive GEMV called!\n";
 
         const size_t lhs_nr_col = lhs->getNumCols();
         const size_t lhs_nr_row = lhs->getNumRows();
@@ -47,7 +47,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
             if (res == nullptr)
                 res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_col, 1, false);
 
-            generic_gemv_xA(res, lhs, rhs, ctx);
+            generic_gemv_xA<VT>(res, lhs, rhs, ctx);
         } else if (rhs_nr_col == 1) { // A @ x
             if (lhs_nr_col != rhs_nr_row) {
                 throw std::runtime_error(std::format(
@@ -58,7 +58,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
             if (res == nullptr)
                 res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_row, 1, true);
 
-            generic_gemv_Ax(res, lhs, rhs, ctx);
+            generic_gemv_Ax<VT>(res, lhs, rhs, ctx);
         } else {
             throw std::runtime_error("Gemv - Neither lhs nor rhs is a vec");
         }
@@ -68,7 +68,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
 template <class VT>
 void generic_gemv_Ax(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
     for (size_t mat_row{0}; mat_row < lhs->getNumRows(); ++mat_row) {
-        VT agg{0};
+        VT agg = VT(0);
         for (size_t mat_col{0}; mat_col < lhs->getNumCols(); ++mat_col) {
             const VT mat_val = lhs->get(mat_row, mat_col);
             const VT vec_val = rhs->get(mat_col, 0);
@@ -82,5 +82,5 @@ void generic_gemv_Ax(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const De
 
 template <class VT>
 void generic_gemv_xA(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
-    std::runtime_error("TODO: impl");
+    throw std::runtime_error("TODO: impl");
 }

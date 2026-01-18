@@ -22,7 +22,12 @@ def test_gemv_random_int32(context: DaphneContext, seed: int):
         m1 = rng.integers(100, size=(100, 100), dtype=np.int32)
         v1 = rng.integers(100, size=(100, 1), dtype=np.int32)
 
-        res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        # res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        res = (
+            context.from_numpy(m1)
+            .gemv(context.from_numpy(v1), affinity="::gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t")
+            .compute()
+        )
         np_res = np.dot(m1, v1)
 
         assert isinstance(res, np.ndarray)
@@ -37,7 +42,12 @@ def test_gemv_random_int64(context: DaphneContext, seed: int):
         m1 = rng.integers(100, size=(100, 100), dtype=np.int64)
         v1 = rng.integers(100, size=(100, 1), dtype=np.int64)
 
-        res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        # res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        res = (
+            context.from_numpy(m1)
+            .gemv(context.from_numpy(v1), affinity="::gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64_t")
+            .compute()
+        )
         np_res = np.dot(m1, v1)
 
         assert isinstance(res, np.ndarray)
@@ -52,7 +62,12 @@ def test_gemv_random_double(context: DaphneContext, seed: int):
         m1 = rng.random([10, 10], dtype=np.float64)
         v1 = rng.random([10, 1], dtype=np.float64)
 
-        res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        # res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        res = (
+            context.from_numpy(m1)
+            .gemv(context.from_numpy(v1), affinity="::gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double")
+            .compute()
+        )
         np_res = np.dot(m1, v1)
 
         assert isinstance(res, np.ndarray)
@@ -67,7 +82,12 @@ def test_gemv_random(context: DaphneContext, seed: int):
         m1 = rng.random([100, 100], dtype=np.float32)
         v1 = rng.random([100, 1], dtype=np.float32)
 
-        res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        # res = context.from_numpy(m1).gemv(context.from_numpy(v1)).compute()
+        res = (
+            context.from_numpy(m1)
+            .gemv(context.from_numpy(v1), affinity="::gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float")
+            .compute()
+        )
         np_res = np.dot(m1, v1)
 
         assert isinstance(res, np.ndarray)

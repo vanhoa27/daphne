@@ -14,7 +14,7 @@ extern "C" {
 // ----------------------------------------------------------------------------
 // gemv
 // ----------------------------------------------------------------------------
-void _gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double(DenseMatrix<double> **res,
+void gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double(DenseMatrix<double> **res,
                                                                                  const DenseMatrix<double> *mat,
                                                                                  const DenseMatrix<double> *vec,
                                                                                  int kId, DCTX(ctx)) {
@@ -40,7 +40,7 @@ void _gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double
         throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
     }
 }
-void _gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(DenseMatrix<float> **res,
+void gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(DenseMatrix<float> **res,
                                                                               const DenseMatrix<float> *mat,
                                                                               const DenseMatrix<float> *vec, int kId,
                                                                               DCTX(ctx)) {
@@ -65,7 +65,7 @@ void _gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(De
     }
 }
 
-void _gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t(DenseMatrix<int32_t> **res,
+void gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t(DenseMatrix<int32_t> **res,
                                                                                     const DenseMatrix<int32_t> *mat,
                                                                                     const DenseMatrix<int32_t> *vec,
                                                                                     int kId, DCTX(ctx)) {
@@ -90,7 +90,7 @@ void _gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int3
     }
 }
 
-void _gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64_t(DenseMatrix<int64_t> **res,
+void gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64_t(DenseMatrix<int64_t> **res,
                                                                                     const DenseMatrix<int64_t> *mat,
                                                                                     const DenseMatrix<int64_t> *vec,
                                                                                     int kId, DCTX(ctx)) {
