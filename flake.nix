@@ -32,6 +32,7 @@
 
           (pkgs.python3.withPackages (ps: [
             ps.numpy
+            ps.jinja2
             ps.pandas
             ps.matplotlib
             ps.pydantic
