@@ -1,6 +1,7 @@
 import logging
 import pathlib
-import sqlite3
+import secrets
+import re
 import subprocess
 import sys
 import tempfile
@@ -9,53 +10,222 @@ from os import environ, getcwd, getenv, listdir, path
 import bench_utils
 import click
 from bench_utils.db import Run, Sample, Variant
+import matplotlib.pyplot as plt
 from bench_utils.schema import HyperfineOutput, PapiResult
+from jinja2 import Environment, FileSystemLoader, PackageLoader
 
 
 @click.group()
-def bench():
-    """Benchmark runner"""
-    logging.basicConfig(level=logging.DEBUG)
-
-
-@bench.command()
+@click.option(
+    "--log-level",
+    default=logging.getLevelName(logging.DEBUG),
+    type=click.Choice(logging.getLevelNamesMapping().keys()),
+    help="log level",
+)
 @click.option(
     "--db",
     default=path.join(path.dirname(sys.argv[0]), "bench.db"),
     type=click.Path(path_type=pathlib.Path),
     help="sqlite db path",
 )
+@click.pass_context
+def bench(ctx: click.Context, log_level: str, db: pathlib.Path):
+    """Benchmark runner"""
+
+    logging.basicConfig(
+        level=logging.getLevelNamesMapping().get(
+            log_level, logging.getLevelName(logging.DEBUG)
+        )
+    )
+
+    # init db
+    ctx.meta["conn"] = bench_utils.db.load_db(db)
+
+
+@bench.command()
 @click.option(
-    "--run",
-    type=int,
-    help="run id to render",
+    "--render-type",
+    type=click.Choice("cycles"),
+    help="type of chart to render for comparison",
 )
-def render(db: pathlib.Path, data_dir: pathlib.Path):
+@click.option(
+    "--outfile",
+    type=click.File("wb+"),
+    help="output file",
+)
+@click.argument(
+    "KERNEL",
+    type=str,
+    nargs=-1,
+)
+@click.pass_context
+def render(ctx: click.Context, kernel: tuple[str], render_type: str, outfile):
     """generate graphs from database"""
-    print("db", db)
-    conn = sqlite3.connect(db)
-    cur = conn.cursor()
-    bench_utils.db.setup_tables(cur)
+    conn, cur, logger = bench_utils.db.load_db_ctx(ctx)
 
-    # TODO:
-    #
-    #
+    # collect run names
+    ungrouped_runs = cur.execute(
+        "select distinct name from runs where name glob '*-[0-9]'"
+    ).fetchall()
 
+    runs: dict[str, list[int]] = {}
+
+    regex = re.compile(r"^(.*)-([0-9])+$")
+
+    for (run,) in ungrouped_runs:
+        match = regex.search(run)
+        if match:
+            run_name, run_size = match.group(1), int(match.group(2))
+            run_sizes = runs.get(run_name)
+            if run_sizes is not None:
+                run_sizes.append(run_size)
+            else:
+                runs[run_name] = [run_size]
+                logger.debug("found kernel %s", run_name)
+
+    # filter kernels, if found
+    if len(kernel) > 0:
+        runs = {k: runs[k] for k in kernel if k in runs}
+        if len(runs) < len(kernel):
+            logger.warn("some kernels were not found")
+
+    # construct table
+    prefix = "gemm"
+    q = """
+    SELECT r.name, AVG(p.cycles)
+    FROM papi_measurements p
+    JOIN runs r ON p.run = r.id
+    WHERE r.name GLOB ?
+    GROUP BY r.name
+    ORDER BY r.name
+    """
+
+    dash_patterns = [
+        (4, 2),  # dashed
+        (1, 1),  # dotted
+        (3, 3, 1, 3),  # dash-dot
+        (None, None),  # solid
+    ]
+
+    fig, ax = plt.subplots()
+    for r, (prefix, matrix_sizes) in enumerate(runs.items()):
+        print(f"searching for {prefix} {matrix_sizes}")
+        raw = cur.execute(q, [f"{prefix}-[0-9]*"]).fetchall()
+        data = {name: cycles for name, cycles in raw}
+
+        x, y = [], []
+        for i in matrix_sizes:
+            name = f"{prefix}-{i}"
+            if name in data:
+                y.append(i)
+                x.append(data[name] / 1_000_000)
+                print(
+                    prefix,
+                    data[name] / 1_000_000,
+                    (prefix[:5] + "..") if len(prefix) > 5 else prefix,
+                )
+
+        ax.plot(
+            x,
+            y,
+            marker="o",
+            label=prefix,
+            dashes=dash_patterns[r % len(dash_patterns)],
+        )
+
+    ax.set_ylabel("matrix size (2^i)")
+    ax.set_xlabel("avg cycles (in millions)")
+    ax.legend(loc="lower right")
+    if len(kernel) > 0:
+        plt.title(" and ".join(kernel))
+        # plt.title("built-in gemv and custom gemv")
+    plt.savefig(outfile, dpi=300, bbox_inches="tight", transparent=True)
+    plt.close()
+
+    cur.close()
     conn.close()
 
 
 @bench.command()
 @click.option(
-    "--db",
-    default=path.join(path.dirname(sys.argv[0]), "bench.db"),
-    type=click.Path(path_type=pathlib.Path),
-    help="sqlite db path",
+    "--template",
+    type=click.Path(dir_okay=False, path_type=pathlib.Path),
+    help="template to render",
 )
-def list_runs(db: pathlib.Path):
+@click.option(
+    "--func",
+    type=str,
+    help="function in template",
+)
+@click.option(
+    "--rows",
+    type=int,
+    default=1024,
+    help="rows of matrix",
+)
+@click.option(
+    "--cols",
+    type=int,
+    default=1024,
+    help="rows of matrix",
+)
+@click.option(
+    "--min",
+    type=float,
+    default=0.0,
+    help="min of values in matrix",
+)
+@click.option(
+    "--max",
+    type=float,
+    default=1.0,
+    help="max of values in matrix",
+)
+@click.option(
+    "--out",
+    type=click.File(mode="w+"),
+    default=1.0,
+    help="max of values in matrix",
+)
+@click.option(
+    "--data-type",
+    type=click.Choice(("f32", "f64")),
+    default="f32",
+    help="data type for matrix",
+)
+@click.pass_context
+def render_template(
+    ctx: click.Context,
+    template: pathlib.Path,
+    func: str,
+    rows: int,
+    cols: int,
+    max: float,
+    min: float,
+    data_type: str,
+    out,
+):
+    env = Environment(loader=PackageLoader("bench_utils"))
+    template_handler = env.get_template(str(template))
+    out.write(
+        template_handler.render(
+            cols=cols,
+            rows=rows,
+            dt=data_type,
+            func=func,
+            max=max,
+            min=min,
+            seed=-1,
+            sparsity=1.0,
+        )
+    )
+
+
+@bench.command()
+@click.pass_context
+def list_runs(ctx: click.Context):
     """list runs in database"""
-    conn = sqlite3.connect(db)
-    cur = conn.cursor()
-    bench_utils.db.setup_tables(cur)
+    conn, cur, logger = bench_utils.db.load_db_ctx(ctx)
 
     for id, kernel, name, iter in cur.execute(
         """
@@ -69,23 +239,22 @@ def list_runs(db: pathlib.Path):
         group by runs.id
         """
     ).fetchall():
-        print(f"run: {id} {kernel} {name} {iter}")
+        logger.info(f"run: {id} {kernel} {name} {iter}")
 
     conn.close()
 
 
 @bench.command()
 @click.option(
-    "--db",
-    default=path.join(path.dirname(sys.argv[0]), "bench.db"),
-    type=click.Path(path_type=pathlib.Path),
-    help="sqlite db path",
-)
-@click.option(
     "--script",
     type=click.Path(path_type=pathlib.Path, exists=True),
     help="the DSL script to test",
     required=True,
+)
+@click.option(
+    "--name",
+    help="name of test run",
+    type=str,
 )
 @click.option(
     "--kernel",
@@ -105,6 +274,11 @@ def list_runs(db: pathlib.Path):
     help="number of warmup runs for hyperfine",
 )
 @click.option(
+    "--extra-args",
+    type=str,
+    help="comma-separated list of extra hyperfine args",
+)
+@click.option(
     "--min-iters",
     default=30,
     type=int,
@@ -115,26 +289,34 @@ def list_runs(db: pathlib.Path):
     nargs=-1,
     # help="command to run with hyperfine",
 )
+@click.pass_context
 def run(
-    db: pathlib.Path,
+    ctx: click.Context,
     script: pathlib.Path,
     kernel: str,
     min_iters: int,
+    extra_args: str | None,
     warmup: int,
     data_dir: pathlib.Path,
     command: tuple[str],
+    name: str | None,
 ):
     """orchestrate hyperfine and papi"""
-    # perform setup of DB and run
-    logger = logging.getLogger("runner")
-    logger.info("Working on %s", db)
-    conn = sqlite3.connect(db)
-    cur = conn.cursor()
-    bench_utils.db.setup_tables(cur)
-    run = Run(Variant(kernel), Sample(str(script)))
+
+    if name is None:
+        name = secrets.token_hex(16)
+
+    if extra_args is None:
+        extra_args = []
+    else:
+        extra_args = extra_args.split(",")
+
+    conn, cur, logger = bench_utils.db.load_db_ctx(ctx)
+
+    run = Run(Variant(kernel), Sample(str(script)), name)
     run.create(logger, cur)
 
-    logger.info("Starting run %d", run.id)
+    logger.info("Starting run %s [%d]", run.name, run.id)
 
     # construct output buffers and dispatch command
     hyperfine_file = tempfile.NamedTemporaryFile(
@@ -152,10 +334,14 @@ def run(
             str(min_iters),
             "--export-json",
             hyperfine_file.name,
+        ]
+        + extra_args
+        + [
             " ".join(command),
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        # we want to inherit PATH etc. but override the output directory
         env=environ.copy() | {"PAPI_OUTPUT_DIRECTORY": papi_dir.name},
     )
 
@@ -164,21 +350,27 @@ def run(
     run.ingest_hyperfine(logger, cur, result)
     hyperfine_file.close()
 
-    # load papi results
+    # load papi results, the structure is {dir}/papi_hl_output{timestamp?}/rank_[number].json
     for dir in listdir(papi_dir.name):
-        logger.info("papi subdir %s", dir)
+        logger.debug("papi subdir %s", dir)
         if dir.startswith("papi_hl_output"):
             papi_iter_dir = pathlib.Path(papi_dir.name) / dir
             for file in listdir(papi_iter_dir):
+                logger.debug("papi file %s", file)
                 if file.endswith(".json") and file.startswith("rank"):
-                    filepath = papi_iter_dir / file
                     run.ingest_papi(
-                        cur, PapiResult.model_validate_json(filepath.read_text())
+                        cur,
+                        PapiResult.model_validate_json(
+                            (papi_iter_dir / file).read_text()
+                        ),
                     )
 
     papi_dir.cleanup()
 
+    # commit all pending transactions
     conn.commit()
+
+    # close SQLite connections
     cur.close()
     conn.close()
 

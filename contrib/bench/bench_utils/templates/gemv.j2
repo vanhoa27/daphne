@@ -1,0 +1,6 @@
+m = rand({{ rows }}, {{ cols }}, as.{{ dt }}({{ min }}), as.{{ dt }}({{ max }}), {{ sparsity }}, {{ seed }});
+m2 = rand({{ rows }}, 1, as.{{ dt }}({{ min }}), as.{{ dt }}({{ max }}), {{ sparsity }}, {{ seed }});
+
+print({{ func }}(m, m2));
+
+
