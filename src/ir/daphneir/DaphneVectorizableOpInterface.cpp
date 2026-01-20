@@ -426,37 +426,13 @@ std::vector<std::pair<Value, Value>> daphne::SyrkOp::createOpsOutputSizes(OpBuil
 }
 
 std::vector<daphne::VectorSplit> daphne::GemvOp::getVectorSplits() {
-    auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
-    
-    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix row-vector)
-        return {daphne::VectorSplit::ROWS, daphne::VectorSplit::ROWS};
-    }
-
-    // A @ x (matrix x column-vector)
-    return {daphne::VectorSplit::ROWS, daphne::VectorSplit::NONE};
+    return {daphne::VectorSplit::ROWS, daphne::VectorSplit::ROWS};
 }
-std::vector<daphne::VectorCombine> daphne::GemvOp::getVectorCombines() { 
-    auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
-    
-    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix x row-vector)
-        return {daphne::VectorCombine::ADD}; 
-    }
-
-    // A @ x (matrix x column-vector)
-    return {daphne::VectorCombine::ROWS}; 
-}
+std::vector<daphne::VectorCombine> daphne::GemvOp::getVectorCombines() { return {daphne::VectorCombine::ADD}; }
 std::vector<std::pair<Value, Value>> daphne::GemvOp::createOpsOutputSizes(OpBuilder &builder) {
     auto loc = getLoc();
     auto sizeTy = builder.getIndexType();
     auto cols = builder.create<daphne::NumColsOp>(loc, sizeTy, getMat());
-    auto rows = builder.create<daphne::NumRowsOp>(loc, sizeTy, getMat());
     auto one = builder.create<daphne::ConstantOp>(loc, builder.getIndexType(), builder.getIndexAttr(1));
-    auto vecType = llvm::cast<mlir::daphne::MatrixType>(getVec().getType());
-
-    if (vecType.getNumRows() == 1) {  // t(x) @ A (matrix x row-vector)
-        return {{one, cols}};
-    }
-
-    // A @ x (matrix x column-vector)
-    return {{rows, one}};
+    return {{cols, one}};
 }
