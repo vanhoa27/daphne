@@ -225,5 +225,10 @@ template class CompiledPipelineTask<DenseMatrix<double>>;
 template class CompiledPipelineTask<DenseMatrix<float>>;
 template class CompiledPipelineTask<DenseMatrix<int64_t>>;
 
+// TODO: add all MTWrapper instantiations when tyring to extend VecEngines supported types
+template class CompiledPipelineTask<DenseMatrix<int32_t>>;
+template class CompiledPipelineTask<DenseMatrix<uint32_t>>;
+template class CompiledPipelineTask<DenseMatrix<uint64_t>>;
+
 template class CompiledPipelineTask<CSRMatrix<double>>;
 template class CompiledPipelineTask<CSRMatrix<float>>;

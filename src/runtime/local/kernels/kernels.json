@@ -5125,6 +5125,9 @@
         "instantiations": [
             [["DenseMatrix", "double"]],
             [["DenseMatrix", "float"]],
+            [["DenseMatrix", "uint32_t"]],
+            [["DenseMatrix", "uint64_t"]],
+            [["DenseMatrix", "int32_t"]],
             [["DenseMatrix", "int64_t"]],
             [["CSRMatrix", "double"]],
             [["CSRMatrix", "float"]]

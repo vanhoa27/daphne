@@ -17,6 +17,7 @@
 #include <compiler/utils/CompilerUtils.h>
 #include <ir/daphneir/Daphne.h>
 
+#include <mlir/Dialect/Vector/Utils/VectorUtils.h>
 #include <vector>
 
 namespace mlir::daphne {
