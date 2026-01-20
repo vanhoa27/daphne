@@ -70,6 +70,19 @@
   },
   {
     "opMnemonic": "gemv",
+    "kernelFuncName": "gemv_optimized__DenseMatrix_int8_t__DenseMatrix_int8_t__DenseMatrix_int8_t",
+    "resTypes": [
+      "DenseMatrix<int8_t>"
+    ],
+    "argTypes": [
+      "DenseMatrix<int8_t>",
+      "DenseMatrix<int8_t>"
+    ],
+    "backend": "CPP",
+    "libPath": "build/libgemv.so"
+  },
+  {
+    "opMnemonic": "gemv",
     "kernelFuncName": "gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t",
     "resTypes": [
       "DenseMatrix<int32_t>"
