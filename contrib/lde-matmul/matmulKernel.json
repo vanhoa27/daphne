@@ -44,7 +44,7 @@
   },
   {
     "opMnemonic": "gemv",
-    "kernelFuncName": "_gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double",
+    "kernelFuncName": "gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double",
     "resTypes": [
       "DenseMatrix<double>"
     ],
@@ -57,7 +57,7 @@
   },
   {
     "opMnemonic": "gemv",
-    "kernelFuncName": "_gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float",
+    "kernelFuncName": "gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float",
     "resTypes": [
       "DenseMatrix<float>"
     ],
@@ -70,7 +70,7 @@
   },
   {
     "opMnemonic": "gemv",
-    "kernelFuncName": "_gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t",
+    "kernelFuncName": "gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t",
     "resTypes": [
       "DenseMatrix<int32_t>"
     ],
@@ -83,7 +83,7 @@
   },
   {
     "opMnemonic": "gemv",
-    "kernelFuncName": "_gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64_t",
+    "kernelFuncName": "gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64_t",
     "resTypes": [
       "DenseMatrix<int64_t>"
     ],
