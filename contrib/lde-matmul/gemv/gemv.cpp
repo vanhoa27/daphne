@@ -1,12 +1,10 @@
 #include "gemv.hpp"
 
-#include <stdexcept>
-
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 #include <util/ErrorHandler.h>
 
-#if USE_PAPI
+#ifdef USE_PAPI
 #include <papi.h>
 #endif
 
@@ -15,12 +13,12 @@ extern "C" {
 // gemv
 // ----------------------------------------------------------------------------
 void gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double(DenseMatrix<double> **res,
-                                                                                 const DenseMatrix<double> *mat,
-                                                                                 const DenseMatrix<double> *vec,
-                                                                                 int kId, DCTX(ctx)) {
+                                                                                const DenseMatrix<double> *mat,
+                                                                                const DenseMatrix<double> *vec, int kId,
+                                                                                DCTX(ctx)) {
 
     try {
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_begin("gemv_double");
 #endif
@@ -31,7 +29,7 @@ void gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double(
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_end("gemv_double");
 #endif
@@ -41,11 +39,11 @@ void gemv_optimized__DenseMatrix_double__DenseMatrix_double__DenseMatrix_double(
     }
 }
 void gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(DenseMatrix<float> **res,
-                                                                              const DenseMatrix<float> *mat,
-                                                                              const DenseMatrix<float> *vec, int kId,
-                                                                              DCTX(ctx)) {
+                                                                             const DenseMatrix<float> *mat,
+                                                                             const DenseMatrix<float> *vec, int kId,
+                                                                             DCTX(ctx)) {
     try {
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_begin("gemv_float");
 #endif
@@ -56,7 +54,7 @@ void gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(Den
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_end("gemv_float");
 #endif
@@ -65,12 +63,37 @@ void gemv_optimized__DenseMatrix_float__DenseMatrix_float__DenseMatrix_float(Den
     }
 }
 
-void gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t(DenseMatrix<int32_t> **res,
-                                                                                    const DenseMatrix<int32_t> *mat,
-                                                                                    const DenseMatrix<int32_t> *vec,
-                                                                                    int kId, DCTX(ctx)) {
+void gemv_optimized__DenseMatrix_int8_t__DenseMatrix_int8_t__DenseMatrix_int8_t(DenseMatrix<int8_t> **res,
+                                                                                const DenseMatrix<int8_t> *mat,
+                                                                                const DenseMatrix<int8_t> *vec, int kId,
+                                                                                DCTX(ctx)) {
     try {
-#if USE_PAPI
+#ifdef USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_begin("gemv_int8");
+#endif
+
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->startKernelTimer(kId);
+        gemv_optimized<DenseMatrix<int8_t>, DenseMatrix<int8_t>, DenseMatrix<int8_t>>(*res, mat, vec, ctx);
+        if (ctx->getUserConfig().enable_statistics)
+            ctx->stopKernelTimer(kId);
+
+#ifdef USE_PAPI
+        if (ctx->getUserConfig().enable_profiling)
+            PAPI_hl_region_end("gemv_int8");
+#endif
+    } catch (std::exception &e) {
+        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
+    }
+}
+
+void gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32_t(DenseMatrix<int32_t> **res,
+                                                                                   const DenseMatrix<int32_t> *mat,
+                                                                                   const DenseMatrix<int32_t> *vec,
+                                                                                   int kId, DCTX(ctx)) {
+    try {
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_begin("gemv_int32");
 #endif
@@ -81,7 +104,7 @@ void gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_end("gemv_int32");
 #endif
@@ -91,11 +114,11 @@ void gemv_optimized__DenseMatrix_int32_t__DenseMatrix_int32_t__DenseMatrix_int32
 }
 
 void gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64_t(DenseMatrix<int64_t> **res,
-                                                                                    const DenseMatrix<int64_t> *mat,
-                                                                                    const DenseMatrix<int64_t> *vec,
-                                                                                    int kId, DCTX(ctx)) {
+                                                                                   const DenseMatrix<int64_t> *mat,
+                                                                                   const DenseMatrix<int64_t> *vec,
+                                                                                   int kId, DCTX(ctx)) {
     try {
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_begin("gemv_int64");
 #endif
@@ -106,7 +129,7 @@ void gemv_optimized__DenseMatrix_int64_t__DenseMatrix_int64_t__DenseMatrix_int64
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
-#if USE_PAPI
+#ifdef USE_PAPI
         if (ctx->getUserConfig().enable_profiling)
             PAPI_hl_region_end("gemv_int64");
 #endif
