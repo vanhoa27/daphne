@@ -30,6 +30,9 @@
           self.packages.${pkgs.stdenv.hostPlatform.system}.papi-cat
           pkgs.uv
 
+          self.packages.${pkgs.stdenv.hostPlatform.system}.gbenchmark
+          self.packages.${pkgs.stdenv.hostPlatform.system}.gbenchmark-scripts
+
           (pkgs.python3.withPackages (ps: [
             ps.numpy
             ps.jinja2
@@ -56,6 +59,8 @@
       packages = forEach (pkgs: {
         default = pkgs.callPackage ./contrib/nix/package.nix (llvmPkgs pkgs);
         papi-cat = pkgs.callPackage ./contrib/nix/cat.nix { };
+        gbenchmark = pkgs.callPackage ./contrib/nix/gbenchmark.nix { };
+        gbenchmark-scripts = pkgs.callPackage ./contrib/nix/gbenchmark-scripts.nix { };
       });
       devShells = forEach (pkgs: {
         default = pkgs.mkShell.override { stdenv = pkgs.ccacheStdenv; } {
