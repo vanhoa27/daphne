@@ -84,3 +84,31 @@ void generic_gemv_optimized2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, 
     }
 }
 
+template <class VT>
+void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+    const VT *mat_values = mat->getValues();
+    const size_t mat_skip = mat->getRowSkip();
+
+    const VT *vec_values = vec->getValues();
+
+    VT *res_values = res->getValues();
+
+    const size_t num_rows = mat->getNumRows();
+    const size_t num_cols = mat->getNumCols();
+
+    for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
+        const VT vv = vec_values[mat_row];
+        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 4); mat_col += 4) {
+            res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
+            res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
+            res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
+            res_values[mat_col + 3] += mat_values[mat_row * mat_skip + mat_col + 3] * vv;
+        }
+
+        // Tail
+        for (size_t mat_col_remaining{num_cols - (num_cols % 4)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+            res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
+        }
+    }
+}
+
