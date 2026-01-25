@@ -53,7 +53,7 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
 };
 
 template <class VT>
-void generic_gemv_optimized(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec, DCTX(ctx)) {
+void generic_gemv_optimized(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
 
     for (size_t mat_col{0}; mat_col < mat->getNumCols(); ++mat_col) {
         VT agg{0};
@@ -66,3 +66,21 @@ void generic_gemv_optimized(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, c
         res->set(mat_col, 0, agg);
     }
 }
+template <class VT>
+void generic_gemv_optimized2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+    const VT *mat_values = mat->getValues();
+    const size_t mat_skip = mat->getRowSkip();
+
+    const VT *vec_values = vec->getValues();
+
+    VT *res_values = res->getValues();
+
+    // reordering for better cache access
+    for (size_t mat_row{0}; mat_row < mat->getNumRows(); ++mat_row) {
+        const VT vv = vec_values[mat_row];
+        for (size_t mat_col{0}; mat_col < mat->getNumCols(); ++mat_col) {
+            res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
+        }
+    }
+}
+
