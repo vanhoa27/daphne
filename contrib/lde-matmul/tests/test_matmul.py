@@ -32,6 +32,22 @@ def test_matmul_float32(context: DaphneContext, seed: int):
         assert res.shape == np_res.shape
         assert np.allclose(res, np_res)
 
+    for _ in range(50):
+        m1 = rng.random([100, 100], dtype=np.float32)
+        m2 = rng.random([100, 100], dtype=np.float32)
+
+        res = (
+            context.from_numpy(m1)
+            .gemm(context.from_numpy(m2), transA=False, transB=True,
+                  affinity="::generic_mat_mul_float")
+            .compute()
+        )
+        np_res = m1 @ m2.T
+
+        assert isinstance(res, np.ndarray)
+        assert res.shape == np_res.shape
+        assert np.allclose(res, np_res)
+
 
 def test_matmul_double(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
@@ -46,6 +62,22 @@ def test_matmul_double(context: DaphneContext, seed: int):
             .compute()
         )
         np_res = m1 @ m2
+
+        assert isinstance(res, np.ndarray)
+        assert res.shape == np_res.shape
+        assert np.allclose(res, np_res)
+
+    for _ in range(50):
+        m1 = rng.random([100, 100], dtype=np.float64)
+        m2 = rng.random([100, 100], dtype=np.float64)
+
+        res = (
+            context.from_numpy(m1)
+            .gemm(context.from_numpy(m2), transA=False, transB=True,
+                  affinity="::generic_mat_mul_double")
+            .compute()
+        )
+        np_res = m1 @ m2.T
 
         assert isinstance(res, np.ndarray)
         assert res.shape == np_res.shape
@@ -106,10 +138,10 @@ def test_matmul_int64(context: DaphneContext, seed: int):
         assert np.array_equal(res, np_res)
 
 
-def test_matmul_uint32(context: DaphneContext, seed: int): 
+def test_matmul_uint32(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
-    for _ in range(50): 
+    for _ in range(50):
         m1 = rng.integers(low=10, high=100, size=(100, 100), dtype=np.uint32)
         m2 = rng.integers(low=10, high=100, size=(100, 100), dtype=np.uint32)
 
@@ -118,16 +150,16 @@ def test_matmul_uint32(context: DaphneContext, seed: int):
             .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_uint32")
             .compute()
         )
-        np_res = np_res = m1 @ m2 
+        np_res = np_res = m1 @ m2
 
         assert isinstance(res, np.ndarray)
         assert res.shape == np_res.shape
         assert np.array_equal(res, np_res)
 
-def test_matmul_uint64(context: DaphneContext, seed: int): 
+def test_matmul_uint64(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
-    for _ in range(50): 
+    for _ in range(50):
         m1 = rng.integers(low=10, high=1000, size=(100, 100), dtype=np.uint64)
         m2 = rng.integers(low=10, high=1000, size=(100, 100), dtype=np.uint64)
 
@@ -136,8 +168,28 @@ def test_matmul_uint64(context: DaphneContext, seed: int):
             .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_uint64")
             .compute()
         )
-        np_res = np_res = m1 @ m2 
+        np_res = np_res = m1 @ m2
 
         assert isinstance(res, np.ndarray)
         assert res.shape == np_res.shape
         assert np.array_equal(res, np_res)
+
+def test_matmul_float32_transb(context: DaphneContext, seed: int):
+    rng = np.random.default_rng(seed)
+
+    for _ in range(50):
+        m1 = rng.random([100, 100], dtype=np.float32)
+        m2 = rng.random([100, 100], dtype=np.float32)
+
+        res = (
+            context.from_numpy(m1)
+            .gemm(context.from_numpy(m2), 
+                  transA=False, transB=True, 
+                  affinity="::generic_mat_mul_float")
+            .compute()
+        )
+        np_res = m1 @ m2.T
+
+        assert isinstance(res, np.ndarray)
+        assert res.shape == np_res.shape
+        assert np.allclose(res, np_res)

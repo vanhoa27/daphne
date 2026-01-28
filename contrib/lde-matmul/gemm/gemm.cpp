@@ -4,7 +4,7 @@
 #include <runtime/local/datastructures/DenseMatrix.h>
 #include <util/ErrorHandler.h>
 
-#if USE_PAPI
+#ifdef USE_PAPI
 #include <papi.h>
 #endif
 
@@ -19,7 +19,7 @@ void generic_mat_mul_float(DenseMatrix<float> *&res, const DenseMatrix<float> *l
 
         if (ctx->getUserConfig().enable_statistics)
             ctx->startKernelTimer(kId);
-        generic_mat_mul_basic<float>(res, lhs, rhs, transa, transb, ctx);
+        gemm_generic<DenseMatrix<float>, DenseMatrix<float>, DenseMatrix<float>>(res, lhs, rhs, transa, transb, ctx);
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
@@ -41,7 +41,7 @@ void generic_mat_mul_double(DenseMatrix<double> *&res, const DenseMatrix<double>
 
         if (ctx->getUserConfig().enable_statistics)
             ctx->startKernelTimer(kId);
-        generic_mat_mul_basic<double>(res, lhs, rhs, transa, transb, ctx);
+        gemm_generic<DenseMatrix<double>, DenseMatrix<double>, DenseMatrix<double>>(res, lhs, rhs, transa, transb, ctx);
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
@@ -62,7 +62,7 @@ void generic_mat_mul_int32(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t
 
         if (ctx->getUserConfig().enable_statistics)
             ctx->startKernelTimer(kId);
-        generic_mat_mul_basic<int32_t>(res, lhs, rhs, transa, transb, ctx);
+        gemm_generic<DenseMatrix<int32_t>, DenseMatrix<int32_t>, DenseMatrix<int32_t>>(res, lhs, rhs, transa, transb, ctx);
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
@@ -84,7 +84,7 @@ void generic_mat_mul_int64(DenseMatrix<int64_t> *&res, const DenseMatrix<int64_t
 
         if (ctx->getUserConfig().enable_statistics)
             ctx->startKernelTimer(kId);
-        generic_mat_mul_basic<int64_t>(res, lhs, rhs, transa, transb, ctx);
+        gemm_generic<DenseMatrix<int64_t>, DenseMatrix<int64_t>, DenseMatrix<int64_t>>(res, lhs, rhs, transa, transb, ctx);
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
@@ -107,7 +107,7 @@ void generic_mat_mul_uint32(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint3
 
         if (ctx->getUserConfig().enable_statistics)
             ctx->startKernelTimer(kId);
-        generic_mat_mul_basic<uint32_t>(res, lhs, rhs, transa, transb, ctx);
+        gemm_generic<DenseMatrix<uint32_t>, DenseMatrix<uint32_t>, DenseMatrix<uint32_t>>(res, lhs, rhs, transa, transb, ctx);
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 
@@ -129,7 +129,7 @@ void generic_mat_mul_uint64(DenseMatrix<uint64_t> *&res, const DenseMatrix<uint6
 
         if (ctx->getUserConfig().enable_statistics)
             ctx->startKernelTimer(kId);
-        generic_mat_mul_basic<uint64_t>(res, lhs, rhs, transa, transb, ctx);
+        gemm_generic<DenseMatrix<uint64_t>, DenseMatrix<uint64_t>, DenseMatrix<uint64_t>>(res, lhs, rhs, transa, transb, ctx);
         if (ctx->getUserConfig().enable_statistics)
             ctx->stopKernelTimer(kId);
 

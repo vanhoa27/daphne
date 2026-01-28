@@ -48,12 +48,12 @@ template <typename VT> struct GemvOptimized<DenseMatrix<VT>, DenseMatrix<VT>, De
 
         ctx->logger->info("gemv_optimized(A[{},{}], x[{},{}])", lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col);
 
-        generic_gemv_optimized<VT>(res, lhs, rhs, ctx);
+        generic_gemv_optimized<VT>(res, lhs, rhs);
     }
 };
 
 template <class VT>
-void generic_gemv_optimized(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+inline void generic_gemv_optimized(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
 
     for (size_t mat_col{0}; mat_col < mat->getNumCols(); ++mat_col) {
         VT agg{0};
@@ -67,7 +67,7 @@ void generic_gemv_optimized(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, c
     }
 }
 template <class VT>
-void generic_gemv_optimized2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+inline void generic_gemv_optimized2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
     const VT *mat_values = mat->getValues();
     const size_t mat_skip = mat->getRowSkip();
 
@@ -85,7 +85,7 @@ void generic_gemv_optimized2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, 
 }
 
 template <class VT>
-void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+inline void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
     const VT *mat_values = mat->getValues();
     const size_t mat_skip = mat->getRowSkip();
 
