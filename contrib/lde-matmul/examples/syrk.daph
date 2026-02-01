@@ -24,10 +24,10 @@ m2 = rand(256,256, as.f32(1.0), as.f32(1.0), 1.0, -1);
 //print(m2[255,]);
 
 
-# m2 = syrk::syrkFloat(m);
+m2 = syrk::syrk_optimized__DenseMatrix_float(m);
 
 z = fill(as.f32(1.0), 256, 256);
-m2 = syrk::syrkFloat(z);
+m2 = syrk::syrk_optimized__DenseMatrix_float(z);
 
 print(sum(m2));
 

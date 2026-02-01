@@ -11,7 +11,7 @@ set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
 add_library(gemm SHARED gemm/gemm.cpp gemm/gemm.hpp)
 add_library(gemv SHARED gemv/gemv.cpp gemv/gemv.hpp)
-add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.h)
+add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.hpp)
 
 if(NOT DEFINED DAPHNE)
     list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)

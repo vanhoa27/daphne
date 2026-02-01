@@ -1,68 +1,52 @@
-#include "syrk.h"
+#include "syrk.hpp"
 
+#include <cstdint>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
-
-#include <iostream>
+#include <stdfloat>
 
 #if USE_PAPI
 #include <papi.h>
 #endif
 
+#ifdef USE_PAPI
+#define INSTANTIATE_SYRK(VT)                                                                                           \
+    void syrk_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, int kId,  \
+                                          DCTX(ctx)) {                                                                 \
+        if (ctx->getUserConfig().enable_profiling)                                                                     \
+            PAPI_hl_region_begin("syrk_##VT##");                                                                       \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->startKernelTimer(kId);                                                                                \
+        SyrkOptimized<DenseMatrix<VT>>::apply(res, arg, transLeft, ctx);                                               \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->stopKernelTimer(kId);                                                                                 \
+        if (ctx->getUserConfig().enable_profiling)                                                                     \
+            PAPI_hl_region_end("syrk_##VT##");                                                                         \
+    }
+#else
+#define INSTANTIATE_SYRK(VT)                                                                                           \
+    void syrk_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, int kId,  \
+                                          DCTX(ctx)) {                                                                 \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->startKernelTimer(kId);                                                                                \
+        SyrkOptimized<DenseMatrix<VT>>::apply(res, arg, transLeft, ctx);                                               \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->stopKernelTimer(kId);                                                                                 \
+    }
+#endif
+
+// For all normal fixed width integer types, except uint16_t and int16_t which are not supported by DenseMatrix
 extern "C" {
-// Performs the operation t(A) @ A if transLeft is true; or A @ t(A), otherwise.
-void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, int kId, DCTX(ctx)) {
-#if USE_PAPI
-    if (ctx->getUserConfig().enable_profiling)
-        PAPI_hl_region_begin("syrk");
-#endif
+INSTANTIATE_SYRK(uint8_t)
+INSTANTIATE_SYRK(uint32_t)
+INSTANTIATE_SYRK(uint64_t)
 
-    const size_t numRows = arg->getNumRows();
-    const size_t numCols = arg->getNumCols();
+INSTANTIATE_SYRK(int8_t)
+INSTANTIATE_SYRK(int32_t)
+INSTANTIATE_SYRK(int64_t)
 
-    size_t resDim = transLeft ? numCols : numRows;
-    size_t innerDim = transLeft ? numRows : numCols;
-
-    if (res == nullptr) {
-        res = DataObjectFactory::create<DenseMatrix<float>>(resDim, resDim, true);
-    }
-
-    if (!transLeft) {
-#if USE_PAPI
-        if (ctx->getUserConfig().enable_profiling)
-            PAPI_hl_region_end("syrk");
-#endif
-
-        throw std::runtime_error("transLeft == false, not implemented yet");
-    }
-
-    // A @ t(A), a x b @ b x a > a a
-    for (size_t i = 0; i < resDim; i++) {
-        for (size_t j = 0; j < resDim; j++) {
-            // std::cerr << "working on row (" << i << ", " << j << ")" << std::endl;
-            float sum = 0.0;
-            // plan for SIMD
-            // acc - 8xf32 -> __m256 < fill with zero (splat)
-            // for i, j in star(range(rows), range(rows)):
-            //     for col in range(cols, step=8):
-            //         acc += arg[i][col:col+8] * arg[j][col:col+8]
-
-            for (size_t row = 0; row < innerDim; row++) {
-                // _mm256_add_ps
-                sum += arg->get(row, i) * arg->get(row, j);
-            }
-
-            res->set(i, j, sum);
-        }
-    }
-
-#if USE_PAPI
-    if (ctx->getUserConfig().enable_profiling)
-        PAPI_hl_region_end("syrk");
-#endif
-
-    // void syrkFloat(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, CTX(ctx)) {
-    std::cerr << "syrk(" << res << ", " << arg << "[" << arg->getNumRows() << ", " << arg->getNumCols() << "]" << ", "
-              << transLeft << ", " << ctx << ")" << std::endl;
-}
+// For all primary floating point types
+// NOTE: we can't use Fixed width floating-point types as they are only in c++ 23 and Daphne is on c++ 20
+INSTANTIATE_SYRK(float)
+INSTANTIATE_SYRK(double)
 }
