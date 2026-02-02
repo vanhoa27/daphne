@@ -282,6 +282,7 @@ add_dependencies(CompilerUtils MLIRDaphneTransformsIncGen)
 ### Add contrib, optional
 if(BUILD_CONTRIB)
     add_subdirectory(contrib/lde-matmul)
+    add_subdirectory(contrib/microbenchmarks)
 endif()
 
 add_subdirectory(daphne-opt)

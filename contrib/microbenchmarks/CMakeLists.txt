@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 4.1.2)
+set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ standard to conform to")
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_OPTIMIZE_DEPENDENCIES 1)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
+
+# deps
+list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
+
+find_package(benchmark REQUIRED)
+list(APPEND LIBS benchmark::benchmark)
+
+# cblas
+list(APPEND LIBS BLAS::BLAS)
+
+# eigen
+list(APPEND LIBS Eigen3::Eigen)
+
+if(USE_PAPI)
+  find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
+  list(APPEND LIBS ${PAPI_LIB})
+endif()
+
+add_executable(bench bench.cpp)
+
+target_link_libraries(bench PUBLIC ${LIBS})
+target_include_directories(bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv)
+target_compile_options(bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
