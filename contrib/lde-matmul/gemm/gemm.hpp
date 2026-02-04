@@ -17,7 +17,7 @@ template <class DTRes, class DTLhs, class DTRhs> struct MatMulGeneric {
 // ****************************************************************************
 
 template <class DTRes, class DTLhs, class DTRhs>
-void gemm_generic(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, bool transa, bool transb, DCTX(ctx)) {
+[[maybe_unused]] void gemm_generic(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, bool transa, bool transb, DCTX(ctx)) {
     MatMulGeneric<DTRes, DTLhs, DTRhs>::apply(res, lhs, rhs, transa, transb, ctx);
 }
 
@@ -36,15 +36,17 @@ template <typename VT> struct MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, De
         if (res == nullptr)
             res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, false);
 
-        auto *valuesRes = res->getValues();
-        memset(valuesRes, VT(0), sizeof(VT) * rows * cols);
+        // auto *valuesRes = res->getValues();
+        // memset(valuesRes, VT(0), sizeof(VT) * rows * cols);
 
         // TODO: implement
         if (transa && transb) {
             throw std::runtime_error("transa && transb not implemented yet!");
-        }
-        else if (transa && !transb) {
-            throw std::runtime_error("transa && !transb not implemented yet!");
+        } else if (transa && !transb) {
+            // plan: iterate over the rows of B first, followed by iterating over physical 
+            // rows of A (logically A's cols)
+            // throw std::runtime_error("transa && !transb not implemented yet!");
+            generic_mat_mul_only_transa<VT>(res, lhs, rhs);
         } else if (!transa && transb) {
             generic_mat_mul_only_transb<VT>(res, lhs, rhs);
         } else {
@@ -71,10 +73,13 @@ inline void generic_mat_mul_basic(DenseMatrix<VT> *&res, const DenseMatrix<VT> *
 
 
     auto *valuesRes = res->getValues();
+    memset(valuesRes, VT(0), sizeof(VT) * lhs_rows * rhs_cols);
 
-    for (size_t row = 0; row < lhs_rows; ++row) {
-        for (size_t inner = 0; inner < inners; ++inner) {
-            for (size_t col = 0; col < rhs_cols; ++col) {
+    for (size_t row{0}; row < lhs_rows; ++row) {
+        // size_t offset = row * rhs_cols;
+        // memset(valuesRes + offset, VT(0), sizeof(VT) * rhs_cols);
+        for (size_t inner{0}; inner < inners; ++inner) {
+            for (size_t col{0}; col < rhs_cols; ++col) {
                 valuesRes[row * rhs_cols + col] += 
                     valuesLhs[row * inners + inner] * valuesRhs[inner * rhs_cols + col];
             }
@@ -96,12 +101,17 @@ inline void generic_mat_mul_only_transb(DenseMatrix<VT> *&res, const DenseMatrix
 
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
+
+    // // TODO: maybe use this for readibility, but otherwise it doesn't matter really
+    // const size_t lhs_rowskip = lhs->getRowSkip();
+    // const size_t rhs_rowskip = rhs->getRowSkip();
+
     auto *valuesRes = res->getValues();
 
-    for (size_t row = 0; row < lhs_rows; ++row) {
-        for (size_t col = 0; col < rhs_rows; ++col) {
+    for (size_t row{0}; row < lhs_rows; ++row) {
+        for (size_t col{0}; col < rhs_rows; ++col) {
             VT acc{0};
-            for (size_t inner = 0; inner < inners; ++inner) {
+            for (size_t inner{0}; inner < inners; ++inner) {
                 acc += valuesLhs[row * inners + inner] * valuesRhs[col * innersRhs + inner];
             }
             valuesRes[row * rhs_rows + col] = acc;
@@ -109,6 +119,39 @@ inline void generic_mat_mul_only_transb(DenseMatrix<VT> *&res, const DenseMatrix
     }
 }
 
+
+template <class VT>
+inline void generic_mat_mul_only_transa(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // std::cout << "Called transa!\n";
+    // plan: iterate over the rows of B first, followed by iterating over physical 
+    // rows of A (logically A's cols)
+    
+    const size_t inners = lhs->getNumRows();
+    const size_t innersRhs = rhs->getNumRows();
+
+    if (inners != innersRhs) {
+        throw std::runtime_error("Gemm - #cols of matA and #rows of matB must be the same");
+    }
+
+    const size_t rhs_rows = rhs->getNumRows();
+    const size_t lhs_rows = lhs->getNumRows();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
+
+    for (size_t rhs_row{0}; rhs_row < rhs_rows; ++rhs_row) {
+        for (size_t lhs_row{0}; lhs_row < lhs_rows; ++lhs_row) {
+            VT acc{0};
+            for (size_t inner{0}; inner < inners; ++inner) {
+                acc += valuesRhs[rhs_row * inners + inner] * valuesLhs[lhs_rows * innersRhs + inner];
+            }
+            valuesRes[rhs_row * rhs_rows + lhs_row] = acc;
+        }
+    }
+
+}
 
 /*
 // NOTE: testing out tiling, need much more testing for mutliple different cases to determine exact block size ...

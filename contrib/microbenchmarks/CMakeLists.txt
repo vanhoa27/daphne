@@ -38,8 +38,10 @@ if(USE_PAPI)
   list(APPEND LIBS ${PAPI_LIB})
 endif()
 
-add_executable(bench bench.cpp)
-add_executable(syrk_bench syrk_bench.cpp)
+add_executable(bench 
+    # bench.cpp
+    gemm_bench.cpp
+    )
 
 target_link_libraries(bench PUBLIC ${LIBS})
 target_include_directories(bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv)

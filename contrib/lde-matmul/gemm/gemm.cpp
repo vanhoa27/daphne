@@ -8,137 +8,41 @@
 #include <papi.h>
 #endif
 
+#ifdef USE_PAPI
+#define INSTANTIATE_GEMM(VT)                                                                                            \
+    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,\
+                                          bool transa, bool transb, int kId, DCTX(ctx)) {                               \
+        if (ctx->getUserConfig().enable_profiling)                                                                      \
+            PAPI_hl_region_begin("gemm_##VT##");                                                                       \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->startKernelTimer(kId);                                                                                \
+        MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb, ctx);      \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->stopKernelTimer(kId);                                                                                 \
+        if (ctx->getUserConfig().enable_profiling)                                                                     \
+            PAPI_hl_region_end("gemm_##VT##");                                                                         \
+    }
+#else 
+#define INSTANTIATE_GEMM(VT)                                                                                            \
+    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,\
+                                          bool transa, bool transb, int kId, DCTX(ctx)) {                               \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->startKernelTimer(kId);                                                                                \
+        MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb, ctx);      \
+        if (ctx->getUserConfig().enable_statistics)                                                                    \
+            ctx->stopKernelTimer(kId);                                                                                 \
+    }
+#endif
+
 extern "C" {
+INSTANTIATE_GEMM(uint8_t)
+INSTANTIATE_GEMM(uint32_t)
+INSTANTIATE_GEMM(uint64_t)
 
-void generic_mat_mul_float(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs, const DenseMatrix<float> *rhs,
-                            bool transa, bool transb, int kId, DCTX(ctx)) {
-    try {
-#ifdef USE_PAPI
-        PAPI_hl_region_begin("gemm-f32");
-#endif
+INSTANTIATE_GEMM(int8_t)
+INSTANTIATE_GEMM(int32_t)
+INSTANTIATE_GEMM(int64_t)
 
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->startKernelTimer(kId);
-        gemm_generic<DenseMatrix<float>, DenseMatrix<float>, DenseMatrix<float>>(res, lhs, rhs, transa, transb, ctx);
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->stopKernelTimer(kId);
-
-#ifdef USE_PAPI
-        PAPI_hl_region_end("gemm-f32");
-#endif
-    } catch (std::exception &e) {
-        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
-    }
-}
-
-
-void generic_mat_mul_double(DenseMatrix<double> *&res, const DenseMatrix<double> *lhs, const DenseMatrix<double> *rhs,
-                            bool transa, bool transb, int kId, DCTX(ctx)) {
-    try {
-#ifdef USE_PAPI
-        PAPI_hl_region_begin("gemm-f64");
-#endif
-
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->startKernelTimer(kId);
-        gemm_generic<DenseMatrix<double>, DenseMatrix<double>, DenseMatrix<double>>(res, lhs, rhs, transa, transb, ctx);
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->stopKernelTimer(kId);
-
-#ifdef USE_PAPI
-        PAPI_hl_region_end("gemm-f64");
-#endif
-    } catch (std::exception &e) {
-        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
-    }
-}
-
-void generic_mat_mul_int32(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *lhs, const DenseMatrix<int32_t> *rhs,
-                           bool transa, bool transb, int kId, DCTX(ctx)) {
-    try {
-#ifdef USE_PAPI
-        PAPI_hl_region_begin("gemm-si32");
-#endif
-
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->startKernelTimer(kId);
-        gemm_generic<DenseMatrix<int32_t>, DenseMatrix<int32_t>, DenseMatrix<int32_t>>(res, lhs, rhs, transa, transb, ctx);
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->stopKernelTimer(kId);
-
-#ifdef USE_PAPI
-        PAPI_hl_region_end("gemm-si32");
-#endif
-    } catch (std::exception &e) {
-        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
-    }
-}
-
-void generic_mat_mul_int64(DenseMatrix<int64_t> *&res, const DenseMatrix<int64_t> *lhs, const DenseMatrix<int64_t> *rhs,
-                           bool transa, bool transb, int kId, DCTX(ctx)) {
-
-    try {
-#ifdef USE_PAPI
-        PAPI_hl_region_begin("gemm-si64");
-#endif
-
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->startKernelTimer(kId);
-        gemm_generic<DenseMatrix<int64_t>, DenseMatrix<int64_t>, DenseMatrix<int64_t>>(res, lhs, rhs, transa, transb, ctx);
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->stopKernelTimer(kId);
-
-#ifdef USE_PAPI
-        PAPI_hl_region_end("gemm-si64");
-#endif
-    } catch (std::exception &e) {
-        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
-    }
-}
-
-
-void generic_mat_mul_uint32(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint32_t> *lhs, const DenseMatrix<uint32_t> *rhs,
-                           bool transa, bool transb, int kId, DCTX(ctx)) {
-
-    try {
-#ifdef USE_PAPI
-        PAPI_hl_region_begin("gemm-ui32");
-#endif
-
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->startKernelTimer(kId);
-        gemm_generic<DenseMatrix<uint32_t>, DenseMatrix<uint32_t>, DenseMatrix<uint32_t>>(res, lhs, rhs, transa, transb, ctx);
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->stopKernelTimer(kId);
-
-#ifdef USE_PAPI
-        PAPI_hl_region_end("gemm-ui32");
-#endif
-    } catch (std::exception &e) {
-        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
-    }
-}
-
-void generic_mat_mul_uint64(DenseMatrix<uint64_t> *&res, const DenseMatrix<uint64_t> *lhs, const DenseMatrix<uint64_t> *rhs,
-                           bool transa, bool transb, int kId, DCTX(ctx)) {
-
-    try {
-#ifdef USE_PAPI
-        PAPI_hl_region_begin("gemm-ui64");
-#endif
-
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->startKernelTimer(kId);
-        gemm_generic<DenseMatrix<uint64_t>, DenseMatrix<uint64_t>, DenseMatrix<uint64_t>>(res, lhs, rhs, transa, transb, ctx);
-        if (ctx->getUserConfig().enable_statistics)
-            ctx->stopKernelTimer(kId);
-
-#ifdef USE_PAPI
-        PAPI_hl_region_end("gemm-ui64");
-#endif
-    } catch (std::exception &e) {
-        throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));
-    }
-}
-
+INSTANTIATE_GEMM(float)
+INSTANTIATE_GEMM(double)
 }
