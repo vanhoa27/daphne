@@ -90,6 +90,20 @@ def generate(
             }
         )
 
+    # gemm 
+    for init_type in types: 
+        matrix = f"DenseMatrix<{init_type}>"
+        manifest.append(
+            {
+                "opMnemonic": "matMul",
+                "kernelFuncName": f"gemm_optimized__DenseMatrix_{init_type}",
+                "resTypes": [matrix],
+                "argTypes": [matrix, matrix, "bool", "bool"] ,
+                "backend": "CPP",
+                "libPath": "../../build/contrib/lde-matmul/libgemm.so",
+            }
+        )
+
     # TODO: gemv (the type coverage between syrk and gemv is not the same so elided here)
     json.dump(manifest, manifest_output, indent=4, sort_keys=True)
     manifest_output.close()
