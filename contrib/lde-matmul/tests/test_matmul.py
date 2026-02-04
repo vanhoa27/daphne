@@ -23,7 +23,7 @@ def test_matmul_float32(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_float")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_float")
             .compute()
         )
         np_res = m1 @ m2
@@ -39,7 +39,7 @@ def test_matmul_float32(context: DaphneContext, seed: int):
         res = (
             context.from_numpy(m1)
             .gemm(context.from_numpy(m2), transA=False, transB=True,
-                  affinity="::generic_mat_mul_float")
+                  affinity="::gemm_optimized__DenseMatrix_float")
             .compute()
         )
         np_res = m1 @ m2.T
@@ -58,7 +58,7 @@ def test_matmul_double(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_double")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_double")
             .compute()
         )
         np_res = m1 @ m2
@@ -74,7 +74,7 @@ def test_matmul_double(context: DaphneContext, seed: int):
         res = (
             context.from_numpy(m1)
             .gemm(context.from_numpy(m2), transA=False, transB=True,
-                  affinity="::generic_mat_mul_double")
+                  affinity="::gemm_optimized__DenseMatrix_double")
             .compute()
         )
         np_res = m1 @ m2.T
@@ -92,7 +92,7 @@ def test_matmul_random_rec_double(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_double")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_double")
             .compute()
         )
         np_res = m1 @ m2
@@ -110,7 +110,7 @@ def test_matmul_int32(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_int32")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_int32_t")
             .compute()
         )
         np_res = np_res = m1 @ m2 
@@ -128,7 +128,7 @@ def test_matmul_int64(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_int64")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_int64_t")
             .compute()
         )
         np_res = np_res = m1 @ m2 
@@ -147,7 +147,7 @@ def test_matmul_uint32(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_uint32")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_int32_t")
             .compute()
         )
         np_res = np_res = m1 @ m2
@@ -165,7 +165,7 @@ def test_matmul_uint64(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity="::generic_mat_mul_uint64")
+            .gemm(context.from_numpy(m2), affinity="::gemm_optimized__DenseMatrix_uint64_t")
             .compute()
         )
         np_res = np_res = m1 @ m2
@@ -185,7 +185,7 @@ def test_matmul_float32_transb(context: DaphneContext, seed: int):
             context.from_numpy(m1)
             .gemm(context.from_numpy(m2), 
                   transA=False, transB=True, 
-                  affinity="::generic_mat_mul_float")
+                  affinity="::gemm_optimized__DenseMatrix_float")
             .compute()
         )
         np_res = m1 @ m2.T
