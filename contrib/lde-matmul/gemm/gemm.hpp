@@ -17,8 +17,7 @@ template <class DTRes, class DTLhs, class DTRhs> struct MatMulGeneric {
 // ****************************************************************************
 
 template <class DTRes, class DTLhs, class DTRhs>
-[[maybe_unused]] void gemm_generic(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, bool transa, bool transb,
-                                   DCTX(ctx)) {
+void gemm_generic(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, bool transa, bool transb, DCTX(ctx)) {
     MatMulGeneric<DTRes, DTLhs, DTRhs>::apply(res, lhs, rhs, transa, transb, ctx);
 }
 
@@ -56,8 +55,17 @@ template <typename VT> struct MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, De
         if (res == nullptr)
             res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, false);
 
-        if (!transa && !transb) {
-            generic_mat_mul_NN<VT>(res, lhs, rhs);
+        // auto *valuesRes = res->getValues();
+        // memset(valuesRes, VT(0), sizeof(VT) * rows * cols);
+
+        // TODO: implement
+        if (transa && transb) {
+            throw std::runtime_error("transa && transb not implemented yet!");
+        } else if (transa && !transb) {
+            // plan: iterate over the rows of B first, followed by iterating over physical 
+            // rows of A (logically A's cols)
+            // throw std::runtime_error("transa && !transb not implemented yet!");
+            generic_mat_mul_only_transa<VT>(res, lhs, rhs);
         } else if (!transa && transb) {
             generic_mat_mul_NT<VT>(res, lhs, rhs);
         } else if (transa && !transb) {
@@ -76,119 +84,139 @@ inline void generic_mat_mul_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
 
-    if (fits_in_cache<VT>(M, N, K)) {
-        generic_mat_mul_tiling_NN<VT>(res, lhs, rhs);
-    } else {
-        const auto *valuesLhs = lhs->getValues();
-        const auto *valuesRhs = rhs->getValues();
-    
-        auto *valuesRes = res->getValues();
-        memset(valuesRes, VT(0), sizeof(VT) * M * N);
-    
-        for (size_t m{0}; m < M; ++m) {
-            for (size_t k{0}; k < K; ++k) {
-                for (size_t n{0}; n < N; ++n) {
-                    valuesRes[m * N + n] += valuesLhs[m * K + k] * valuesRhs[k * N + n];
-                }
+    if (inners != innersRhs) {
+        throw std::runtime_error("Gemm - #cols of matA and #rows of matB must be the same");
+    }
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+
+    auto *valuesRes = res->getValues();
+    memset(valuesRes, VT(0), sizeof(VT) * lhs_rows * rhs_cols);
+
+    for (size_t row{0}; row < lhs_rows; ++row) {
+        // size_t offset = row * rhs_cols;
+        // memset(valuesRes + offset, VT(0), sizeof(VT) * rhs_cols);
+        for (size_t inner{0}; inner < inners; ++inner) {
+            for (size_t col{0}; col < rhs_cols; ++col) {
+                valuesRes[row * rhs_cols + col] += 
+                    valuesLhs[row * inners + inner] * valuesRhs[inner * rhs_cols + col];
             }
         }
     }
 }
 
 template <class VT>
-inline void generic_mat_mul_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumRows();
-    const size_t K = lhs->getNumCols();
+inline void generic_mat_mul_only_transb(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // std::cout << "Called transb!\n";
+    const size_t lhs_rows = lhs->getNumRows();
+    const size_t rhs_rows = rhs->getNumRows();
+    const size_t inners = lhs->getNumCols();
+    const size_t innersRhs = rhs->getNumCols();
+
+    if (inners != innersRhs) {
+        throw std::runtime_error("Gemm - #cols of matA and #rows of matB must be the same");
+    }
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    // // TODO: maybe use this for readibility, but otherwise it doesn't matter really
+    // const size_t lhs_rowskip = lhs->getRowSkip();
+    // const size_t rhs_rowskip = rhs->getRowSkip();
+
+    auto *valuesRes = res->getValues();
+
+    for (size_t row{0}; row < lhs_rows; ++row) {
+        for (size_t col{0}; col < rhs_rows; ++col) {
+            VT acc{0};
+            for (size_t inner{0}; inner < inners; ++inner) {
+                acc += valuesLhs[row * inners + inner] * valuesRhs[col * innersRhs + inner];
+            }
+            valuesRes[row * rhs_rows + col] = acc;
+        }
+    }
+}
+
+
+template <class VT>
+inline void generic_mat_mul_only_transa(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // std::cout << "Called transa!\n";
+    // plan: iterate over the rows of B first, followed by iterating over physical 
+    // rows of A (logically A's cols)
+    
+    const size_t inners = lhs->getNumRows();
+    const size_t innersRhs = rhs->getNumRows();
+
+    if (inners != innersRhs) {
+        throw std::runtime_error("Gemm - #cols of matA and #rows of matB must be the same");
+    }
+
+    const size_t rhs_rows = rhs->getNumRows();
+    const size_t lhs_rows = lhs->getNumRows();
 
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
     auto *valuesRes = res->getValues();
 
-    for (size_t m{0}; m < M; ++m) {
-        for (size_t n{0}; n < N; ++n) {
+    for (size_t rhs_row{0}; rhs_row < rhs_rows; ++rhs_row) {
+        for (size_t lhs_row{0}; lhs_row < lhs_rows; ++lhs_row) {
             VT acc{0};
-            for (size_t k{0}; k < K; ++k) {
-                acc += valuesLhs[m * K + k] * valuesRhs[n * K + k];
+            for (size_t inner{0}; inner < inners; ++inner) {
+                acc += valuesRhs[rhs_row * inners + inner] * valuesLhs[lhs_rows * innersRhs + inner];
             }
-            valuesRes[m * N + n] = acc;
+            valuesRes[rhs_row * rhs_rows + lhs_row] = acc;
         }
     }
+
 }
 
-// this case has by far the worst cache locality
-// Access to lhs, rhs is bad, perhaps look for different loop order
+/*
+// NOTE: testing out tiling, need much more testing for mutliple different cases to determine exact block size ...
+// for now I just blocksize to 128
 template <class VT>
-inline void generic_mat_mul_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    // phy.: lhs(K, M), rhs(K, N), res(M, N)
-    // log.: lhs(M, K), rhs(K, N), res(M, N)
+inline void generic_mat_mul_tiling(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,
+                                bool transa, bool transb, DCTX(ctx)) {
 
-    const size_t M = lhs->getNumCols();
-    const size_t N = rhs->getNumCols();
-    const size_t K = rhs->getNumRows();
+    // std::cout << "called tiling kernel\n";
+    // TODO: implement
+    if (transa)
+        throw std::runtime_error("transa not implemented yet");
+    // TODO: implement
+    if (transb)
+        throw std::runtime_error("transb not implemented yet");
 
-    auto *valuesLhs = lhs->getValues();
-    auto *valuesRhs = rhs->getValues();
-    auto *valuesRes = res->getValues();
+    const size_t rows = lhs->getNumRows();
+    const size_t cols = rhs->getNumCols();
+    constexpr size_t tileSize = 128;
 
-    for (size_t m{0}; m < M; ++m) {
-        for (size_t n{0}; n < N; ++n) {
-            VT acc{0};
-            for (size_t k{0}; k < K; ++k) {
-                acc += valuesLhs[k * M + m] * valuesRhs[k * N + n];
-            }
-            valuesRes[m * N + n] = acc;
-        }
+    const size_t inners = lhs->getNumCols();
+    const size_t innersRhs = rhs->getNumRows();
+
+    if (inners != innersRhs) {
+        throw std::runtime_error("Gemm - #cols of matA and #rows of matB must be the same");
     }
-}
-
-template <class VT>
-inline void generic_mat_mul_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    // phy.: lhs(K, M), rhs(N, K), res(M, N)
-    // log.: lhs(M, K), rhs(K, N), res(M, N)
-
-    const size_t M = lhs->getNumCols();
-    const size_t N = rhs->getNumRows();
-    const size_t K = rhs->getNumCols();
-
-    auto *valuesLhs = lhs->getValues();
-    auto *valuesRhs = rhs->getValues();
-    auto *valuesRes = res->getValues();
-
-    for (size_t m{0}; m < M; ++m) {
-        for (size_t n{0}; n < N; ++n) {
-            VT acc{0};
-            for (size_t k{0}; k < K; ++k) {
-                acc += valuesLhs[k * M + m] * valuesRhs[n * K + k];
-            }
-            valuesRes[m * N + n] = acc;
-        }
-    }
-}
-
-template <class VT>
-inline void generic_mat_mul_tiling_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumCols();
-    constexpr size_t tileSize = 32;
 
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
     if (res == nullptr)
-        res = DataObjectFactory::create<DenseMatrix<VT>>(M, N, false);
+        res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, true);
 
     auto *valuesRes = res->getValues();
-    memset(valuesRes, 0, sizeof(VT) * M * N);
+    // memset(valuesRes, 0, sizeof(VT) * rows * cols);
 
-    for (size_t innerTile = 0; innerTile < K; innerTile += tileSize) {
-        for (size_t m = 0; m < M; m++) {
-            size_t innerTileEnd = std::min(K, innerTile + tileSize);
-            for (size_t k = innerTile; k < innerTileEnd; k++) {
-                for (size_t n = 0; n < N; n++) {
-                    valuesRes[m * N + n] += valuesLhs[m * K + k] * valuesRhs[k * N + n];
+    for (size_t innerTile = 0; innerTile < inners; innerTile += tileSize) {
+        for (size_t row = 0; row < rows; row++) {
+            // int innerTileEnd = innerTile + tileSize;
+            size_t innerTileEnd = std::min(inners, innerTile + tileSize);
+
+            for (size_t inner = innerTile; inner < innerTileEnd; inner++) {
+                for (size_t column = 0; column < cols; column++) {
+                    valuesRes[row * cols + column] += valuesLhs[row * inners + inner] * valuesRhs[inner * cols +
+column];
                 }
             }
         }

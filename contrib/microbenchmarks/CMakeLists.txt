@@ -38,23 +38,7 @@ if(USE_PAPI)
   list(APPEND LIBS ${PAPI_LIB})
 endif()
 
-
-list(APPEND KERNELS_SRC
-    gemv_bench.cpp
-    gemm_bench.cpp
-    syrk_bench.cpp
-)
-
-add_executable(bench 
-    ${KERNELS_SRC}
-)
-
-list(APPEND 
-    KERNELS
-    ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv
-    ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemm
-    ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/syrk
-) 
+add_executable(bench bench.cpp)
 
 target_link_libraries(bench PUBLIC ${LIBS})
 target_include_directories(bench 
