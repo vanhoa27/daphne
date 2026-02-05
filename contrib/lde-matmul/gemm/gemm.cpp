@@ -9,28 +9,38 @@
 #endif
 
 #ifdef USE_PAPI
-#define INSTANTIATE_GEMM(VT)                                                                                            \
-    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,\
-                                          bool transa, bool transb, int kId, DCTX(ctx)) {                               \
-        if (ctx->getUserConfig().enable_profiling)                                                                      \
-            PAPI_hl_region_begin("gemm_##VT##");                                                                       \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->startKernelTimer(kId);                                                                                \
-        MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb, ctx);      \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->stopKernelTimer(kId);                                                                                 \
-        if (ctx->getUserConfig().enable_profiling)                                                                     \
-            PAPI_hl_region_end("gemm_##VT##");                                                                         \
+#define INSTANTIATE_GEMM(VT)                                                                                           \
+    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,                           \
+                                          const DenseMatrix<VT> *rhs, bool transa, bool transb, int kId, DCTX(ctx)) {  \
+        try {                                                                                                          \
+            if (ctx->getUserConfig().enable_profiling)                                                                 \
+                PAPI_hl_region_begin("gemm_##VT##");                                                                   \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->startKernelTimer(kId);                                                                            \
+            MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb,     \
+                                                                                    ctx);                              \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->stopKernelTimer(kId);                                                                             \
+            if (ctx->getUserConfig().enable_profiling)                                                                 \
+                PAPI_hl_region_end("gemm_##VT##");                                                                     \
+        } catch (std::exception & e) {                                                                                 \
+            throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));                                  \
+        }                                                                                                              \
     }
-#else 
-#define INSTANTIATE_GEMM(VT)                                                                                            \
-    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,\
-                                          bool transa, bool transb, int kId, DCTX(ctx)) {                               \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->startKernelTimer(kId);                                                                                \
-        MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb, ctx);      \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->stopKernelTimer(kId);                                                                                 \
+#else
+#define INSTANTIATE_GEMM(VT)                                                                                           \
+    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,                           \
+                                          const DenseMatrix<VT> *rhs, bool transa, bool transb, int kId, DCTX(ctx)) {  \
+        try {                                                                                                          \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->startKernelTimer(kId);                                                                            \
+            MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb,     \
+                                                                                    ctx);                              \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->stopKernelTimer(kId);                                                                             \
+        } catch (std::exception & e) {                                                                                 \
+            throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));                                  \
+        }                                                                                                              \
     }
 #endif
 
