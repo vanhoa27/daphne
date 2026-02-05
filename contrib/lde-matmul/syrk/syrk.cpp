@@ -1,9 +1,11 @@
 #include "syrk.hpp"
 
 #include <cstdint>
+#include <stdfloat>
+
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
-#include <stdfloat>
+#include <util/ErrorHandler.h>
 
 #if USE_PAPI
 #include <papi.h>
@@ -13,25 +15,33 @@
 #define INSTANTIATE_SYRK(VT)                                                                                           \
     void syrk_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, int kId,  \
                                           DCTX(ctx)) {                                                                 \
-        if (ctx->getUserConfig().enable_profiling)                                                                     \
-            PAPI_hl_region_begin("syrk_##VT##");                                                                       \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->startKernelTimer(kId);                                                                                \
-        SyrkOptimized<DenseMatrix<VT>>::apply(res, arg, transLeft, ctx);                                               \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->stopKernelTimer(kId);                                                                                 \
-        if (ctx->getUserConfig().enable_profiling)                                                                     \
-            PAPI_hl_region_end("syrk_##VT##");                                                                         \
+        try {                                                                                                          \
+            if (ctx->getUserConfig().enable_profiling)                                                                 \
+                PAPI_hl_region_begin("syrk_##VT##");                                                                   \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->startKernelTimer(kId);                                                                            \
+            SyrkOptimized<DenseMatrix<VT>>::apply(res, arg, transLeft, ctx);                                           \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->stopKernelTimer(kId);                                                                             \
+            if (ctx->getUserConfig().enable_profiling)                                                                 \
+                PAPI_hl_region_end("syrk_##VT##");                                                                     \
+        } catch (std::exception & e) {                                                                                 \
+            throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));                                  \
+        }                                                                                                              \
     }
 #else
 #define INSTANTIATE_SYRK(VT)                                                                                           \
     void syrk_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, int kId,  \
                                           DCTX(ctx)) {                                                                 \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->startKernelTimer(kId);                                                                                \
-        SyrkOptimized<DenseMatrix<VT>>::apply(res, arg, transLeft, ctx);                                               \
-        if (ctx->getUserConfig().enable_statistics)                                                                    \
-            ctx->stopKernelTimer(kId);                                                                                 \
+        try {                                                                                                          \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->startKernelTimer(kId);                                                                            \
+            SyrkOptimized<DenseMatrix<VT>>::apply(res, arg, transLeft, ctx);                                           \
+            if (ctx->getUserConfig().enable_statistics)                                                                \
+                ctx->stopKernelTimer(kId);                                                                             \
+        } catch (std::exception & e) {                                                                                 \
+            throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));                                  \
+        }                                                                                                              \
     }
 #endif
 
