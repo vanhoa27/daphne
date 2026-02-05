@@ -38,13 +38,30 @@ if(USE_PAPI)
   list(APPEND LIBS ${PAPI_LIB})
 endif()
 
-add_executable(bench 
-    # bench.cpp
+
+list(APPEND KERNELS_SRC
+    gemv_bench.cpp
     gemm_bench.cpp
-    )
+    syrk_bench.cpp
+)
+
+add_executable(bench 
+    ${KERNELS_SRC}
+)
+
+list(APPEND 
+    KERNELS
+    ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv
+    ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemm
+    ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/syrk
+) 
 
 target_link_libraries(bench PUBLIC ${LIBS})
-target_include_directories(bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv)
+target_include_directories(bench 
+    PUBLIC 
+    ${KERNELS}
+)
+
 target_compile_options(bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
 
 target_link_libraries(syrk_bench PUBLIC ${LIBS})
