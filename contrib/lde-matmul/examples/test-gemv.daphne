@@ -1,0 +1,28 @@
+print("Double");
+X = [
+    1.0, 1.0, 1.0,
+    1.0, 1.0, 1.0,
+    1.0, 1.0, 1.0
+](3, 3);
+
+Y = [ 2.0, 2.0, 2.0 ](3, 1);
+
+S = gemv(X, Y);
+print(S);
+
+print("int64_t");
+Xint = [
+    1, 1, 1,
+    1, 1, 1,
+    1, 1, 1
+](3, 3);
+
+print("Xint");
+print(Xint);
+Yint = [ 2, 2, 2 ](3, 1);
+print("Yint");
+print(Yint);
+
+
+Sint = gemv(Xint, Yint);
+print(Sint);
