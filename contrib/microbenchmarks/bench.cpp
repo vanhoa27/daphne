@@ -5,6 +5,44 @@
 #include <cstdlib>
 #include <gemv.hpp>
 
+#define INSTANTIATE_BENCH_ALL_TYPES(FUNC)                                                                              \
+    INSTANTIATE_BENCH(int8_t, FUNC)                                                                                    \
+    INSTANTIATE_BENCH(int32_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(int64_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(float, FUNC)                                                                                     \
+    INSTANTIATE_BENCH(double, FUNC)
+
+#define INSTANTIATE_BENCH(TYPE, FUNC)                                                                                  \
+    BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, FUNC##__##TYPE, TYPE)(benchmark::State & st) {                            \
+        for (auto _ : st) {                                                                                            \
+            FUNC<TYPE>(this->res, this->mat, this->vec);                                                               \
+        }                                                                                                              \
+    }                                                                                                                  \
+    BENCHMARK_REGISTER_F(GemvFixture, FUNC##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
+
+#define INSTANTIATE_EIGEN_GEMV(TYPE)                                                                                   \
+    BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, eigen__##TYPE, TYPE)(benchmark::State & st) {                             \
+        for (auto _ : st) {                                                                                            \
+            auto m = this->mat->getNumRows();                                                                          \
+            auto n = this->mat->getNumCols();                                                                          \
+            auto lda = this->mat->getRowSkip();                                                                        \
+            auto incx = this->vec->getRowSkip();                                                                       \
+            auto incy = this->res->getRowSkip();                                                                       \
+            const auto A = this->mat->getValues();                                                                     \
+            const auto x = this->vec->getValues();                                                                     \
+            auto y = this->res->getValues();                                                                           \
+            auto e_A = Eigen::Matrix<TYPE, Eigen::Dynamic, Eigen::Dynamic>::Map(                                       \
+                           A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))                             \
+                           .transpose();                                                                               \
+            auto e_x = Eigen::Matrix<TYPE, Eigen::Dynamic, Eigen::Dynamic>::Map(                                       \
+                x, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));                                      \
+            auto e_y = Eigen::Matrix<TYPE, Eigen::Dynamic, Eigen::Dynamic>::Map(                                       \
+                y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));                                      \
+            e_y.noalias() = e_A * e_x;                                                                                 \
+        }                                                                                                              \
+    }                                                                                                                  \
+    BENCHMARK_REGISTER_F(GemvFixture, eigen__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
+
 #define VEC_ROWS 16384
 #define MAT_COLS 16384
 
@@ -32,134 +70,10 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
             }
         }
     }
-    void TearDown(::benchmark::State &state) override {
-        // auto res_values = res->getValues();
-        // auto res_skip = res->getRowSkip();
-        // for (size_t rows{0}; rows < VEC_ROWS; ++rows) {
-        //     for (size_t cols{0}; cols < 1; ++cols) {
-        //         VT tmp = res_values[rows * res_skip + cols];
-        //         std::cout << tmp << ", ";
-        //     }
-        //     std::cout << '\n';
-        // }
-    }
+    void TearDown(::benchmark::State &state) override {}
 };
 
-// generic version
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized__int8_t, int8_t)(benchmark::State &st) {
-    for (auto _ : st)
-        generic_gemv_optimized<int8_t>(this->res, this->mat, this->vec);
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized__int8_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized__int32_t, int32_t)(benchmark::State &st) {
-    for (auto _ : st)
-        generic_gemv_optimized<int32_t>(this->res, this->mat, this->vec);
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized__int32_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized__int64_t, int64_t)(benchmark::State &st) {
-    for (auto _ : st)
-        generic_gemv_optimized<int64_t>(this->res, this->mat, this->vec);
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized__int64_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// optimized 2
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_2__int8_t, int8_t)(benchmark::State &st) {
-    for (auto _ : st)
-        generic_gemv_optimized2<int8_t>(this->res, this->mat, this->vec);
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_2__int8_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_2__int32_t, int32_t)(benchmark::State &st) {
-    for (auto _ : st)
-        generic_gemv_optimized2<int32_t>(this->res, this->mat, this->vec);
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_2__int32_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_2__int64_t, int64_t)(benchmark::State &st) {
-    for (auto _ : st)
-        generic_gemv_optimized2<int64_t>(this->res, this->mat, this->vec);
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_2__int64_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// optimized 3
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_3__int8_t, int8_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized3<int8_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_3__int8_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_3__int32_t, int32_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized3<int32_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_3__int32_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_3__int64_t, int64_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized3<int64_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_3__int64_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// optimized 4
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_4__int8_t, int8_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized4<int8_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_4__int8_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_4__int32_t, int32_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized4<int32_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_4__int32_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_4__int64_t, int64_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized4<int64_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_4__int64_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// optimized 5
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_5__int8_t, int8_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized5<int8_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_5__int8_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_5__int32_t, int32_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized5<int32_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_5__int32_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_5__int64_t, int64_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized5<int64_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_5__int64_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// generic 6
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_6__int32_t, int32_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized6<int32_t>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_6__int32_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// double/floats
-
-// stub for openblas
+// baseline
 BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, openblas_gemv__float, float)(benchmark::State &st) {
     for (auto _ : st) {
         cblas_sgemv(CblasRowMajor, CblasTrans, this->mat->getNumRows(), this->mat->getNumCols(), 1.0,
@@ -178,44 +92,17 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, openblas_gemv__double, double)(benchmar
 }
 BENCHMARK_REGISTER_F(GemvFixture, openblas_gemv__double)->Repetitions(10)->MinWarmUpTime(10.0);
 
-// floats/ double impls
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_5__float, float)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized5<float>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_5__float)->Repetitions(10)->MinWarmUpTime(10.0);
+INSTANTIATE_EIGEN_GEMV(int8_t)
+INSTANTIATE_EIGEN_GEMV(int32_t)
+INSTANTIATE_EIGEN_GEMV(int64_t)
 
-// eigen -> we are way faster... prolly transpose is expensive
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, eigen_int8_t, int8_t)(benchmark::State &st) {
-    for (auto _ : st) {
-        auto m = this->mat->getNumRows();
-        auto n = this->mat->getNumCols();
-        auto lda = this->mat->getRowSkip();
-        auto incx = this->vec->getRowSkip();
-        auto incy = this->res->getRowSkip();
-        const auto A = this->mat->getValues();
-        const auto x = this->vec->getValues();
-        auto y = this->res->getValues();
-        auto e_A = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-                       A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
-                       .transpose();
-
-        auto e_x = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-            x, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
-
-        auto e_y = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-            y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
-        e_y.noalias() = e_A * e_x;
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, eigen_int8_t)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemvFixture, generic_optimized_5__double, double)(benchmark::State &st) {
-    for (auto _ : st) {
-        generic_gemv_optimized5<double>(this->res, this->mat, this->vec);
-    }
-}
-BENCHMARK_REGISTER_F(GemvFixture, generic_optimized_5__double)->Repetitions(10)->MinWarmUpTime(10.0);
+// gemv
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized2)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized3)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized4)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized5)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized6)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized7)
 
 BENCHMARK_MAIN();
