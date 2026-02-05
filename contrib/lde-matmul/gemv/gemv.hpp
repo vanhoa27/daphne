@@ -1,6 +1,7 @@
 #pragma once
 
 #include <format>
+#include <immintrin.h>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
@@ -96,9 +97,11 @@ inline void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT>
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
 
+    const size_t mat_col_vec_max = num_cols - (num_cols % 4);
+
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
         const VT vv = vec_values[mat_row];
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 4); mat_col += 4) {
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 4) {
             res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
             res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
             res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
@@ -106,7 +109,7 @@ inline void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT>
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 4)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
             res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
         }
     }
@@ -124,10 +127,12 @@ inline void generic_gemv_optimized4(DenseMatrix<VT> *&res, const DenseMatrix<VT>
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
 
+    const size_t mat_col_vec_max = num_cols - (num_cols % 4);
+
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
         const VT vv = vec_values[mat_row];
-        // This is the version for int64_t as it can only multiply 4
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 4); mat_col += 4) {
+
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 4) {
             res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
             res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
             res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
@@ -135,7 +140,7 @@ inline void generic_gemv_optimized4(DenseMatrix<VT> *&res, const DenseMatrix<VT>
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 4)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
             res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
         }
     }
@@ -154,10 +159,11 @@ inline void generic_gemv_optimized4(DenseMatrix<int8_t> *&res, const DenseMatrix
 
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
+    const size_t mat_col_vec_max = num_cols - (num_cols % 32);
 
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
         const int8_t vv = vec_values[mat_row];
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 32); mat_col += 32) {
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 32) {
             res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
             res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
             res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
@@ -193,7 +199,7 @@ inline void generic_gemv_optimized4(DenseMatrix<int8_t> *&res, const DenseMatrix
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 32)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
             res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
         }
     }
@@ -212,10 +218,11 @@ inline void generic_gemv_optimized4(DenseMatrix<int32_t> *&res, const DenseMatri
 
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
+    const size_t mat_col_vec_max = num_cols - (num_cols % 8);
 
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
         const int32_t vv = vec_values[mat_row];
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 8); mat_col += 8) {
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 8) {
             res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
             res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
             res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
@@ -227,7 +234,7 @@ inline void generic_gemv_optimized4(DenseMatrix<int32_t> *&res, const DenseMatri
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 8)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
             res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
         }
     }
@@ -251,8 +258,7 @@ inline void generic_gemv_optimized5(DenseMatrix<VT> *&res, const DenseMatrix<VT>
     }
 }
 
-#include <immintrin.h>
-
+// multiply for avx2 for int8
 inline __m256i mul_int8(__m256i a, __m256i b) {
     // avx2 can only multiply 16/32 bit integers
 
@@ -288,17 +294,15 @@ inline void generic_gemv_optimized5(DenseMatrix<int8_t> *&res, const DenseMatrix
 
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
+    const size_t mat_col_vec_max = num_cols - (num_cols % 32);
 
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
         const int8_t vv = vec_values[mat_row];
-        // simd part
 
         // load vec value and broadcast to entire vec
-        __m256i vec_v = _mm256_set1_epi8(vec_values[mat_row]);
+        const __m256i vec_v = _mm256_set1_epi8(vec_values[mat_row]);
 
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 32); mat_col += 32) {
-            // res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
-
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 32) {
             // load mat values
             __m256i mat_v = _mm256_loadu_si256((const __m256i *)&mat_values[mat_row * mat_skip + mat_col]);
 
@@ -311,14 +315,14 @@ inline void generic_gemv_optimized5(DenseMatrix<int8_t> *&res, const DenseMatrix
             // load res values
             __m256i res_v = _mm256_loadu_si256((const __m256i *)&res_values[mat_col]);
 
-            // accumluate res values
+            // accumulate res values
             __m256i res_v_accumulated = _mm256_add_epi8(res_v, prod_v);
             // store res values
             _mm256_storeu_si256((__m256i *)&res_values[mat_col], res_v_accumulated);
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 32)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
             res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
         }
     }
@@ -338,14 +342,13 @@ inline void generic_gemv_optimized5(DenseMatrix<int32_t> *&res, const DenseMatri
 
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
+    const size_t mat_col_vec_max = num_cols - (num_cols % 8);
 
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
         // load vec value and broadcast to entire vec
-        __m256i vec_v = _mm256_set1_epi32(vec_values[mat_row]);
+        const __m256i vec_v = _mm256_set1_epi32(vec_values[mat_row]);
 
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 8); mat_col += 8) {
-            // res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
-
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 8) {
             // load mat values
             __m256i mat_v = _mm256_loadu_si256((const __m256i *)&mat_values[mat_row * mat_skip + mat_col]);
 
@@ -365,7 +368,7 @@ inline void generic_gemv_optimized5(DenseMatrix<int32_t> *&res, const DenseMatri
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 8)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
             res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vec_values[mat_row];
         }
     }
@@ -449,16 +452,13 @@ inline void generic_gemv_optimized5(DenseMatrix<float> *&res, const DenseMatrix<
 
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
+    const size_t mat_col_vec_max = num_cols - (num_cols % 8);
 
     for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
-        const float vv = vec_values[mat_row];
-        // simd part
-
         // load vec value and broadcast to entire vec
-        __m256 vec_v = _mm256_set1_ps(vec_values[mat_row]);
+        const __m256 vec_v = _mm256_set1_ps(vec_values[mat_row]);
 
-        for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 8); mat_col += 8) {
-            // res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
+        for (size_t mat_col{0}; mat_col < mat_col_vec_max; mat_col += 8) {
 
             // load mat values
             __m256 mat_v = _mm256_loadu_ps((const float *)&mat_values[mat_row * mat_skip + mat_col]);
@@ -474,8 +474,8 @@ inline void generic_gemv_optimized5(DenseMatrix<float> *&res, const DenseMatrix<
         }
 
         // Tail
-        for (size_t mat_col_remaining{num_cols - (num_cols % 8)}; mat_col_remaining < num_cols; ++mat_col_remaining) {
-            res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
+        for (size_t mat_col_remaining{mat_col_vec_max}; mat_col_remaining < num_cols; ++mat_col_remaining) {
+            res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vec_values[mat_row];
         }
     }
 }
@@ -500,7 +500,7 @@ inline void generic_gemv_optimized5(DenseMatrix<double> *&res, const DenseMatrix
         // simd part
 
         // load vec value and broadcast to entire vec
-        __m256d vec_v = _mm256_set1_pd(vec_values[mat_row]);
+        const __m256d vec_v = _mm256_set1_pd(vec_values[mat_row]);
 
         for (size_t mat_col{0}; mat_col < num_cols && mat_col < num_cols - (num_cols % 4); mat_col += 4) {
             // res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
