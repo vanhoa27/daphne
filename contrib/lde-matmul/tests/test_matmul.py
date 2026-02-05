@@ -14,6 +14,38 @@ def test_matmul_identity(context: DaphneContext, seed: int):
     assert np.allclose(res, np_res)
 
 
+def test_matmul_float32_all_trans(context: DaphneContext, seed: int):
+    rng = np.random.default_rng(seed)
+
+    # NN, NT, TN, TT
+    for  (
+        transa, 
+        transb
+    ) in [ 
+        (False, False),
+        (False, True),
+        (True, False),
+        (True, True)
+    ]: 
+        for _ in range(10):
+            m1 = rng.random([100, 100], dtype=np.float32)
+            m2 = rng.random([100, 100], dtype=np.float32)
+
+            res = (
+                context.from_numpy(m1)
+                .gemm(context.from_numpy(m2), transA=transa, transB=transb,
+                      affinity="::gemm_optimized__DenseMatrix_float")
+                .compute()
+            )
+
+            m1_v = m1.T if transa else m1
+            m2_v = m2.T if transb else m2
+            np_res = m1_v @ m2_v
+
+            assert isinstance(res, np.ndarray)
+            assert res.shape == np_res.shape
+            assert np.allclose(res, np_res)
+
 def test_matmul_float32(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
