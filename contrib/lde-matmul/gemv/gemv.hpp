@@ -11,6 +11,7 @@
 #include "gemv_optimized5.hpp"
 #include "gemv_optimized6.hpp"
 #include "gemv_optimized7.hpp"
+#include "gemv_optimized8.hpp"
 // IWYU pragma: end_exports
 
 // ****************************************************************************
@@ -133,4 +134,5 @@ inline void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT>
 
 // optimized 7 -> intrinsics + tail with intrinsics (only epi32/epi64/ps/pd)
 
+// optimized 8 -> intrinsics + tail with intrinsics (only epi32/epi64/ps/pd) + tiling (factor of 2)
 

@@ -111,5 +111,6 @@ INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized4)
 INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized5)
 INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized6)
 INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized7)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized8)
 
 BENCHMARK_MAIN();
