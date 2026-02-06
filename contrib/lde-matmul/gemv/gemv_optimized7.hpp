@@ -285,7 +285,7 @@ inline void generic_gemv_optimized7(DenseMatrix<int64_t> *&res, const DenseMatri
         const __m256i mat_v =
             _mm256_maskload_epi64((const long long *)&mat_values[mat_row * mat_skip + max_cols], mask);
         // Multiply
-        const __m256i prod_v = mul_int8(vec_v, mat_v);
+        const __m256i prod_v = mul_int64(vec_v, mat_v);
         // ADD
         res_v = _mm256_add_epi64(res_v, prod_v);
         // Store the last elements with mask (if MSB of mask is set to 0 we load value of 0 and dont trigger a fault)
@@ -350,7 +350,7 @@ inline void generic_gemv_optimized7(DenseMatrix<uint64_t> *&res, const DenseMatr
         const __m256i mat_v =
             _mm256_maskload_epi64((const long long *)&mat_values[mat_row * mat_skip + max_cols], mask);
         // Multiply
-        const __m256i prod_v = mul_int8(vec_v, mat_v);
+        const __m256i prod_v = mul_int64(vec_v, mat_v);
         // ADD
         res_v = _mm256_add_epi64(res_v, prod_v);
         // Store the last elements with mask (if MSB of mask is set to 0 we load value of 0 and dont trigger a fault)
@@ -398,7 +398,7 @@ inline void generic_gemv_optimized7(DenseMatrix<float> *&res, const DenseMatrix<
             const __m256 res_v = _mm256_loadu_ps((const float *)&res_values[mat_col]);
 
             // Multiply mat values with vec values and add to result (with FMA extension)
-            const __m256 fma_v = _mm256_fmadd_ps(vec_v, mat_v, res_v);
+            const __m256 fma_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
 
             // store res values
             _mm256_storeu_ps(&res_values[mat_col], fma_v);
@@ -411,7 +411,7 @@ inline void generic_gemv_optimized7(DenseMatrix<float> *&res, const DenseMatrix<
         // Load the last elements with mask (if MSB of mask is set to 0 we load value of 0 and dont trigger a fault)
         const __m256 mat_v = _mm256_maskload_ps((const float *)&mat_values[mat_row * mat_skip + max_cols], mask);
         // Multiply mat values with vec values and add to result (with FMA extension)
-        const __m256 fma_v = _mm256_fmadd_ps(vec_v, mat_v, res_v);
+        const __m256 fma_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
         // Store the last elements with mask (if MSB of mask is set to 0 we load value of 0 and dont trigger a fault)
         _mm256_maskstore_ps((float *)&res_values[max_cols], mask, fma_v);
     }
@@ -458,7 +458,7 @@ inline void generic_gemv_optimized7(DenseMatrix<double> *&res, const DenseMatrix
             const __m256d res_v = _mm256_loadu_pd((const double *)&res_values[mat_col]);
 
             // Multiply mat values with vec values and add to result (with FMA extension)
-            const __m256d fma_v = _mm256_fmadd_pd(vec_v, mat_v, res_v);
+            const __m256d fma_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
 
             // store res values
             _mm256_storeu_pd(&res_values[mat_col], fma_v);
@@ -471,7 +471,7 @@ inline void generic_gemv_optimized7(DenseMatrix<double> *&res, const DenseMatrix
         // Load the last elements with mask (if MSB of mask is set to 0 we load value of 0 and dont trigger a fault)
         const __m256d mat_v = _mm256_maskload_pd((const double *)&mat_values[mat_row * mat_skip + max_cols], mask);
         // Multiply mat values with vec values and add to result (with FMA extension)
-        const __m256d fma_v = _mm256_fmadd_pd(vec_v, mat_v, res_v);
+        const __m256d fma_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
         // Store the last elements with mask (if MSB of mask is set to 0 we load value of 0 and dont trigger a fault)
         _mm256_maskstore_pd((double *)&res_values[max_cols], mask, fma_v);
     }

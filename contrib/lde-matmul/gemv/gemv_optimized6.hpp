@@ -273,7 +273,7 @@ inline void generic_gemv_optimized6(DenseMatrix<float> *&res, const DenseMatrix<
         for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
             const __m256 mat_v = _mm256_loadu_ps((const float *)&mat_values[mat_row * mat_skip + mat_col]);
             const __m256 vec_v = _mm256_set1_ps(vec_values[mat_row]);
-            res_v = _mm256_fmadd_ps(vec_v, mat_v, res_v);
+            res_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
         }
 
         _mm256_storeu_ps((float *)&res_values[mat_col], res_v);
@@ -308,7 +308,7 @@ inline void generic_gemv_optimized6(DenseMatrix<double> *&res, const DenseMatrix
         for (size_t mat_row{0}; mat_row < num_rows; ++mat_row) {
             const __m256d mat_v = _mm256_loadu_pd((const double *)&mat_values[mat_row * mat_skip + mat_col]);
             const __m256d vec_v = _mm256_set1_pd(vec_values[mat_row]);
-            res_v = _mm256_fmadd_pd(vec_v, mat_v, res_v);
+            res_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
         }
 
         _mm256_storeu_pd((double *)&res_values[mat_col], res_v);

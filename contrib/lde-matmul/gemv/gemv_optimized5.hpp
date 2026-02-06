@@ -320,7 +320,7 @@ inline void generic_gemv_optimized5(DenseMatrix<float> *&res, const DenseMatrix<
             const __m256 res_v = _mm256_loadu_ps((const float *)&res_values[mat_col]);
 
             // Multiply mat values with vec values and add to result (with FMA extension)
-            const __m256 fma_v = _mm256_fmadd_ps(vec_v, mat_v, res_v);
+            const __m256 fma_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
 
             // store res values
             _mm256_storeu_ps(&res_values[mat_col], fma_v);
@@ -361,7 +361,7 @@ inline void generic_gemv_optimized5(DenseMatrix<double> *&res, const DenseMatrix
             const __m256d res_v = _mm256_loadu_pd((const double *)&res_values[mat_col]);
 
             // Multiply mat values with vec values and add to result (with FMA extension)
-            const __m256d fma_v = _mm256_fmadd_pd(vec_v, mat_v, res_v);
+            const __m256d fma_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
 
             // store res values
             _mm256_storeu_pd(&res_values[mat_col], fma_v);
