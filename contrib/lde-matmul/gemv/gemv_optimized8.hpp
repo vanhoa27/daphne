@@ -524,11 +524,21 @@ inline void generic_gemv_optimized8(DenseMatrix<float> *&res, const DenseMatrix<
             __m256 res_v = _mm256_loadu_ps((const float *)&res_values[mat_col]);
             const __m256 mat_v = _mm256_loadu_ps((const float *)&mat_values[mat_row * mat_skip + mat_col]);
 
+#if defined(__FMA__)
             res_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
+#else
+            const __m256 prod_v = _mm256_mul_ps(mat_v, vec_v);
+            res_v = _mm256_add_ps(res_v, prod_v);
+#endif
 
             const __m256 mat_v2 = _mm256_loadu_ps((const float *)&mat_values[(mat_row + half) * mat_skip + mat_col]);
 
+#if defined(__FMA__)
             res_v = _mm256_fmadd_ps(mat_v2, vec_v2, res_v);
+#else
+            const __m256 prod_v2 = _mm256_mul_ps(mat_v2, vec_v2);
+            res_v = _mm256_add_ps(res_v, prod_v2);
+#endif
 
             _mm256_storeu_ps(&res_values[mat_col], res_v);
         }
@@ -536,12 +546,22 @@ inline void generic_gemv_optimized8(DenseMatrix<float> *&res, const DenseMatrix<
         __m256 res_v = _mm256_maskload_ps((const float *)&res_values[max_cols], mask);
         const __m256 mat_v = _mm256_maskload_ps((const float *)&mat_values[mat_row * mat_skip + max_cols], mask);
 
+#if defined(__FMA__)
         res_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
+#else
+        const __m256 prod_v = _mm256_mul_ps(mat_v, vec_v);
+        res_v = _mm256_add_ps(res_v, prod_v);
+#endif
 
         const __m256 mat_v2 =
             _mm256_maskload_ps((const float *)&mat_values[(mat_row + half) * mat_skip + max_cols], mask);
 
+#if defined(__FMA__)
         res_v = _mm256_fmadd_ps(mat_v2, vec_v2, res_v);
+#else
+        const __m256 prod_v2 = _mm256_mul_ps(mat_v2, vec_v2);
+        res_v = _mm256_add_ps(res_v, prod_v2);
+#endif
 
         _mm256_maskstore_ps((float *)&res_values[max_cols], mask, res_v);
     }
@@ -553,7 +573,12 @@ inline void generic_gemv_optimized8(DenseMatrix<float> *&res, const DenseMatrix<
             __m256 res_v = _mm256_loadu_ps((const float *)&res_values[mat_col]);
             const __m256 mat_v = _mm256_loadu_ps((const float *)&mat_values[mat_row * mat_skip + mat_col]);
 
+#if defined(__FMA__)
             res_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
+#else
+            const __m256 prod_v = _mm256_mul_ps(mat_v, vec_v);
+            res_v = _mm256_add_ps(res_v, prod_v);
+#endif
 
             _mm256_storeu_ps(&res_values[mat_col], res_v);
         }
@@ -561,7 +586,12 @@ inline void generic_gemv_optimized8(DenseMatrix<float> *&res, const DenseMatrix<
         __m256 res_v = _mm256_maskload_ps((const float *)&res_values[max_cols], mask);
         const __m256 mat_v = _mm256_maskload_ps((const float *)&mat_values[mat_row * mat_skip + max_cols], mask);
 
+#if defined(__FMA__)
         res_v = _mm256_fmadd_ps(mat_v, vec_v, res_v);
+#else
+        const __m256 prod_v = _mm256_mul_ps(mat_v, vec_v);
+        res_v = _mm256_add_ps(res_v, prod_v);
+#endif
 
         _mm256_maskstore_ps((float *)&res_values[max_cols], mask, res_v);
     }
@@ -600,11 +630,21 @@ inline void generic_gemv_optimized8(DenseMatrix<double> *&res, const DenseMatrix
             __m256d res_v = _mm256_loadu_pd((const double *)&res_values[mat_col]);
             const __m256d mat_v = _mm256_loadu_pd((const double *)&mat_values[mat_row * mat_skip + mat_col]);
 
+#if defined(__FMA__)
             res_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
+#else
+            const __m256d prod_v = _mm256_mul_pd(mat_v, vec_v);
+            res_v = _mm256_add_pd(res_v, prod_v);
+#endif
 
             const __m256d mat_v2 = _mm256_loadu_pd((const double *)&mat_values[(mat_row + half) * mat_skip + mat_col]);
 
+#if defined(__FMA__)
             res_v = _mm256_fmadd_pd(mat_v2, vec_v2, res_v);
+#else
+            const __m256d prod_v2 = _mm256_mul_pd(mat_v2, vec_v2);
+            res_v = _mm256_add_pd(res_v, prod_v2);
+#endif
 
             _mm256_storeu_pd(&res_values[mat_col], res_v);
         }
@@ -612,12 +652,22 @@ inline void generic_gemv_optimized8(DenseMatrix<double> *&res, const DenseMatrix
         __m256d res_v = _mm256_maskload_pd((const double *)&res_values[max_cols], mask);
         const __m256d mat_v = _mm256_maskload_pd((const double *)&mat_values[mat_row * mat_skip + max_cols], mask);
 
+#if defined(__FMA__)
         res_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
+#else
+        const __m256d prod_v = _mm256_mul_pd(mat_v, vec_v);
+        res_v = _mm256_add_pd(res_v, prod_v);
+#endif
 
         const __m256d mat_v2 =
             _mm256_maskload_pd((const double *)&mat_values[(mat_row + half) * mat_skip + max_cols], mask);
 
+#if defined(__FMA__)
         res_v = _mm256_fmadd_pd(mat_v2, vec_v2, res_v);
+#else
+        const __m256d prod_v2 = _mm256_mul_pd(mat_v2, vec_v2);
+        res_v = _mm256_add_pd(res_v, prod_v2);
+#endif
 
         _mm256_maskstore_pd((double *)&res_values[max_cols], mask, res_v);
     }
@@ -631,7 +681,12 @@ inline void generic_gemv_optimized8(DenseMatrix<double> *&res, const DenseMatrix
             __m256d res_v = _mm256_loadu_pd((const double *)&res_values[mat_col]);
             const __m256d mat_v = _mm256_loadu_pd((const double *)&mat_values[mat_row * mat_skip + mat_col]);
 
+#if defined(__FMA__)
             res_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
+#else
+            const __m256d prod_v = _mm256_mul_pd(mat_v, vec_v);
+            res_v = _mm256_add_pd(res_v, prod_v);
+#endif
 
             _mm256_storeu_pd((double *)&res_values[mat_col], res_v);
         }
@@ -639,7 +694,12 @@ inline void generic_gemv_optimized8(DenseMatrix<double> *&res, const DenseMatrix
         __m256d res_v = _mm256_maskload_pd((const double *)&res_values[max_cols], mask);
         const __m256d mat_v = _mm256_maskload_pd((const double *)&mat_values[mat_row * mat_skip + max_cols], mask);
 
+#if defined(__FMA__)
         res_v = _mm256_fmadd_pd(mat_v, vec_v, res_v);
+#else
+        const __m256d prod_v = _mm256_mul_pd(mat_v, vec_v);
+        res_v = _mm256_add_pd(res_v, prod_v);
+#endif
 
         _mm256_maskstore_pd((double *)&res_values[max_cols], mask, res_v);
     }

@@ -95,7 +95,7 @@ inline void generic_gemv_optimized2(DenseMatrix<VT> *&res, const DenseMatrix<VT>
     }
 }
 
-// gemv optimized 3
+// gemv optimized 3 -> manual loop unrolling to give a hint to the compilers built in vectorization
 template <class VT>
 inline void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
     const VT *mat_values = mat->getValues();
@@ -126,7 +126,7 @@ inline void generic_gemv_optimized3(DenseMatrix<VT> *&res, const DenseMatrix<VT>
     }
 }
 
-// optimized 4
+// optimized 4 -> layout optimized with better mapping to avx2
 
 // optimized 5 -> intrinsics
 
