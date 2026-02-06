@@ -9,6 +9,9 @@
     INSTANTIATE_BENCH(int8_t, FUNC)                                                                                    \
     INSTANTIATE_BENCH(int32_t, FUNC)                                                                                   \
     INSTANTIATE_BENCH(int64_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(uint8_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(uint32_t, FUNC)                                                                                  \
+    INSTANTIATE_BENCH(uint64_t, FUNC)                                                                                  \
     INSTANTIATE_BENCH(float, FUNC)                                                                                     \
     INSTANTIATE_BENCH(double, FUNC)
 
@@ -43,8 +46,8 @@
     }                                                                                                                  \
     BENCHMARK_REGISTER_F(GemvFixture, eigen__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
 
-#define VEC_ROWS 16384
-#define MAT_COLS 16384
+#define VEC_ROWS 8192
+#define MAT_COLS 8192
 
 template <typename VT> class GemvFixture : public benchmark::Fixture {
   public:
