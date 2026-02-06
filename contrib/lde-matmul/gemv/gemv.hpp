@@ -10,6 +10,7 @@
 #include "gemv_optimized4.hpp"
 #include "gemv_optimized5.hpp"
 #include "gemv_optimized6.hpp"
+#include "gemv_optimized7.hpp"
 // IWYU pragma: end_exports
 
 // ****************************************************************************
