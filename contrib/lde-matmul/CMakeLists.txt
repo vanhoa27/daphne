@@ -13,6 +13,9 @@ add_library(gemm SHARED gemm/gemm.cpp gemm/gemm.hpp)
 add_library(gemv SHARED gemv/gemv.cpp gemv/gemv.hpp)
 add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.hpp)
 
+find_package(OpenMP REQUIRED)
+list(APPEND LIBS OpenMP::OpenMP_CXX)
+
 if(NOT DEFINED DAPHNE)
     list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
 

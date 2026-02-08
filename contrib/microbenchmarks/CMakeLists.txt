@@ -18,6 +18,10 @@ list(APPEND LIBS BLAS::BLAS)
 # eigen
 list(APPEND LIBS Eigen3::Eigen)
 
+# openMP
+find_package(OpenMP REQUIRED)
+list(APPEND LIBS OpenMP::OpenMP_CXX)
+
 if(USE_PAPI)
   find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
   list(APPEND LIBS ${PAPI_LIB})
