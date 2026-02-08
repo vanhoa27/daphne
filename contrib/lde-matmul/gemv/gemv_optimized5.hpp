@@ -146,7 +146,7 @@ inline void generic_gemv_optimized5(DenseMatrix<int32_t> *&res, const DenseMatri
             // load res values
             const __m256i res_v = _mm256_loadu_si256((const __m256i *)&res_values[mat_col]);
 
-            // accumluate res values
+            // accumulate res values
             const __m256i res_v_accumulated = _mm256_add_epi32(res_v, prod_v);
 
             // store res values
