@@ -11,6 +11,13 @@ template <class DT> struct SyrkOptimized {
     static void apply(DT *&res, const DT *lhs, bool transLeft, DCTX(ctx)) = delete;
 };
 
+// ****************************************************************************
+// Convenience function
+// ****************************************************************************
+template <class DT> void syrk_optimized(DT *&res, const DT *arg, bool transLeft, DCTX(ctx)) {
+    SyrkOptimized<DT>::apply(res, arg, transLeft, ctx);
+}
+
 // ----------------------------------------------------------------------------
 // DenseMatrix <- DenseMatrix
 // ----------------------------------------------------------------------------

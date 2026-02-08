@@ -24,7 +24,12 @@ if(USE_PAPI)
 endif()
 
 add_executable(bench bench.cpp)
+add_executable(syrk_bench syrk_bench.cpp)
 
 target_link_libraries(bench PUBLIC ${LIBS})
 target_include_directories(bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv)
 target_compile_options(bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
+
+target_link_libraries(syrk_bench PUBLIC ${LIBS})
+target_include_directories(syrk_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/syrk)
+target_compile_options(syrk_bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
