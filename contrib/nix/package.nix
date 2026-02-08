@@ -103,7 +103,7 @@ stdenv.mkDerivation (finalAttrs: {
 
     hwloc
     eigen # ~ eigen3
-    arrow-cpp
+    (arrow-cpp.override { protobuf_31 = protobuf_30; })
     libuuid
     libcxx
     re2
