@@ -13,6 +13,7 @@
 
   # general build tooling
   cmake,
+  mold,
   bintools,
   gnumake,
   lbzip2,
@@ -111,6 +112,8 @@ stdenv.mkDerivation (finalAttrs: {
     icu
     llvm
     mlir
+
+    mold
   ]
   ++ (lib.optional io_uring liburing)
   ++ (lib.optional withProfiling papi);

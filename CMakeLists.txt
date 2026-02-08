@@ -285,6 +285,13 @@ if(BUILD_CONTRIB)
     add_subdirectory(contrib/microbenchmarks)
 endif()
 
+### if mold is available, use it
+find_program(MOLD_PROGRAM mold)
+if(MOLD_PROGRAM)
+    message(STATUS "Using mold")
+    set(CMAKE_LINKER_TYPE MOLD)
+endif()
+
 add_subdirectory(daphne-opt)
 add_subdirectory(test)
 
