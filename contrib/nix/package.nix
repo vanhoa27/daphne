@@ -82,11 +82,13 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   buildInputs = [
-    grpc
+    (grpc.override { protobuf = protobuf_30; })
     protobuf_30
     abseil-cpp
     libffi
-    openblas
+    (openblas.override {
+      target = "ZEN"; # optimize for ZEN
+    })
     zlib
     bzip2
     libxml2

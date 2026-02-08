@@ -15,9 +15,7 @@
     let
       inherit (nixpkgs) lib;
 
-      forEach =
-        lambda:
-        lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: lambda nixpkgs.legacyPackages.${system});
+      forEach = lambda: lib.genAttrs [ "x86_64-linux" ] (system: lambda nixpkgs.legacyPackages.${system});
 
       packages =
         pkgs:
