@@ -1,7 +1,6 @@
 #pragma once
 
 #include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 // IDEA(gemv optimized 4): loop rolling with size better mapping to avx2

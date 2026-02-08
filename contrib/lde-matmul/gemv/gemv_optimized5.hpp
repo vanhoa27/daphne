@@ -2,7 +2,6 @@
 
 #include <immintrin.h>
 #include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 #include "helper.hpp"

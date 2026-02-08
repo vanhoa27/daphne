@@ -3,10 +3,10 @@
 #include <format>
 #include <immintrin.h>
 #include <omp.h>
-#include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
-#include <runtime/local/datastructures/DenseMatrix.h>
 #include <vector>
+
+#include <runtime/local/context/DaphneContext.h>
+#include <runtime/local/datastructures/DenseMatrix.h>
 
 // IWYU pragma: begin_exports
 #include "gemv_optimized10.hpp"
