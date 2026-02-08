@@ -9,6 +9,7 @@
 #include <vector>
 
 // IWYU pragma: begin_exports
+#include "gemv_optimized10.hpp"
 #include "gemv_optimized4.hpp"
 #include "gemv_optimized5.hpp"
 #include "gemv_optimized6.hpp"
@@ -189,3 +190,5 @@ inline void generic_gemv_optimized9(DenseMatrix<VT> *&res, const DenseMatrix<VT>
         }
     }
 }
+
+// gemv optimized 10 -> openMP + intrinsics
