@@ -2,60 +2,39 @@
 
 #include <immintrin.h>
 
-// multiply for avx2 for int8 (non saturating)
-inline __m256i mul_int8(__m256i a, __m256i b) {
-    // avx2 can only multiply 16/32 bit integers
+// The two following multiplications are taken and adapted from the amazing `github.com/vectorclass/version2` by Agner
+// Fog, licensed under Apatche-2.0
 
-    // sign extend to 16 bit
-    const __m256i a_low = _mm256_cvtepi8_epi16(_mm256_castsi256_si128(a));
-    const __m256i a_high = _mm256_cvtepi8_epi16(_mm256_extracti128_si256(a, 1));
-
-    const __m256i b_low = _mm256_cvtepi8_epi16(_mm256_castsi256_si128(b));
-    const __m256i b_high = _mm256_cvtepi8_epi16(_mm256_extracti128_si256(b, 1));
-
-    // multiply
-    const __m256i ab_low = _mm256_mullo_epi16(a_low, b_low);
-    const __m256i ab_high = _mm256_mullo_epi16(a_high, b_high);
-
-    // wrap around
-    const __m256i mask = _mm256_set1_epi16(0x00FF);
-
-    // discard 16 high bits
-    __m256i ab_low_masked = _mm256_and_si256(ab_low, mask);
-    __m256i ab_high_masked = _mm256_and_si256(ab_high, mask);
-
-    // pack the lower 16 bits to int8 (a,b,a,b, ...)
-    __m256i packed = _mm256_packus_epi16(ab_low_masked, ab_high_masked);
-
-    // we need to shuffle to get (a,a,...,b,b,...)
-    return _mm256_permute4x64_epi64(packed, _MM_SHUFFLE(3, 1, 2, 0));
+// multiply for avx2 for int8
+static inline __m256i mul_int8(__m256i a, __m256i b) {
+    // There is no 8-bit multiply in AVX2. Split into two 16-bit multiplications
+    __m256i aodd = _mm256_srli_epi16(a, 8);          // odd numbered elements of a
+    __m256i bodd = _mm256_srli_epi16(b, 8);          // odd numbered elements of b
+    __m256i muleven = _mm256_mullo_epi16(a, b);      // product of even numbered elements
+    __m256i mulodd = _mm256_mullo_epi16(aodd, bodd); // product of odd  numbered elements
+    mulodd = _mm256_slli_epi16(mulodd, 8);           // put odd numbered elements back in place
+#if defined(__AVX512BW__) && defined(__AVX512VL__)
+    return _mm256_mask_mov_epi8(mulodd, 0x55555555, muleven);
+#else
+    __m256i mask = _mm256_set1_epi32(0x00FF00FF); // mask for even positions
+    return _mm256_blendv_epi8(mulodd, muleven, mask);
+#endif
 }
 
 // multiply for avx2 for int64
-inline __m256i mul_int64(__m256i a, __m256i b) {
-    // avx2 can only multiply 16/32 bit integers
+static inline __m256i mul_int64(__m256i a, __m256i b) {
+#if defined(__AVX512DQ__) && defined(__AVX512VL__)
+    return _mm256_mullo_epi64(a, b);
+#else
+    // Split into 32-bit multiplies
+    __m256i bswap = _mm256_shuffle_epi32(b, 0xB1);         // swap H<->L
+    __m256i prodlh = _mm256_mullo_epi32(a, bswap);         // 32 bit L*H products
+    __m256i zero = _mm256_setzero_si256();                 // 0
+    __m256i prodlh2 = _mm256_hadd_epi32(prodlh, zero);     // a0Lb0H+a0Hb0L,a1Lb1H+a1Hb1L,0,0
+    __m256i prodlh3 = _mm256_shuffle_epi32(prodlh2, 0x73); // 0, a0Lb0H+a0Hb0L, 0, a1Lb1H+a1Hb1L
+    __m256i prodll = _mm256_mul_epu32(a, b);               // a0Lb0L,a1Lb1L, 64 bit unsigned products
+    return _mm256_add_epi64(prodll, prodlh3);              // a0Lb0L+(a0Lb0H+a0Hb0L)<<32, a1Lb1L+(a1Lb1H+a1Hb1L)<<32
+#endif
+}
 
-    // mask to extract lower 32 bits
-    const __m256i mask_low = _mm256_set1_epi64x(0xFFFFFFFFLL);
-
-    // extract lower 32 bits
-    const __m256i a_low = _mm256_and_si256(a, mask_low);
-    const __m256i b_low = _mm256_and_si256(b, mask_low);
-
-    // extract upper 32 bits
-    const __m256i a_high = _mm256_srli_epi64(a, 32);
-    const __m256i b_high = _mm256_srli_epi64(b, 32);
-
-    // multiply all parts (a_high x b_high is discarded as it would overflow most likely)
-    const __m256i ab_low = _mm256_mullo_epi32(a_low, b_low);
-    const __m256i a_low_b_high = _mm256_mullo_epi32(a_low, b_high);
-    const __m256i a_high_b_low = _mm256_mullo_epi32(a_high, b_low);
-
-    // shift
-    const __m256i a_low_b_high_shift = _mm256_slli_epi64(a_low_b_high, 32);
-    const __m256i a_high_b_low_shift = _mm256_slli_epi64(a_high_b_low, 32);
-
-    // add (mod 2^64, natural wrap‑around)
-    const __m256i sum01 = _mm256_add_epi64(ab_low, a_low_b_high_shift);
-    return _mm256_add_epi64(sum01, a_high_b_low_shift);
 }
