@@ -5,8 +5,15 @@
 #include <cstdlib>
 #include <gemv.hpp>
 
-#define ROWS 16384
-#define COLS 16384
+#define INSTANTIATE_BENCH_ALL_TYPES(FUNC)                                                                              \
+    INSTANTIATE_BENCH(int8_t, FUNC)                                                                                    \
+    INSTANTIATE_BENCH(int32_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(int64_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(uint8_t, FUNC)                                                                                   \
+    INSTANTIATE_BENCH(uint32_t, FUNC)                                                                                  \
+    INSTANTIATE_BENCH(uint64_t, FUNC)                                                                                  \
+    INSTANTIATE_BENCH(float, FUNC)                                                                                     \
+    INSTANTIATE_BENCH(double, FUNC)
 
 template <typename VT> class GemvFixture : public benchmark::Fixture {
   public:
@@ -43,5 +50,29 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
         // }
     }
 };
+
+
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemv__float, float)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(), this->rhs->getNumRows(), 
+                    1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(), ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemv__float)->Repetitions(10)->MinWarmUpTime(10.0);
+
+
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_1)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_2)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_3)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_4)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_5)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NT_1)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TN_1)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TT_1)
+
 
 BENCHMARK_MAIN();

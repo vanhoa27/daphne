@@ -17,50 +17,51 @@ def test_matmul_identity(context: DaphneContext, seed: int):
 def test_matmul_random_square_all_trans(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
-    for (
-        daphne_dtype,
-        np_dtype,
-    ) in [
-        ("float", np.float32),
-        ("double", np.float64),
-        ("int64_t", np.int64),
-        ("int32_t", np.int32),
-        ("int8_t", np.int8),
-        ("uint64_t", np.uint64),
-        ("uint8_t", np.uint8),
-        ("uint32_t", np.uint32),
-    ]:
-        # NN, NT, TN, TT
-        for  (
-            transa, 
-            transb
-        ) in [ 
-            (False, False),
-            (False, True),
-            (True, False),
-            (True, True)
-        ]: 
-            if "int" in daphne_dtype:
-                m1 = rng.integers(1, 100, size=(100, 100), dtype=np_dtype)
-                m2 = rng.integers(1, 100, size=(100, 100), dtype=np_dtype)
-            else:
-                m1 = rng.random([100, 100], dtype=np_dtype)
-                m2 = rng.random([100, 100], dtype=np_dtype)
+    for _ in range(5):
+        for (
+            daphne_dtype,
+            np_dtype,
+        ) in [
+            ("float", np.float32),
+            ("double", np.float64),
+            ("int64_t", np.int64),
+            ("int32_t", np.int32),
+            ("int8_t", np.int8),
+            ("uint64_t", np.uint64),
+            ("uint8_t", np.uint8),
+            ("uint32_t", np.uint32),
+        ]:
+            # NN, NT, TN, TT
+            for  (
+                transa, 
+                transb
+            ) in [ 
+                (False, False),
+                (False, True),
+                (True, False),
+                (True, True)
+            ]: 
+                if "int" in daphne_dtype:
+                    m1 = rng.integers(1, 100, size=(100, 100), dtype=np_dtype)
+                    m2 = rng.integers(1, 100, size=(100, 100), dtype=np_dtype)
+                else:
+                    m1 = rng.random([100, 100], dtype=np_dtype)
+                    m2 = rng.random([100, 100], dtype=np_dtype)
 
-            res = (
-                context.from_numpy(m1)
-                .gemm(context.from_numpy(m2), transA=transa, transB=transb,
-                      affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
-                .compute()
-            )
+                res = (
+                    context.from_numpy(m1)
+                    .gemm(context.from_numpy(m2), transA=transa, transB=transb,
+                          affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+                    .compute()
+                )
 
-            m1_v = m1.T if transa else m1
-            m2_v = m2.T if transb else m2
-            np_res = m1_v @ m2_v
+                m1_v = m1.T if transa else m1
+                m2_v = m2.T if transb else m2
+                np_res = m1_v @ m2_v
 
-            assert isinstance(res, np.ndarray)
-            assert res.shape == np_res.shape
-            assert np.allclose(res, np_res)
+                assert isinstance(res, np.ndarray)
+                assert res.shape == np_res.shape
+                assert np.allclose(res, np_res)
 
 def test_matmul_random_rec(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
