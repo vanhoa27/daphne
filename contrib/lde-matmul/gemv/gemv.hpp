@@ -9,7 +9,6 @@
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 // IWYU pragma: begin_exports
-#include "gemv_optimized10.hpp"
 #include "gemv_optimized4.hpp"
 #include "gemv_optimized5.hpp"
 #include "gemv_optimized6.hpp"
@@ -187,6 +186,38 @@ inline void generic_gemv_optimized9(DenseMatrix<VT> *&res, const DenseMatrix<VT>
         const auto &partial = thread_res[t];
         for (size_t i{0}; i < num_cols; ++i) {
             res_values[i] += partial[i];
+        }
+    }
+}
+
+// gemv optimized 10 -> openMP (with reduction)
+template <class VT>
+inline void generic_gemv_optimized10(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+    const VT *mat_values = mat->getValues();
+    const size_t mat_skip = mat->getRowSkip();
+
+    const VT *vec_values = vec->getValues();
+
+    VT *res_values = res->getValues();
+
+    const size_t num_rows = mat->getNumRows();
+    const size_t num_cols = mat->getNumCols();
+
+    const size_t mat_col_vec_max = num_cols - (num_cols % 4);
+
+#pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
+    for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
+        const VT vv = vec_values[mat_row];
+        for (size_t mat_col = 0; mat_col < mat_col_vec_max; mat_col += 4) {
+            res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
+            res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
+            res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
+            res_values[mat_col + 3] += mat_values[mat_row * mat_skip + mat_col + 3] * vv;
+        }
+
+        // Tail
+        for (size_t mat_col_remaining = mat_col_vec_max; mat_col_remaining < num_cols; ++mat_col_remaining) {
+            res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
         }
     }
 }
