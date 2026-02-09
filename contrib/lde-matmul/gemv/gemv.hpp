@@ -10,6 +10,7 @@
 
 // IWYU pragma: begin_exports
 #include "gemv_optimized13.hpp"
+#include "gemv_optimized14.hpp"
 #include "gemv_optimized4.hpp"
 #include "gemv_optimized5.hpp"
 #include "gemv_optimized6.hpp"
@@ -273,3 +274,5 @@ inline void generic_gemv_optimized12(DenseMatrix<VT> *&res, const DenseMatrix<VT
 }
 
 // gemv optimized 13 -> openMP + intrinsics
+
+// gemv optimized 14 -> openMP (with reduction), intrinsics, ptr aliasing,
