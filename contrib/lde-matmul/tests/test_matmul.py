@@ -66,34 +66,35 @@ def test_matmul_random_square_all_trans(context: DaphneContext, seed: int):
 def test_matmul_random_rec(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
-    for (
-        daphne_dtype,
-        np_dtype,
-    ) in [
-        ("float", np.float32),
-        ("double", np.float64),
-        ("int64_t", np.int64),
-        ("int32_t", np.int32),
-        ("int8_t", np.int8),
-        ("uint64_t", np.uint64),
-        ("uint8_t", np.uint8),
-        ("uint32_t", np.uint32),
-    ]:
+    for _ in range(5):
+        for (
+            daphne_dtype,
+            np_dtype,
+        ) in [
+            ("float", np.float32),
+            ("double", np.float64),
+            ("int64_t", np.int64),
+            ("int32_t", np.int32),
+            ("int8_t", np.int8),
+            ("uint64_t", np.uint64),
+            ("uint8_t", np.uint8),
+            ("uint32_t", np.uint32),
+        ]:
 
-        if "int" in daphne_dtype:
-            m1 = rng.integers(1, 100, size=(100, 50), dtype=np_dtype)
-            m2 = rng.integers(1, 100, size=(50, 100), dtype=np_dtype)
-        else:
-            m1 = rng.random([100, 50], dtype=np_dtype)
-            m2 = rng.random([50, 100], dtype=np_dtype)
+            if "int" in daphne_dtype:
+                m1 = rng.integers(1, 100, size=(100, 50), dtype=np_dtype)
+                m2 = rng.integers(1, 100, size=(50, 100), dtype=np_dtype)
+            else:
+                m1 = rng.random([100, 50], dtype=np_dtype)
+                m2 = rng.random([50, 100], dtype=np_dtype)
 
-        res = (
-            context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
-            .compute()
-        )
-        np_res = m1 @ m2
+            res = (
+                context.from_numpy(m1)
+                .gemm(context.from_numpy(m2), affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+                .compute()
+            )
+            np_res = m1 @ m2
 
-        assert isinstance(res, np.ndarray)
-        assert res.shape == np_res.shape
-        assert np.allclose(res, np_res)
+            assert isinstance(res, np.ndarray)
+            assert res.shape == np_res.shape
+            assert np.allclose(res, np_res)

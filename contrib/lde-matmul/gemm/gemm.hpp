@@ -51,11 +51,11 @@ template <typename VT> struct MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, De
             res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, false);
 
         if (!transa && !transb) {
-            gemm_optimized_NN_3<VT>(res, lhs, rhs);
+            gemm_optimized_NN_5<VT>(res, lhs, rhs);
         } else if (!transa && transb) {
-            gemm_optimized_NT_1<VT>(res, lhs, rhs);
+            gemm_optimized_NT_2<VT>(res, lhs, rhs);
         } else if (transa && !transb) {
-            gemm_optimized_TN_1<VT>(res, lhs, rhs);
+            gemm_optimized_TN_3<VT>(res, lhs, rhs);
         } else {
             gemm_optimized_TT_1<VT>(res, lhs, rhs);
         }

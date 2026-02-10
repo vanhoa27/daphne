@@ -37,6 +37,6 @@ else()
 endif()
 
 
-target_compile_options(gemm PRIVATE -O3 -mavx2)
+target_compile_options(gemm PRIVATE -O3 -mavx2 -mfma -ffast-math)
 target_compile_options(gemv PRIVATE -O3 -mavx2 -mfma)
 target_compile_options(syrk PRIVATE -O3 -mavx2)
