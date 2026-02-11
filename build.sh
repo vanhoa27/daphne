@@ -770,18 +770,28 @@ if [ $WITH_DEPS -gt 0 ]; then
     #------------------------------------------------------------------------------
     # nlohmann/json (library for JSON parsing)
     #------------------------------------------------------------------------------
-    nlohmannjsonDirName=nlohmann
-    nlohmannjsonSingleHeaderName=json.hpp
+    nlohmannjsonDirName=nlohmann_json
     dep_nlohmannjson=("nlohmannjson_v${nlohmannjsonVersion}" "v1")
+    nlohmannjsonZipName="v${nlohmannjsonVersion}.zip"
+
+    if ! is_dependency_downloaded "${dep_nlohmannjson[@]}"; then
+        daphne_msg "Get nlohmannjson version ${nlohmannjsonVersion}"
+        wget "https://github.com/nlohmann/json/archive/refs/tags/${nlohmannjsonZipName}" \
+            -qO "${cacheDir}/${nlohmannjsonZipName}"
+        unzip -q "$cacheDir/${nlohmannjsonZipName}" -d "$sourcePrefix"
+        dependency_download_success "${dep_nlohmannjson[@]}"
+    fi
 
     if ! is_dependency_installed "${dep_nlohmannjson[@]}"; then
-        daphne_msg "Get nlohmannjson version ${nlohmannjsonVersion}"
-        mkdir -p "${installPrefix}/include/${nlohmannjsonDirName}"
-        wget "https://github.com/nlohmann/json/releases/download/v$nlohmannjsonVersion/$nlohmannjsonSingleHeaderName" \
-            -qO "${installPrefix}/include/${nlohmannjsonDirName}/${nlohmannjsonSingleHeaderName}"
+        daphne_msg "Building nlohmannjson version ${nlohmannjsonVersion}"
+        cd "$sourcePrefix/json-${nlohmannjsonVersion}"
+        cmake -S . -B build \
+          -DCMAKE_INSTALL_PREFIX="$installPrefix" \
+          -DJSON_BuildTests=OFF
+        cmake --build build --target install
         dependency_install_success "${dep_nlohmannjson[@]}"
     else
-        daphne_msg "No need to download nlohmannjson again."
+        daphne_msg "No need to build nlohmannjson again."
     fi
 
     #------------------------------------------------------------------------------
@@ -805,7 +815,8 @@ if [ $WITH_DEPS -gt 0 ]; then
     fi
     if ! is_dependency_installed "${dep_absl[@]}"; then
         cmake -S "$abslPath" -B "$buildPrefix/absl" -G Ninja -DCMAKE_POSITION_INDEPENDENT_CODE=TRUE \
-            -DCMAKE_INSTALL_PREFIX="$installPrefix" -DCMAKE_CXX_STANDARD=17 -DABSL_PROPAGATE_CXX_STD=ON
+            -DCMAKE_INSTALL_PREFIX="$installPrefix" -DCMAKE_CXX_STANDARD=17 -DABSL_PROPAGATE_CXX_STD=ON \
+            -DABSL_ENABLE_INSTALL=ON -DABSL_BUILD_TESTING=OFF
         cmake --build "$buildPrefix/absl" --target install/strip
         dependency_install_success "${dep_absl[@]}"
     else
@@ -815,27 +826,27 @@ if [ $WITH_DEPS -gt 0 ]; then
     #------------------------------------------------------------------------------
     # MPI (Default is MPI library is OpenMPI but cut can be any)
     #------------------------------------------------------------------------------
-    MPIZipName=openmpi-$openMPIVersion.tar.gz
-    MPIInstDirName=$installPrefix
-    dep_mpi=("openmpi_v${openMPIVersion}" "v1")
+    # MPIZipName=openmpi-$openMPIVersion.tar.gz
+    # MPIInstDirName=$installPrefix
+    # dep_mpi=("openmpi_v${openMPIVersion}" "v1")
 
-    if ! is_dependency_downloaded "${dep_mpi[@]}"; then
-        daphne_msg "Get openmpi version ${openMPIVersion}"
-        wget "https://download.open-mpi.org/release/open-mpi/v4.1/$MPIZipName" -qO "${cacheDir}/${MPIZipName}"
-        tar -xf "$cacheDir/$MPIZipName" --directory "$sourcePrefix"
-        dependency_download_success "${dep_mpi[@]}"
-        mkdir -p "$MPIInstDirName"
-    fi
-    if ! is_dependency_installed "${dep_mpi[@]}"; then
-        cd "$sourcePrefix/openmpi-$openMPIVersion"
-        ./configure --prefix="$MPIInstDirName"
-        make -j"$(nproc)" all
-        make install
-        cd -
-        dependency_install_success "${dep_mpi[@]}"
-    else
-        daphne_msg "No need to build OpenMPI again"
-    fi
+    # if ! is_dependency_downloaded "${dep_mpi[@]}"; then
+    #     daphne_msg "Get openmpi version ${openMPIVersion}"
+    #     wget "https://download.open-mpi.org/release/open-mpi/v4.1/$MPIZipName" -qO "${cacheDir}/${MPIZipName}"
+    #     tar -xf "$cacheDir/$MPIZipName" --directory "$sourcePrefix"
+    #     dependency_download_success "${dep_mpi[@]}"
+    #     mkdir -p "$MPIInstDirName"
+    # fi
+    # if ! is_dependency_installed "${dep_mpi[@]}"; then
+    #     cd "$sourcePrefix/openmpi-$openMPIVersion"
+    #     ./configure --prefix="$MPIInstDirName"
+    #     make -j"$(nproc)" all
+    #     make install
+    #     cd -
+    #     dependency_install_success "${dep_mpi[@]}"
+    # else
+    #     daphne_msg "No need to build OpenMPI again"
+    # fi
     #------------------------------------------------------------------------------
     # gRPC
     #------------------------------------------------------------------------------
@@ -855,19 +866,20 @@ if [ $WITH_DEPS -gt 0 ]; then
         git submodule update --init --depth 1 third_party/cares/cares
         git submodule update --init --depth 1 third_party/protobuf
         git submodule update --init --depth 1 third_party/re2
-        daphne_msg "Applying 0003-protobuf-override.patch"
-        patch -Np1 -i "${patchDir}/0003-protobuf-override.patch" -d "$sourcePrefix/$grpcDirName/third_party/protobuf"
+        # daphne_msg "Applying 0003-protobuf-override.patch"
+        # patch -Np1 -i "${patchDir}/0003-protobuf-override.patch" -d "$sourcePrefix/$grpcDirName/third_party/protobuf"
         popd
         dependency_download_success "${dep_grpc[@]}"
     fi
     if ! is_dependency_installed "${dep_grpc[@]}"; then
+        daphne_msg "Building grpc version ${grpcVersion}"
         cmake -G Ninja -S "$sourcePrefix/$grpcDirName" -B "$buildPrefix/$grpcDirName" \
             -DCMAKE_INSTALL_PREFIX="$grpcInstDir" \
             -DCMAKE_BUILD_TYPE=Release \
             -DgRPC_INSTALL=ON \
             -DgRPC_BUILD_TESTS=OFF \
             -DCMAKE_CXX_STANDARD=17 \
-            -DCMAKE_INCLUDE_PATH="$installPrefix/include" \
+            -DCMAKE_INCLUDE_PATH="$installPrefix/include" -DCMAKE_PREFIX_PATH="$installPrefix" \
             -DgRPC_ABSL_PROVIDER=package \
             -DgRPC_ZLIB_PROVIDER=package
         cmake --build "$buildPrefix/$grpcDirName" --target install/strip
@@ -875,6 +887,57 @@ if [ $WITH_DEPS -gt 0 ]; then
     else
         daphne_msg "No need to build GRPC again."
     fi
+    #------------------------------------------------------------------------------
+    # utf8cpp
+    #------------------------------------------------------------------------------
+    utf8cppDirName="utfcpp-$utf8cppVersion"
+    utf8cppInstDir=$installPrefix
+    utf8cppArchive="utf8cpp_v${utf8cppVersion}.tar.gz"
+    dep_utf8cpp=("utf8cpp_v${utf8cppVersion}" "v1")
+    if ! is_dependency_downloaded "${dep_utf8cpp[@]}"; then
+        daphne_msg "Get utf8cpp version ${utf8cppVersion}"
+        rm -rf "${sourcePrefix:?}/${utf8cppDirName}"
+        wget "https://github.com/nemtrif/utfcpp/archive/refs/tags/v${utf8cppVersion}.tar.gz" -qO "$cacheDir/$utf8cppArchive"
+        tar xzf "$cacheDir/$utf8cppArchive" --directory="$sourcePrefix"
+        dependency_download_success "${dep_utf8cpp[@]}"
+    fi
+
+    if ! is_dependency_installed "${dep_utf8cpp[@]}"; then
+        daphne_msg "Installing utf8cpp version ${utf8cppVersion}"
+        cmake -S "$sourcePrefix/$utf8cppDirName" -B "$buildPrefix/$utf8cppDirName" \
+            -DCMAKE_INSTALL_PREFIX="$utf8cppInstDir"
+        cmake --build "$buildPrefix/$utf8cppDirName" -j"$(nproc --all)" --target install
+        dependency_install_success "${dep_utf8cpp[@]}"
+    else
+        daphne_msg "No need to build utf8cpp again."
+    fi
+
+    #------------------------------------------------------------------------------
+    # google-benchmark
+    #------------------------------------------------------------------------------
+    benchmarkDirName="benchmark-${googleBenchmarkVersion}"
+    benchmarkInstDir=$installPrefix
+    benchmarkArchive="v${googleBenchmarkVersion}.tar.gz"
+    dep_benchmark=("benchmark_v${googleBenchmarkVersion}" "v1")
+    if ! is_dependency_downloaded "${dep_benchmark[@]}"; then
+        daphne_msg "Get google-benchmark version ${googleBenchmarkVersion}"
+        rm -rf "${sourcePrefix:?}/${benchmarkDirName}"
+        wget "https://github.com/google/benchmark/archive/refs/tags/v${googleBenchmarkVersion}.tar.gz" -qO "$cacheDir/$benchmarkArchive"
+        tar xzf "$cacheDir/$benchmarkArchive" --directory="$sourcePrefix"
+        dependency_download_success "${dep_benchmark[@]}"
+    fi
+    if ! is_dependency_installed "${dep_benchmark[@]}"; then
+        daphne_msg "Installing google-benchmark version ${googleBenchmarkVersion}"
+        cmake -S "$sourcePrefix/$benchmarkDirName" -B "$buildPrefix/$benchmarkDirName" \
+            -DCMAKE_INSTALL_PREFIX="$benchmarkInstDir" \
+            -DBENCHMARK_DOWNLOAD_DEPENDENCIES=ON \
+            -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$buildPrefix/$benchmarkDirName" -j"$(nproc --all)" --target install
+        dependency_install_success "${dep_benchmark[@]}"
+    else
+        daphne_msg "No need to build google-benchmark again."
+    fi
+     
     #------------------------------------------------------------------------------
     # Arrow / Parquet
     #------------------------------------------------------------------------------
@@ -892,8 +955,8 @@ if [ $WITH_DEPS -gt 0 ]; then
     fi
 
     # this works around a build error that occurs on Ubuntu with Boost installed
-    if [ $(lsb_release -is) == "Ubuntu" ]; then
-        if [ $(dpkg -l | grep libboost | wc -l) == "" ]; then
+    if [ "$(lsb_release -is)" == "Ubuntu" ]; then
+        if [ "$(dpkg -l | grep libboost | wc -l)" == "" ]; then
             daphne_msg "Setting BOOST_ROOT=/usr on Ubuntu Linux with libboost installed"
             sleep 5
             export BOOST_ROOT=/usr
@@ -904,7 +967,7 @@ if [ $WITH_DEPS -gt 0 ]; then
         cmake -G Ninja -S "${sourcePrefix}/${arrowDirName}/cpp" -B "${buildPrefix}/${arrowDirName}" \
             -DCMAKE_INSTALL_PREFIX="${installPrefix}" -DARROW_CSV=ON -DARROW_FILESYSTEM=ON -DARROW_PARQUET=ON \
             -DARROW_WITH_BROTLI=ON -DARROW_WITH_BZ2=ON -DARROW_WITH_LZ4=ON -DARROW_WITH_SNAPPY=ON -DARROW_WITH_ZLIB=ON \
-            -DARROW_WITH_ZSTD=ON
+            -DARROW_WITH_ZSTD=OFF
 
         cmake --build "${buildPrefix}/${arrowDirName}" --target install/strip
         dependency_install_success "${dep_arrow[@]}"
@@ -937,9 +1000,7 @@ if [ $WITH_DEPS -gt 0 ]; then
     spdlogArtifactFileName=$spdlogDirName.tar.gz
     if ! is_dependency_downloaded "spdlog_v${spdlogVersion}"; then
         rm -rf "${sourcePrefix:?}/${spdlogDirName}"
-        # changed URL scheme due to  temporarily use tip of main branch (2024-10-03)
-#        wget "https://github.com/gabime/spdlog/archive/refs/tags/v$spdlogVersion.tar.gz" -qO \
-        wget https://github.com/gabime/spdlog/archive/$spdlogVersion.tar.gz -qO \
+        wget "https://github.com/gabime/spdlog/archive/refs/tags/v$spdlogVersion.tar.gz" -qO \
             "$cacheDir/$spdlogArtifactFileName"
         tar xzf "$cacheDir/$spdlogArtifactFileName" --directory="$sourcePrefix"
         dependency_download_success "spdlog_v${spdlogVersion}"
@@ -1105,6 +1166,7 @@ if [ $WITH_DEPS -gt 0 ]; then
             cd - >/dev/null
         fi
     fi
+	#------------------------------------------------------------------------------
 fi
 
 #******************************************************************************
@@ -1112,6 +1174,8 @@ fi
 #******************************************************************************
 
 daphne_msg "Build Daphne"
+
+daphne_msg "install prefix at $installPrefix"
 
 cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVersion" \
     -DCMAKE_PREFIX_PATH="$installPrefix" \

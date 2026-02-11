@@ -7,7 +7,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
 # deps
-list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
+get_property(dialect_libs GLOBAL PROPERTY MLIR_DIALECT_LIBS)
+list(APPEND LIBS
+  ${dialect_libs}
+  DataStructures IO Util LLVMSupport
+  MLIRParser MLIRDaphneInference
+)
 
 find_package(benchmark REQUIRED)
 list(APPEND LIBS benchmark::benchmark)

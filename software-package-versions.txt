@@ -15,7 +15,7 @@
 # alphabetically ordered version information for third party dependencies of DAPHNE
 # used in shell scripts like build.sh, publish.sh, etc
 
-abslVersion=20230802.1
+abslVersion=20240116.2
 antlrVersion=4.9.3
 arrowVersion=20.0.0
 catch2Version=2.13.8
@@ -30,8 +30,10 @@ openMPIVersion=4.1.5
 papiVersion=7.1.0
 # temporarily (2024-10-03) use tip of default branch for spdlog due to compilation issue of latest
 # release 1.14.1 in combination with external fmt 11.0.2
-spdlogVersion=1.15.2
+spdlogVersion=1.17.0
 ubuntuVersion=24.04
 hawqVersion=3.0.0.0
 liburingVersion=2.7
 fmtVersion=11.0.2
+utf8cppVersion=4.0.9
+googleBenchmarkVersion=1.9.5
