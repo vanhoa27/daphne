@@ -759,7 +759,7 @@ if [ $WITH_DEPS -gt 0 ]; then
     if ! is_dependency_installed "${dep_openBlas[@]}"; then
         cd "$sourcePrefix/$openBlasDirName"
         make clean
-        make -j"$(nproc)" DYNAMIC_ARCH=1 TARGET="$PAPI_OBLAS_ARCH"
+        make -j"$(nproc --all)" DYNAMIC_ARCH=1 TARGET="$PAPI_OBLAS_ARCH"
         make PREFIX="$openBlasInstDirName" install
         cd - >/dev/null
         dependency_install_success "${dep_openBlas[@]}"
@@ -906,7 +906,7 @@ if [ $WITH_DEPS -gt 0 ]; then
         daphne_msg "Installing utf8cpp version ${utf8cppVersion}"
         cmake -S "$sourcePrefix/$utf8cppDirName" -B "$buildPrefix/$utf8cppDirName" \
             -DCMAKE_INSTALL_PREFIX="$utf8cppInstDir"
-        cmake --build "$buildPrefix/$utf8cppDirName" -j"$(nproc --all)" --target install
+        cmake --build "$buildPrefix/$utf8cppDirName" --target install
         dependency_install_success "${dep_utf8cpp[@]}"
     else
         daphne_msg "No need to build utf8cpp again."
@@ -932,7 +932,7 @@ if [ $WITH_DEPS -gt 0 ]; then
             -DCMAKE_INSTALL_PREFIX="$benchmarkInstDir" \
             -DBENCHMARK_DOWNLOAD_DEPENDENCIES=ON \
             -DCMAKE_BUILD_TYPE=Release
-        cmake --build "$buildPrefix/$benchmarkDirName" -j"$(nproc --all)" --target install
+        cmake --build "$buildPrefix/$benchmarkDirName" --target install
         dependency_install_success "${dep_benchmark[@]}"
     else
         daphne_msg "No need to build google-benchmark again."
@@ -955,8 +955,8 @@ if [ $WITH_DEPS -gt 0 ]; then
     fi
 
     # this works around a build error that occurs on Ubuntu with Boost installed
-    if [ "$(lsb_release -is)" == "Ubuntu" ]; then
-        if [ "$(dpkg -l | grep libboost | wc -l)" == "" ]; then
+    if [ $(lsb_release -is) == "Ubuntu" ]; then
+        if [ $(dpkg -l | grep libboost | wc -l) == "" ]; then
             daphne_msg "Setting BOOST_ROOT=/usr on Ubuntu Linux with libboost installed"
             sleep 5
             export BOOST_ROOT=/usr
@@ -1182,7 +1182,7 @@ cmake -S "$projectRoot" -B "$daphneBuildDir" -G Ninja -DANTLR_VERSION="$antlrVer
     $BUILD_CUDA $BUILD_CONTRIB $BUILD_FPGAOPENCL $BUILD_DEBUG $BUILD_MPI $BUILD_HDFS $BUILD_PAPI \
     $EXTRA_CMAKE_FLAGS
 
-cmake --build "$daphneBuildDir" --target "$target"
+cmake --build "$daphneBuildDir" --target "$target" -j$(nproc --all)
 
 build_ts_end=$(date +%s%N)
 daphne_msg "Successfully built Daphne://${target} (took $(printableTimestamp $((build_ts_end - build_ts_begin))))"
