@@ -15,6 +15,48 @@ Changelog from upstream daphne for BLE project.
 - With nix, enter the devshell: `nix develop`
 - And build daphne: `bash build.sh --no-deps --io-uring --debug --target all`
 
+### Build on blogin
+
+You need the following external components (versions can be adjusted as needed):
+
+- clang/ldd from LLVM 21.1.0
+- gcc 14.3.0
+- (optional, recommended) mold 2.40.4
+- cmake 4.1.2
+- patchelf 0.18.0
+
+For blogin nodes you have to build all of them from source.
+Specify a custom prefix for each tool, as you won't be able to install them systemwide.
+The prefix does not necessarily have to be shared across them.
+
+The compiler toolchains don't need to be bootstrapped and are fine with the `gcc/13.3.0` module.
+
+Add clang, lld, cmake and mold to your `PATH`.
+Ensure your cmake is the first `cmake` in `PATH` and has priority over the system-provided cmake.
+
+For the following instructions, it is assumed your gcc toolchain is installed to a prefix at `$HOME/sw/gcc-14.3.0/installed`.
+
+You can then start the build with:
+
+```
+CC=$HOME/sw/gcc-14.3.0/installed/bin/gcc CXX=$HOME/sw/gcc-14.3.0/installed/bin/g++ bash build.sh --target all --contrib
+```
+
+The first step in build.sh here is to set up the third party dependencies.
+This depends on some already provided system tooling like git, that we ignore here.
+This step will take a while, `build.sh` will compile LLVM, openblas, grpc and more.
+
+The next step is to start the daphne build itself.
+This step should leave you with the binaries in `build/` however they will have the wrong `RPATH` (and depend on newer `libstdc++` then the system can provide).
+
+This is caused by our build process using a custom compiler toolchain without adjusting the `RPATH` at build time.
+I couldn't figure out a relibale way to do this with build.sh + all third party deps so we just `patchelf` it instead.
+
+To fix a binary, use `patchelf --add-rpath $HOME/sw/gcc-14.3.0/installed/lib64 <binary>`.
+Afterward, you can run the binary directly.
+
+Alternatively, you can also use `LDPRELOAD` with `LD_PRELOAD=$HOME/sw/gcc-14.3.0/installed/lib64/libstdc++.so.6 <binary>` as a temporary workaround.
+
 ## Changelog
 
 ### 2025/12/08
