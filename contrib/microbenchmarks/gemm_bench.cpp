@@ -78,16 +78,49 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NT__float, float)(benchma
 }
 BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NT__float)->Repetitions(10)->MinWarmUpTime(10.0);
 
+
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__float, float)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_sgemm(CblasRowMajor, CblasTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
+                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
+                    ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TN__float)->Repetitions(10)->MinWarmUpTime(10.0);
+
+
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__float, float)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_sgemm(CblasRowMajor, CblasTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
+                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
+                    ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TT__float)->Repetitions(10)->MinWarmUpTime(10.0);
+
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_1)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_2)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_3)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_4)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_5)
+
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NT_1)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NT_2)
+
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TN_1)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TN_2)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TN_3)
+
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TT_1)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TT_2)
+INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_TT_3)
 
 BENCHMARK_MAIN();

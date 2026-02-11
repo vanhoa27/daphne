@@ -23,10 +23,11 @@ inline void gemm_optimized_NT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     for (size_t m{0}; m < M; ++m) {
         for (size_t n{0}; n < N; ++n) {
             VT acc{0};
-            for (size_t k{0}; k < K; ++k) {
+#pragma omp simd reduction(+ : acc)
+            for (size_t k = 0; k < K; ++k) {
                 acc += valuesLhs[m * K + k] * valuesRhs[n * K + k];
             }
-            valuesRes[m * M + n] = acc;
+            valuesRes[m * N + n] = acc;
         }
     }
 }
@@ -185,6 +186,10 @@ inline void gemm_optimized_NT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
 
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
@@ -195,21 +200,20 @@ inline void gemm_optimized_NT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     constexpr size_t nc = 256;
     constexpr size_t mc = 256;
 
-#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs) default(none) firstprivate(M, N, K)  \
-    collapse(2) num_threads(n_threads)
+#pragma omp parallel for collapse(2) num_threads(n_threads)
     for (size_t mTile = 0; mTile < M; mTile += mc) {
         for (size_t nTile = 0; nTile < N; nTile += nc) {
             size_t mTileEnd = std::min(M, mTile + mc);
-            size_t nTileEnd = std::min(M, nTile + nc);
+            size_t nTileEnd = std::min(N, nTile + nc);
 
             for (size_t m = mTile; m < mTileEnd; ++m) {
                 for (size_t n = nTile; n < nTileEnd; ++n) {
                     VT acc{0};
 #pragma omp simd reduction(+ : acc)
                     for (size_t k = 0; k < K; ++k) {
-                        acc += valuesLhs[m * K + k] * valuesRhs[n * K + k];
+                        acc += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
                     }
-                    valuesRes[m * N + n] = acc;
+                    valuesRes[m * ldc + n] = acc;
                 }
             }
         }

@@ -76,7 +76,7 @@ inline void gemm_optimized_TN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
     const int n_threads = omp_get_max_threads();
 
-#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs) default(none) firstprivate(M, N, K) collapse(2)       \
+#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs, M, N, K) default(none) collapse(2)       \
     num_threads(n_threads)
     for (size_t mTile = 0; mTile < M; mTile += mc) {
         for (size_t nTile = 0; nTile < N; nTile += nc) {

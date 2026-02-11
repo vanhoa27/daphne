@@ -15,6 +15,10 @@ inline void gemm_optimized_NN_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
 
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
@@ -24,9 +28,9 @@ inline void gemm_optimized_NN_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
         for (size_t n{0}; n < N; ++n) {
             VT acc{0};
             for (size_t k{0}; k < K; ++k) {
-                acc += valuesLhs[m * K + k] * valuesRhs[k * N + n];
+                acc += valuesLhs[m * lda + k] * valuesRhs[k * ldb + n];
             }
-            valuesRes[m * N + n] = acc;
+            valuesRes[m * ldc + n] = acc;
         }
     }
 }
@@ -42,24 +46,30 @@ inline void gemm_optimized_NN_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     auto *valuesRes = res->getValues();
+
+    const size_t K_vec = (K / 4) * 4;
 
     for (size_t m{0}; m < M; ++m) {
         for (size_t n{0}; n < N; ++n) {
             VT acc{0};
-            size_t max_rem_k = K - (K % 4);
-            for (size_t k{0}; k < K; k += 4) {
-                acc += valuesLhs[m * K + k] * valuesRhs[k * N + n];
-                acc += valuesLhs[m * K + k + 1] * valuesRhs[(k + 1) * N + n];
-                acc += valuesLhs[m * K + k + 2] * valuesRhs[(k + 2) * N + n];
-                acc += valuesLhs[m * K + k + 3] * valuesRhs[(k + 3) * N + n];
+            size_t k;
+            for (k = 0; k < K_vec; k += 4) {
+                acc += valuesLhs[m * lda + k] * valuesRhs[k * ldb + n];
+                acc += valuesLhs[m * lda + k + 1] * valuesRhs[(k + 1) * ldb + n];
+                acc += valuesLhs[m * lda + k + 2] * valuesRhs[(k + 2) * ldb + n];
+                acc += valuesLhs[m * lda + k + 3] * valuesRhs[(k + 3) * ldb + n];
             }
 
             // Tail
-            for (size_t rem{max_rem_k}; rem < K; ++rem) {
-                acc += valuesLhs[m * K + rem] * valuesRhs[rem * N + n];
+            for (; k < K; ++k) {
+                acc += valuesLhs[m * lda + k] * valuesRhs[k * ldb + n];
             }
-            valuesRes[m * N + n] = acc;
+            valuesRes[m * ldc + n] = acc;
         }
     }
 }
@@ -73,6 +83,10 @@ inline void gemm_optimized_NN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
 
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
@@ -81,8 +95,9 @@ inline void gemm_optimized_NN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
     for (size_t m{0}; m < M; ++m) {
         for (size_t k{0}; k < K; ++k) {
+            const VT lhsElement = valuesLhs[m * lda + k];
             for (size_t n{0}; n < N; ++n) {
-                valuesRes[m * N + n] += valuesLhs[m * K + k] * valuesRhs[k * N + n];
+                valuesRes[m * ldc + n] += lhsElement * valuesRhs[k * ldb + n];
             }
         }
     }
@@ -94,6 +109,11 @@ inline void gemm_optimized_NN_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     constexpr size_t tileSize = 256;
 
     const auto *valuesLhs = lhs->getValues();
@@ -106,8 +126,9 @@ inline void gemm_optimized_NN_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
         for (size_t m = 0; m < M; m++) {
             size_t innerTileEnd = std::min(K, innerTile + tileSize);
             for (size_t k = innerTile; k < innerTileEnd; k++) {
+                const VT lhsElement = valuesLhs[m * lda + k];
                 for (size_t n = 0; n < N; n++) {
-                    valuesRes[m * N + n] += valuesLhs[m * K + k] * valuesRhs[k * N + n];
+                    valuesRes[m * ldc + n] += lhsElement * valuesRhs[k * ldb + n];
                 }
             }
         }
@@ -136,9 +157,13 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     // constexpr size_t nc = static_cast<size_t>((L2CacheSize * gamma) / (kc * sizeof(VT)));
     // constexpr size_t mc = static_cast<size_t>((L3CacheSize * gamma) / (kc * sizeof(VT)));
 
-    constexpr size_t kc = 256; 
+    constexpr size_t kc = 256;
     constexpr size_t nc = 256;
     constexpr size_t mc = 128;
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
 
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
@@ -148,8 +173,7 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
     const int n_threads = omp_get_max_threads();
 
-#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs) default(none) firstprivate(M, N, K) collapse(2)       \
-    num_threads(n_threads)
+#pragma omp parallel for collapse(2) num_threads(n_threads)
     for (size_t mTile = 0; mTile < M; mTile += mc) {
         for (size_t nTile = 0; nTile < N; nTile += nc) {
             size_t mTileEnd = std::min(M, mTile + mc);
@@ -160,10 +184,10 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
                 for (size_t m = mTile; m < mTileEnd; m++) {
                     for (size_t k = kTile; k < kTileEnd; k++) {
-                        VT lhsElement = valuesLhs[m * K + k];
+                        VT lhsElement = valuesLhs[m * lda + k];
 
                         for (size_t n = nTile; n < nTileEnd; n++) {
-                            valuesRes[m * N + n] += lhsElement * valuesRhs[k * N + n];
+                            valuesRes[m * ldc + n] += lhsElement * valuesRhs[k * ldb + n];
                         }
                     }
                 }
@@ -171,4 +195,5 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
         }
     }
 }
+
 
