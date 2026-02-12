@@ -1,11 +1,12 @@
 #pragma once
 
-#include "helper.hpp"
 #include <cstdint>
 #include <immintrin.h>
+
 #include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
+
+#include "helper.hpp"
 
 // IDEA(gemv optimized 6): use intrinsics + have a accumulator -> go over cols -> rows
 // NOTE: the loads could be swapped with a set1 but due to cache misses we wont pursue further

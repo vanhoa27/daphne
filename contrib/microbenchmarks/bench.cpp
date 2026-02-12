@@ -56,7 +56,6 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
     DenseMatrix<VT> *vec = DataObjectFactory::create<DenseMatrix<VT>>(VEC_ROWS, 1, true);
 
     void SetUp(::benchmark::State &state) override {
-        auto res_values = res->getValues();
         auto vec_values = vec->getValues();
         auto res_skip = res->getRowSkip();
 
@@ -68,10 +67,7 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
 
         // we only generate numbers between 0 and 100
         for (size_t rows{0}; rows < VEC_ROWS; ++rows) {
-            for (size_t cols{0}; cols < 1; ++cols) {
-                res_values[rows * res_skip + cols] = rand() % 101;
-                vec_values[rows * res_skip + cols] = rand() % 101;
-            }
+            vec_values[rows * res_skip] = rand() % 101;
             for (size_t mat_cols{0}; mat_cols < MAT_COLS; ++mat_cols) {
                 mat_values[rows * mat_skip + mat_cols] = rand() % 101;
             }
@@ -114,5 +110,9 @@ INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized7)
 INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized8)
 INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized9)
 INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized10)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized11)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized12)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized13)
+INSTANTIATE_BENCH_ALL_TYPES(generic_gemv_optimized14)
 
 BENCHMARK_MAIN();

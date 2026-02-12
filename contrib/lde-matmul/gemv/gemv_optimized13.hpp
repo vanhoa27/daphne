@@ -3,17 +3,17 @@
 #include <cstdint>
 #include <immintrin.h>
 #include <omp.h>
-#include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
-#include <runtime/local/datastructures/DenseMatrix.h>
 #include <vector>
+
+#include <runtime/local/context/DaphneContext.h>
+#include <runtime/local/datastructures/DenseMatrix.h>
 
 #include "helper.hpp"
 
-// IDEA(gemv optimized 10): use intrinsics, intrinsics for tail, openMP
+// IDEA(gemv optimized 13): use intrinsics, intrinsics for tail, openMP
 
 template <class VT>
-inline void generic_gemv_optimized10(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
+inline void generic_gemv_optimized13(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat, const DenseMatrix<VT> *vec) {
     const VT *mat_values = mat->getValues();
     const size_t mat_skip = mat->getRowSkip();
 
@@ -66,7 +66,7 @@ inline void generic_gemv_optimized10(DenseMatrix<VT> *&res, const DenseMatrix<VT
 // NOTE: there is no maskedload/ store for `epi8` thus we cant use this technique here
 // avx2 -> 256 bits, int8_t * 32 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<int8_t> *&res, const DenseMatrix<int8_t> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<int8_t> *&res, const DenseMatrix<int8_t> *mat,
                                      const DenseMatrix<int8_t> *vec) {
 
     const int8_t *mat_values = mat->getValues();
@@ -133,7 +133,7 @@ inline void generic_gemv_optimized10(DenseMatrix<int8_t> *&res, const DenseMatri
 // NOTE: there is no maskedload/ store for `epi8` thus we cant use this technique here
 // avx2 -> 256 bits, uint8_t * 32 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<uint8_t> *&res, const DenseMatrix<uint8_t> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<uint8_t> *&res, const DenseMatrix<uint8_t> *mat,
                                      const DenseMatrix<uint8_t> *vec) {
 
     const uint8_t *mat_values = mat->getValues();
@@ -198,7 +198,7 @@ inline void generic_gemv_optimized10(DenseMatrix<uint8_t> *&res, const DenseMatr
 
 // avx2 -> 256 bits, int32_t * 8 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *mat,
                                      const DenseMatrix<int32_t> *vec) {
 
     const int32_t *mat_values = mat->getValues();
@@ -226,6 +226,7 @@ inline void generic_gemv_optimized10(DenseMatrix<int32_t> *&res, const DenseMatr
     // number of threads to store
     const int num_threads = omp_get_max_threads();
 
+    // TODO: raw pointers?
     // vector with results for each thread
     std::vector<std::vector<int32_t>> thread_res(num_threads, std::vector<int32_t>(num_cols, int32_t(0)));
 
@@ -234,10 +235,14 @@ inline void generic_gemv_optimized10(DenseMatrix<int32_t> *&res, const DenseMatr
     {
         const int tid = omp_get_thread_num();
 
+        // TODO: tiling for vector
+        // TODO: prefetch
 #pragma omp for schedule(static) nowait
         for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
+            // TODO: dont operate here on array but with raw ptr, add
             const __m256i vec_v = _mm256_set1_epi32(vec_values[mat_row]);
 
+#pragma GCC unroll 4
             for (size_t mat_col = 0; mat_col < max_cols; mat_col += 8) {
                 const __m256i mat_v = _mm256_loadu_si256((const __m256i *)&mat_values[mat_row * mat_skip + mat_col]);
                 const __m256i prod_v = _mm256_mullo_epi32(vec_v, mat_v);
@@ -275,7 +280,7 @@ inline void generic_gemv_optimized10(DenseMatrix<int32_t> *&res, const DenseMatr
 
 // avx2 -> 256 bits, uint32_t * 8 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint32_t> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint32_t> *mat,
                                      const DenseMatrix<uint32_t> *vec) {
 
     const uint32_t *mat_values = mat->getValues();
@@ -353,7 +358,7 @@ inline void generic_gemv_optimized10(DenseMatrix<uint32_t> *&res, const DenseMat
 
 // avx2 -> 256 bits, int64_t * 4 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<int64_t> *&res, const DenseMatrix<int64_t> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<int64_t> *&res, const DenseMatrix<int64_t> *mat,
                                      const DenseMatrix<int64_t> *vec) {
 
     const int64_t *mat_values = mat->getValues();
@@ -440,7 +445,7 @@ inline void generic_gemv_optimized10(DenseMatrix<int64_t> *&res, const DenseMatr
 
 // avx2 -> 256 bits, uint64_t * 4 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<uint64_t> *&res, const DenseMatrix<uint64_t> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<uint64_t> *&res, const DenseMatrix<uint64_t> *mat,
                                      const DenseMatrix<uint64_t> *vec) {
 
     const uint64_t *mat_values = mat->getValues();
@@ -527,7 +532,7 @@ inline void generic_gemv_optimized10(DenseMatrix<uint64_t> *&res, const DenseMat
 
 // avx2 -> 256 bits, float * 8 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<float> *&res, const DenseMatrix<float> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<float> *&res, const DenseMatrix<float> *mat,
                                      const DenseMatrix<float> *vec) {
 
     const float *mat_values = mat->getValues();
@@ -622,7 +627,7 @@ inline void generic_gemv_optimized10(DenseMatrix<float> *&res, const DenseMatrix
 
 // avx2 -> 256 bits, double * 4 = 256 bits
 template <>
-inline void generic_gemv_optimized10(DenseMatrix<double> *&res, const DenseMatrix<double> *mat,
+inline void generic_gemv_optimized13(DenseMatrix<double> *&res, const DenseMatrix<double> *mat,
                                      const DenseMatrix<double> *vec) {
 
     const double *mat_values = mat->getValues();
