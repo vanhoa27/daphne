@@ -237,13 +237,11 @@ inline void generic_gemv_optimized11(DenseMatrix<VT> *&res, const DenseMatrix<VT
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
 
-    const size_t mat_col_vec_max = num_cols - (num_cols % 4);
-
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
         const VT vv = vec_values[mat_row];
 #pragma omp simd
-        for (size_t mat_col = 0; mat_col < mat_col_vec_max; ++mat_col) {
+        for (size_t mat_col = 0; mat_col < num_cols; ++mat_col) {
             res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
         }
     }
@@ -262,12 +260,10 @@ inline void generic_gemv_optimized12(DenseMatrix<VT> *&res, const DenseMatrix<VT
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
 
-    const size_t mat_col_vec_max = num_cols - (num_cols % 4);
-
 #pragma omp parallel for simd schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
         const VT vv = vec_values[mat_row];
-        for (size_t mat_col = 0; mat_col < mat_col_vec_max; ++mat_col) {
+        for (size_t mat_col = 0; mat_col < num_cols; ++mat_col) {
             res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
         }
     }
