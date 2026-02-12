@@ -209,3 +209,79 @@ def test_matmul_random_rec_TT(context: DaphneContext, seed: int):
         assert isinstance(res, np.ndarray)
         assert res.shape == np_res.shape
         assert np.allclose(res, np_res)
+
+def test_matmul_NN_1024x1024(context: DaphneContext, seed: int):
+    rng = np.random.default_rng(seed)
+
+    m1 = rng.random([1024, 1024], dtype=np.float32)
+    m2 = rng.random([1024, 1024], dtype=np.float32)
+
+    res = (
+        context.from_numpy(m1)
+        .gemm(context.from_numpy(m2), transA=False, transB=False,
+              affinity="::gemm_optimized__DenseMatrix_float")
+        .compute()
+    )
+    np_res = m1 @ m2
+
+    assert isinstance(res, np.ndarray)
+    assert res.shape == np_res.shape
+    assert np.allclose(res, np_res)
+
+
+def test_matmul_NT_1024x1024(context: DaphneContext, seed: int):
+    rng = np.random.default_rng(seed)
+
+    m1 = rng.random([1024, 1024], dtype=np.float32)
+    m2 = rng.random([1024, 1024], dtype=np.float32)
+
+    res = (
+        context.from_numpy(m1)
+        .gemm(context.from_numpy(m2), transA=False, transB=True,
+              affinity="::gemm_optimized__DenseMatrix_float")
+        .compute()
+    )
+    np_res = m1 @ m2.T
+
+    assert isinstance(res, np.ndarray)
+    assert res.shape == np_res.shape
+    assert np.allclose(res, np_res)
+
+
+
+def test_matmul_TN_1024x1024(context: DaphneContext, seed: int):
+    rng = np.random.default_rng(seed)
+
+    m1 = rng.random([1024, 1024], dtype=np.float32)
+    m2 = rng.random([1024, 1024], dtype=np.float32)
+
+    res = (
+        context.from_numpy(m1)
+        .gemm(context.from_numpy(m2), transA=True, transB=False,
+              affinity="::gemm_optimized__DenseMatrix_float")
+        .compute()
+    )
+    np_res = m1.T @ m2
+
+    assert isinstance(res, np.ndarray)
+    assert res.shape == np_res.shape
+    assert np.allclose(res, np_res)
+
+def test_matmul_TT_1024x1024(context: DaphneContext, seed: int):
+    rng = np.random.default_rng(seed)
+
+    m1 = rng.random([1024, 1024], dtype=np.float32)
+    m2 = rng.random([1024, 1024], dtype=np.float32)
+
+    res = (
+        context.from_numpy(m1)
+        .gemm(context.from_numpy(m2), transA=True, transB=True,
+              affinity="::gemm_optimized__DenseMatrix_float")
+        .compute()
+    )
+    np_res = m1.T @ m2.T
+
+    assert isinstance(res, np.ndarray)
+    assert res.shape == np_res.shape
+    assert np.allclose(res, np_res)
+

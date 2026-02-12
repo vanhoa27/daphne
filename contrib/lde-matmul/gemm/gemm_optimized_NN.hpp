@@ -196,4 +196,53 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     }
 }
 
+// idea based on micro-kernels, https://arxiv.org/pdf/1609.00076v1
 
+// if one knows how to optimize the case C := AB + C, it is ez to extend to all lvl-3 BLAS functionality
+// for good performance we definitely need a well optimized (probably mutliple) micro-kernel
+template <>
+inline void gemm_optimized_NN_5(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
+                                const DenseMatrix<float> *rhs) {
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumCols();
+    const size_t K = lhs->getNumCols();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
+
+    alignas(64) static float blockA_packed[MC * KC];
+    alignas(64) static float blockB_packed[NC * KC];
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    for (size_t j = 0; j < N; j += NC) {
+        const size_t nc = std::min(NC, N - j);
+
+        for (size_t p = 0; p < K; p += KC) {
+            const size_t kc = std::min(KC, K - p);
+            packBlockB(&valuesRhs[p * ldb + j], blockB_packed, nc, kc, ldb);
+
+            for (size_t i = 0; i < M; i += MC) {
+                const size_t mc = std::min(MC, M - i);
+                packBlockA(&valuesLhs[i * lda + p], blockA_packed, mc, kc, ldb);
+
+// macro kernel
+#pragma omp parallel for 
+                for (size_t jr = 0; jr < nc; jr += NR) {
+                    const size_t nr = std::min(NR, nc - jr);
+
+                    for (size_t ir = 0; ir < mc; ir += MR) {
+                        const size_t mr = std::min(MR, mc - ir);
+
+                        microKernelmr_nr(&blockA_packed[ir * kc], &blockB_packed[jr * kc],
+                                         &valuesRes[(i + ir) * ldc + (j + jr)], mr, nr, kc, ldc);
+                    }
+                }
+            }
+        }
+    }
+}
