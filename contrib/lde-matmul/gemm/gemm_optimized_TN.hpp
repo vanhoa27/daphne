@@ -1,9 +1,10 @@
 #pragma once
 
+#include "gemm_blis_macro_kernel.hpp"
+#include <omp.h>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
-#include <omp.h>
 
 #include "helper.hpp"
 
@@ -76,7 +77,7 @@ inline void gemm_optimized_TN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
     const int n_threads = omp_get_max_threads();
 
-#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs, M, N, K) default(none) collapse(2)       \
+#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs, M, N, K) default(none) collapse(2)                    \
     num_threads(n_threads)
     for (size_t mTile = 0; mTile < M; mTile += mc) {
         for (size_t nTile = 0; nTile < N; nTile += nc) {
@@ -98,4 +99,24 @@ inline void gemm_optimized_TN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
             }
         }
     }
+}
+
+template <>
+inline void gemm_optimized_TN_3(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
+                                const DenseMatrix<float> *rhs) {
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumRows();
+    const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = lhs->getRowSkip();
+    const size_t ldc = lhs->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
+
+    genericMatMulKernel<float, MC, NC, KC, MR, NR, true, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb,
+                                                                ldc);
 }

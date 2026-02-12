@@ -1,10 +1,9 @@
 #pragma once
 // #include <iostream>
+#include <omp.h>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 #include <stdexcept>
-#include <omp.h>
-
 
 // IWYU pragma: begin_exports
 #include "gemm_optimized_NN.hpp"

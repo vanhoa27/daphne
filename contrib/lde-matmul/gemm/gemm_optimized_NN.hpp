@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <immintrin.h>
 #include <omp.h>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
+#include "gemm_blis_macro_kernel.hpp"
 #include "helper.hpp"
 
 // Naive approach using 1 acc register
@@ -199,7 +201,7 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 // idea based on micro-kernels, https://arxiv.org/pdf/1609.00076v1
 
 // if one knows how to optimize the case C := AB + C, it is ez to extend to all lvl-3 BLAS functionality
-// for good performance we definitely need a well optimized (probably mutliple) micro-kernel
+// for good performance we definitely need a well optimized (probably mutliple) micro-kernels
 template <>
 inline void gemm_optimized_NN_5(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
                                 const DenseMatrix<float> *rhs) {
@@ -224,25 +226,35 @@ inline void gemm_optimized_NN_5(DenseMatrix<float> *&res, const DenseMatrix<floa
 
         for (size_t p = 0; p < K; p += KC) {
             const size_t kc = std::min(KC, K - p);
-            packBlockB(&valuesRhs[p * ldb + j], blockB_packed, nc, kc, ldb);
+            // packBlockB(&valuesRhs[p * ldb + j], blockB_packed, nc, kc, ldb);
+            packBlockRhs<float, false, NR>(&valuesRhs[p * ldb + j], blockB_packed, nc, kc, ldb);
 
             for (size_t i = 0; i < M; i += MC) {
                 const size_t mc = std::min(MC, M - i);
-                packBlockA(&valuesLhs[i * lda + p], blockA_packed, mc, kc, ldb);
-
-// macro kernel
-#pragma omp parallel for 
-                for (size_t jr = 0; jr < nc; jr += NR) {
-                    const size_t nr = std::min(NR, nc - jr);
-
-                    for (size_t ir = 0; ir < mc; ir += MR) {
-                        const size_t mr = std::min(MR, mc - ir);
-
-                        microKernelmr_nr(&blockA_packed[ir * kc], &blockB_packed[jr * kc],
-                                         &valuesRes[(i + ir) * ldc + (j + jr)], mr, nr, kc, ldc);
-                    }
-                }
+                // packBlockA(&valuesLhs[i * lda + p], blockA_packed, mc, kc, ldb);
+                packBlockLhs<float, false, MR>(&valuesLhs[i * lda + p], blockA_packed, mc, kc, ldb);
+                macroKernelGEMM<float, MR, NR>(valuesRes, blockA_packed, blockB_packed, mc, nc, kc, ldc, i, j);
             }
         }
     }
+}
+
+template <>
+inline void gemm_optimized_NN_5(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *lhs,
+                                const DenseMatrix<int32_t> *rhs) {
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumCols();
+    const size_t K = lhs->getNumCols();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    genericMatMulKernel<int32_t, MC, NC, KC, MR, NR, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb,
+                                                                   ldc);
 }
