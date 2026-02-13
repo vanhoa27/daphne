@@ -16,6 +16,10 @@ add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.hpp)
 find_package(OpenMP REQUIRED)
 list(APPEND LIBS OpenMP::OpenMP_CXX)
 
+# add shared stuff
+list(APPEND INCLUDES ${PROJECT_SOURCE_DIR}/shared)
+
+
 if(NOT DEFINED DAPHNE)
     list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
 
@@ -24,19 +28,27 @@ if(NOT DEFINED DAPHNE)
         list(APPEND LIBS ${PAPI_LIB})
     endif()
 
-    target_link_libraries(gemm PUBLIC ${LIBS})
+    # blas level 2
     target_link_libraries(gemv PUBLIC ${LIBS})
+
+    # blas level 3
+    target_link_libraries(gemm PUBLIC ${LIBS})
+    target_include_directories(gemm PUBLIC ${INCLUDES})
     target_link_libraries(syrk PUBLIC ${LIBS})
+    target_include_directories(syrk PUBLIC ${INCLUDES})
 else()
     # if daphne is defined -> standalone dev
-    list(APPEND LIBS ${DAPHNE}/src/ /usr/local/include/)
+    list(APPEND LIBS ${DAPHNE}/src/ /usr/local/include/ ${INCLUDES})
 
-    target_include_directories(gemm PUBLIC ${LIBS})
+    # blas level 2
     target_include_directories(gemv PUBLIC ${LIBS})
+
+    # blas level 3
+    target_include_directories(gemm PUBLIC ${LIBS})
     target_include_directories(syrk PUBLIC ${LIBS})
 endif()
 
 
 target_compile_options(gemm PRIVATE -O3 -mavx2 -mfma)
 target_compile_options(gemv PRIVATE -O3 -mavx2 -mfma)
-target_compile_options(syrk PRIVATE -O3 -mavx2)
+target_compile_options(syrk PRIVATE -O3 -mavx2 -mfma)

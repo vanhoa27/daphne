@@ -44,12 +44,14 @@ add_executable(gemm_bench gemm_bench.cpp)
 
 target_link_libraries(gemv_bench PUBLIC ${LIBS})
 target_include_directories(gemv_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv)
-target_compile_options(gemv_bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
+target_compile_options(gemv_bench PRIVATE -O3 -mavx2 -mfma)
 
 target_link_libraries(syrk_bench PUBLIC ${LIBS})
 target_include_directories(syrk_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/syrk)
-target_compile_options(syrk_bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
+target_include_directories(syrk_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/shared)
+target_compile_options(syrk_bench PRIVATE -O3 -mavx2 -mfma)
 
 target_link_libraries(gemm_bench PUBLIC ${LIBS})
 target_include_directories(gemm_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemm)
-target_compile_options(gemm_bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
+target_include_directories(gemm_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/shared)
+target_compile_options(gemm_bench PRIVATE -O3 -mavx2 -mfma)
