@@ -237,6 +237,5 @@ inline void gemm_optimized_NT_2(DenseMatrix<float> *&res, const DenseMatrix<floa
     const size_t ldb = rhs->getRowSkip();
     const size_t ldc = res->getRowSkip();
 
-    genericMatMulKernel<float, MC, NC, KC, MR, NR, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb,
-                                                                   ldc);
+    genericMatMulKernel<float, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

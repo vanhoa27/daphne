@@ -64,6 +64,18 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NN__float, float)(benchma
 }
 BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NN__float)->Repetitions(10)->MinWarmUpTime(10.0);
 
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NN__double, double)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
+                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
+                    ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NN__double)->Repetitions(10)->MinWarmUpTime(10.0);
 
 BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NT__float, float)(benchmark::State &st) {
     for (auto _ : st) {
@@ -78,6 +90,18 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NT__float, float)(benchma
 }
 BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NT__float)->Repetitions(10)->MinWarmUpTime(10.0);
 
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NT__double, double)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
+                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
+                    ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NT__double)->Repetitions(10)->MinWarmUpTime(10.0);
 
 BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__float, float)(benchmark::State &st) {
     for (auto _ : st) {
@@ -92,6 +116,19 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__float, float)(benchma
 }
 BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TN__float)->Repetitions(10)->MinWarmUpTime(10.0);
 
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__double, double)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
+                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
+                    ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TN__double)->Repetitions(10)->MinWarmUpTime(10.0);
+
 
 BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__float, float)(benchmark::State &st) {
     for (auto _ : st) {
@@ -105,6 +142,19 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__float, float)(benchma
     }
 }
 BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TT__float)->Repetitions(10)->MinWarmUpTime(10.0);
+
+BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__double, double)(benchmark::State &st) {
+    for (auto _ : st) {
+
+        auto lda = lhs->getRowSkip();
+        auto ldb = rhs->getRowSkip();
+        auto ldc = res->getRowSkip();
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
+                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
+                    ldc);
+    }
+}
+BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TT__double)->Repetitions(10)->MinWarmUpTime(10.0);
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_1)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_optimized_NN_2)

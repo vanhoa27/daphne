@@ -7,12 +7,21 @@
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-constexpr size_t MR = 16;
-constexpr size_t NR = 8;
+template <typename VT> struct GemmTraits {
+    static constexpr size_t MR = 4;
+    static constexpr size_t NR = 4;
+    static constexpr size_t MC = MR * 40;
+    static constexpr size_t NC = NR * 200;
+    static constexpr size_t KC = 512;
+};
 
-constexpr size_t MC = MR * 40;
-constexpr size_t NC = NR * 200;
-constexpr size_t KC = 500;
+template <> struct GemmTraits<float> {
+    static constexpr size_t MR = 7;
+    static constexpr size_t NR = 4;
+    static constexpr size_t MC = MR * 64;
+    static constexpr size_t NC = NR * 128;
+    static constexpr size_t KC = 512;
+};
 
 template <class VT, bool TransA, size_t MR>
 inline void packPanelLhs(const VT *lhs, VT *lhsBlockPacked, const size_t mr, const size_t kc, const size_t lda) {
@@ -74,21 +83,13 @@ inline void packBlockRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nc, con
     }
 }
 
-template <class VT>
+template <class VT, size_t MR, size_t NR>
 void microKernel(VT *ResMR_NR, const VT *LhsBlockPacked, const VT *RhsBlockPacked, const size_t kc, const size_t ldc) {
     // https://stackoverflow.com/questions/4905213/variable-number-of-variables-in-c
     // TODO: look at compiled asm if the compiler really uses separate registers
-    // std::vector<VT> accRegs(MR * NR);
-    // std::vector<VT> lhsRegs(MR);
 
-    std::array<VT, MR * NR> accRegs;
+    std::array<VT, MR * NR> accRegs = {};
     std::array<VT, MR> lhsRegs;
-
-    // init accRegs with 0
-#pragma GCC unroll(MR * NR)
-    for (size_t i = 0; i < (MR * NR); ++i) {
-        accRegs[i] = {0};
-    }
 
     // accumulate dot products in registers
     for (size_t p = 0; p < kc; ++p) {
@@ -117,6 +118,36 @@ void microKernel(VT *ResMR_NR, const VT *LhsBlockPacked, const VT *RhsBlockPacke
     }
 }
 
+template <>
+inline void microKernel<double, 4, 4>(double *ResMR_NR, const double *LhsBlockPacked, const double *RhsBlockPacked,
+                                      const size_t kc, const size_t ldc) {
+
+    // we have 16 regs
+    __m256d a0_acc = _mm256_setzero_pd();
+    __m256d a1_acc = _mm256_setzero_pd();
+    __m256d a2_acc = _mm256_setzero_pd();
+    __m256d a3_acc = _mm256_setzero_pd();
+    for (size_t p = 0; p < kc; ++p) {
+        const __m256d b = _mm256_loadu_pd(&RhsBlockPacked[p * 4]);
+
+        const __m256d a0p_reg = _mm256_set1_pd(LhsBlockPacked[p * 4]);
+        a0_acc = _mm256_fmadd_pd(a0p_reg, b, a0_acc);
+
+        const __m256d a1p_reg = _mm256_set1_pd(LhsBlockPacked[p * 4 + 1]);
+        a1_acc = _mm256_fmadd_pd(a1p_reg, b, a1_acc);
+
+        const __m256d a2p_reg = _mm256_set1_pd(LhsBlockPacked[p * 4 + 2]);
+        a2_acc = _mm256_fmadd_pd(a2p_reg, b, a2_acc);
+
+        const __m256d a3p_reg = _mm256_set1_pd(LhsBlockPacked[p * 4 + 3]);
+        a3_acc = _mm256_fmadd_pd(a3p_reg, b, a3_acc);
+    }
+
+    _mm256_storeu_pd(&ResMR_NR[0 * ldc], a0_acc);
+    _mm256_storeu_pd(&ResMR_NR[1 * ldc], a1_acc);
+    _mm256_storeu_pd(&ResMR_NR[2 * ldc], a2_acc);
+    _mm256_storeu_pd(&ResMR_NR[3 * ldc], a3_acc);
+}
 
 template <class VT, size_t MR, size_t NR>
 inline void macroKernelGEMM(VT *resMR_NR, VT *lhsBlockPacked, VT *rhsBlockPacked, const size_t mc, const size_t nc,
@@ -125,15 +156,23 @@ inline void macroKernelGEMM(VT *resMR_NR, VT *lhsBlockPacked, VT *rhsBlockPacked
 #pragma omp parallel for
     for (size_t jr = 0; jr < nc; jr += NR) {
         for (size_t ir = 0; ir < mc; ir += MR) {
-            microKernel<VT>(&resMR_NR[(i + ir) * ldc + (j + jr)], &lhsBlockPacked[ir * kc], &rhsBlockPacked[jr * kc],
-                            kc, ldc);
+            microKernel<VT, MR, NR>(&resMR_NR[(i + ir) * ldc + (j + jr)], &lhsBlockPacked[ir * kc],
+                                    &rhsBlockPacked[jr * kc], kc, ldc);
         }
     }
 }
 
-template <class VT, size_t MC, size_t NC, size_t KC, size_t MR, size_t NR, bool TransA, bool TransB>
+template <class VT, bool TransA, bool TransB>
 inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, VT *valuesRes, const VT *valuesLhs,
-                      const VT *valuesRhs, const size_t lda, const size_t ldb, const size_t ldc) {
+                                const VT *valuesRhs, const size_t lda, const size_t ldb, const size_t ldc) {
+
+    using Traits = GemmTraits<VT>;
+
+    constexpr size_t MC = Traits::MC;
+    constexpr size_t NC = Traits::NC;
+    constexpr size_t KC = Traits::KC;
+    constexpr size_t MR = Traits::MR;
+    constexpr size_t NR = Traits::NR;
 
     alignas(64) static VT blockA_packed[MC * KC];
     alignas(64) static VT blockB_packed[NC * KC];
@@ -147,12 +186,12 @@ inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, 
 
             const VT *valsRhs;
 
-            if constexpr(TransB) {
+            if constexpr (TransB) {
                 valsRhs = &valuesRhs[j * ldb + p];
             } else {
                 valsRhs = &valuesRhs[p * ldb + j];
             }
-            
+
             packBlockRhs<VT, TransB, NR>(valsRhs, blockB_packed, nc, kc, ldb);
 
             // TODO: handle the unaligned cases for rhs
@@ -165,7 +204,7 @@ inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, 
 
                 const VT *valsLhs;
 
-                if constexpr(TransA) {
+                if constexpr (TransA) {
                     valsLhs = &valuesLhs[p * lda + i];
                 } else {
                     valsLhs = &valuesLhs[i * lda + p];

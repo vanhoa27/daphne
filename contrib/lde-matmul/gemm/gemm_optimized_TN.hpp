@@ -117,6 +117,5 @@ inline void gemm_optimized_TN_3(DenseMatrix<float> *&res, const DenseMatrix<floa
 
     auto *valuesRes = res->getValues();
 
-    genericMatMulKernel<float, MC, NC, KC, MR, NR, true, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb,
-                                                                ldc);
+    genericMatMulKernel<float, true, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

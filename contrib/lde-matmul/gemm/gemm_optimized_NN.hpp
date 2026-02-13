@@ -214,29 +214,30 @@ inline void gemm_optimized_NN_5(DenseMatrix<float> *&res, const DenseMatrix<floa
 
     auto *valuesRes = res->getValues();
 
-    alignas(64) static float blockA_packed[MC * KC];
-    alignas(64) static float blockB_packed[NC * KC];
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    genericMatMulKernel<float, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+}
+
+template <>
+inline void gemm_optimized_NN_5(DenseMatrix<double> *&res, const DenseMatrix<double> *lhs,
+                                const DenseMatrix<double> *rhs) {
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumCols();
+    const size_t K = lhs->getNumCols();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
 
     const size_t lda = lhs->getRowSkip();
     const size_t ldb = rhs->getRowSkip();
     const size_t ldc = res->getRowSkip();
 
-    for (size_t j = 0; j < N; j += NC) {
-        const size_t nc = std::min(NC, N - j);
-
-        for (size_t p = 0; p < K; p += KC) {
-            const size_t kc = std::min(KC, K - p);
-            // packBlockB(&valuesRhs[p * ldb + j], blockB_packed, nc, kc, ldb);
-            packBlockRhs<float, false, NR>(&valuesRhs[p * ldb + j], blockB_packed, nc, kc, ldb);
-
-            for (size_t i = 0; i < M; i += MC) {
-                const size_t mc = std::min(MC, M - i);
-                // packBlockA(&valuesLhs[i * lda + p], blockA_packed, mc, kc, ldb);
-                packBlockLhs<float, false, MR>(&valuesLhs[i * lda + p], blockA_packed, mc, kc, ldb);
-                macroKernelGEMM<float, MR, NR>(valuesRes, blockA_packed, blockB_packed, mc, nc, kc, ldc, i, j);
-            }
-        }
-    }
+    genericMatMulKernel<double, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }
 
 template <>
@@ -255,6 +256,5 @@ inline void gemm_optimized_NN_5(DenseMatrix<int32_t> *&res, const DenseMatrix<in
     const size_t ldb = rhs->getRowSkip();
     const size_t ldc = res->getRowSkip();
 
-    genericMatMulKernel<int32_t, MC, NC, KC, MR, NR, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb,
-                                                                   ldc);
+    genericMatMulKernel<int32_t, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

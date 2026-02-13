@@ -1,10 +1,10 @@
 #pragma once
 
+#include "gemm_blis_macro_kernel.hpp"
 #include <omp.h>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
-#include "gemm_blis_macro_kernel.hpp"
 
 #include "helper.hpp"
 
@@ -109,7 +109,6 @@ inline void gemm_optimized_TT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     }
 }
 
-
 template <>
 inline void gemm_optimized_TT_3(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
                                 const DenseMatrix<float> *rhs) {
@@ -126,6 +125,5 @@ inline void gemm_optimized_TT_3(DenseMatrix<float> *&res, const DenseMatrix<floa
 
     auto *valuesRes = res->getValues();
 
-    genericMatMulKernel<float, MC, NC, KC, MR, NR, true, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb,
-                                                                ldc);
+    genericMatMulKernel<float, true, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }
