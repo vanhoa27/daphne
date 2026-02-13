@@ -2,6 +2,7 @@ from daphne.context.daphne_context import DaphneContext
 import numpy as np
 from fixtures import context, seed
 
+
 def test_matmul_identity(context: DaphneContext, seed: int):
     m1 = np.identity(100, dtype=np.double)
     m2 = m1.copy()
@@ -32,15 +33,12 @@ def test_matmul_random_square_all_trans(context: DaphneContext, seed: int):
             ("uint32_t", np.uint32),
         ]:
             # NN, NT, TN, TT
-            for  (
-                transa, 
-                transb
-            ) in [ 
+            for transa, transb in [
                 (False, False),
                 (False, True),
                 (True, False),
-                (True, True)
-            ]: 
+                (True, True),
+            ]:
                 if "int" in daphne_dtype:
                     m1 = rng.integers(1, 100, size=(100, 100), dtype=np_dtype)
                     m2 = rng.integers(1, 100, size=(100, 100), dtype=np_dtype)
@@ -50,8 +48,12 @@ def test_matmul_random_square_all_trans(context: DaphneContext, seed: int):
 
                 res = (
                     context.from_numpy(m1)
-                    .gemm(context.from_numpy(m2), transA=transa, transB=transb,
-                          affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+                    .gemm(
+                        context.from_numpy(m2),
+                        transA=transa,
+                        transB=transb,
+                        affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}",
+                    )
                     .compute()
                 )
 
@@ -62,6 +64,7 @@ def test_matmul_random_square_all_trans(context: DaphneContext, seed: int):
                 assert isinstance(res, np.ndarray)
                 assert res.shape == np_res.shape
                 assert np.allclose(res, np_res)
+
 
 def test_matmul_random_rec_NN(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
@@ -89,8 +92,12 @@ def test_matmul_random_rec_NN(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), transA=False, transB=False,
-                  affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+            .gemm(
+                context.from_numpy(m2),
+                transA=False,
+                transB=False,
+                affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}",
+            )
             .compute()
         )
         np_res = m1 @ m2
@@ -126,8 +133,12 @@ def test_matmul_random_rec_NT(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), transA=False, transB=True,
-                  affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+            .gemm(
+                context.from_numpy(m2),
+                transA=False,
+                transB=True,
+                affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}",
+            )
             .compute()
         )
         np_res = m1 @ m2.T
@@ -163,8 +174,12 @@ def test_matmul_random_rec_TN(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), transA=True, transB=False,
-                  affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+            .gemm(
+                context.from_numpy(m2),
+                transA=True,
+                transB=False,
+                affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}",
+            )
             .compute()
         )
         np_res = m1.T @ m2
@@ -200,8 +215,12 @@ def test_matmul_random_rec_TT(context: DaphneContext, seed: int):
 
         res = (
             context.from_numpy(m1)
-            .gemm(context.from_numpy(m2), transA=True, transB=True,
-                  affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+            .gemm(
+                context.from_numpy(m2),
+                transA=True,
+                transB=True,
+                affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}",
+            )
             .compute()
         )
         np_res = m1.T @ m2.T
@@ -209,6 +228,7 @@ def test_matmul_random_rec_TT(context: DaphneContext, seed: int):
         assert isinstance(res, np.ndarray)
         assert res.shape == np_res.shape
         assert np.allclose(res, np_res)
+
 
 def test_matmul_NN_1024x1024(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
@@ -218,8 +238,12 @@ def test_matmul_NN_1024x1024(context: DaphneContext, seed: int):
 
     res = (
         context.from_numpy(m1)
-        .gemm(context.from_numpy(m2), transA=False, transB=False,
-              affinity="::gemm_optimized__DenseMatrix_float")
+        .gemm(
+            context.from_numpy(m2),
+            transA=False,
+            transB=False,
+            affinity="::gemm_optimized__DenseMatrix_float",
+        )
         .compute()
     )
     np_res = m1 @ m2
@@ -237,8 +261,12 @@ def test_matmul_NT_1024x1024(context: DaphneContext, seed: int):
 
     res = (
         context.from_numpy(m1)
-        .gemm(context.from_numpy(m2), transA=False, transB=True,
-              affinity="::gemm_optimized__DenseMatrix_float")
+        .gemm(
+            context.from_numpy(m2),
+            transA=False,
+            transB=True,
+            affinity="::gemm_optimized__DenseMatrix_float",
+        )
         .compute()
     )
     np_res = m1 @ m2.T
@@ -246,7 +274,6 @@ def test_matmul_NT_1024x1024(context: DaphneContext, seed: int):
     assert isinstance(res, np.ndarray)
     assert res.shape == np_res.shape
     assert np.allclose(res, np_res)
-
 
 
 def test_matmul_TN_1024x1024(context: DaphneContext, seed: int):
@@ -257,8 +284,12 @@ def test_matmul_TN_1024x1024(context: DaphneContext, seed: int):
 
     res = (
         context.from_numpy(m1)
-        .gemm(context.from_numpy(m2), transA=True, transB=False,
-              affinity="::gemm_optimized__DenseMatrix_float")
+        .gemm(
+            context.from_numpy(m2),
+            transA=True,
+            transB=False,
+            affinity="::gemm_optimized__DenseMatrix_float",
+        )
         .compute()
     )
     np_res = m1.T @ m2
@@ -266,6 +297,7 @@ def test_matmul_TN_1024x1024(context: DaphneContext, seed: int):
     assert isinstance(res, np.ndarray)
     assert res.shape == np_res.shape
     assert np.allclose(res, np_res)
+
 
 def test_matmul_TT_1024x1024(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
@@ -275,8 +307,12 @@ def test_matmul_TT_1024x1024(context: DaphneContext, seed: int):
 
     res = (
         context.from_numpy(m1)
-        .gemm(context.from_numpy(m2), transA=True, transB=True,
-              affinity="::gemm_optimized__DenseMatrix_float")
+        .gemm(
+            context.from_numpy(m2),
+            transA=True,
+            transB=True,
+            affinity="::gemm_optimized__DenseMatrix_float",
+        )
         .compute()
     )
     np_res = m1.T @ m2.T
@@ -284,6 +320,7 @@ def test_matmul_TT_1024x1024(context: DaphneContext, seed: int):
     assert isinstance(res, np.ndarray)
     assert res.shape == np_res.shape
     assert np.allclose(res, np_res)
+
 
 def test_matmul_NN_non_aligned_square(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
@@ -303,15 +340,12 @@ def test_matmul_NN_non_aligned_square(context: DaphneContext, seed: int):
             ("uint32_t", np.uint32),
         ]:
             # NN, NT, TN, TT
-            for  (
-                transa, 
-                transb
-            ) in [ 
+            for transa, transb in [
                 (False, False),
                 (False, True),
                 (True, False),
-                (True, True)
-            ]: 
+                (True, True),
+            ]:
                 if "int" in daphne_dtype:
                     m1 = rng.integers(1, 100, size=(n, n), dtype=np_dtype)
                     m2 = rng.integers(1, 100, size=(n, n), dtype=np_dtype)
@@ -321,8 +355,12 @@ def test_matmul_NN_non_aligned_square(context: DaphneContext, seed: int):
 
                 res = (
                     context.from_numpy(m1)
-                    .gemm(context.from_numpy(m2), transA=transa, transB=transb,
-                          affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}")
+                    .gemm(
+                        context.from_numpy(m2),
+                        transA=transa,
+                        transB=transb,
+                        affinity=f"::gemm_optimized__DenseMatrix_{daphne_dtype}",
+                    )
                     .compute()
                 )
 
