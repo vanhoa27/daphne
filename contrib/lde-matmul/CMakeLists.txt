@@ -30,6 +30,7 @@ if(NOT DEFINED DAPHNE)
 
     # blas level 2
     target_link_libraries(gemv PUBLIC ${LIBS})
+    target_include_directories(gemv PUBLIC ${INCLUDES})
 
     # blas level 3
     target_link_libraries(gemm PUBLIC ${LIBS})
