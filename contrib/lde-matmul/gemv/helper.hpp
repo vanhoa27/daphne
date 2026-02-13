@@ -36,5 +36,3 @@ static inline __m256i mul_int64(__m256i a, __m256i b) {
     return _mm256_add_epi64(prodll, prodlh3);              // a0Lb0L+(a0Lb0H+a0Hb0L)<<32, a1Lb1L+(a1Lb1H+a1Hb1L)<<32
 #endif
 }
-
-}
