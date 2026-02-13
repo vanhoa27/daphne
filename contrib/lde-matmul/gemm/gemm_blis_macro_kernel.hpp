@@ -252,10 +252,10 @@ inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, 
                 }
                 packBlockLhs<VT, TransA, MR>(valsLhs, lhsBlockPacked, mc, kc, lda);
 
-                if (p == 0) {
+                if (p == 0) [[unlikely]] {
                     macroKernelGEMM_ZeroInit<VT, MR, NR>(valuesRes, lhsBlockPacked, rhsBlockPacked, mc, nc, kc, ldc, i,
                                                          j);
-                } else {
+                } else [[likely]] {
                     macroKernelGEMM<VT, MR, NR>(valuesRes, lhsBlockPacked, rhsBlockPacked, mc, nc, kc, ldc, i, j);
                 }
             }
