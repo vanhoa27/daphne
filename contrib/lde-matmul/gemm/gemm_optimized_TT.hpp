@@ -112,18 +112,16 @@ inline void gemm_optimized_TT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 template <>
 inline void gemm_optimized_TT_3(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
                                 const DenseMatrix<float> *rhs) {
-    const size_t M = lhs->getNumRows();
+    const size_t M = lhs->getNumCols(); 
     const size_t N = rhs->getNumRows();
-    const size_t K = lhs->getNumCols();
-
+    const size_t K = lhs->getNumRows();
+    
     const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip(); 
     const size_t ldc = res->getRowSkip();
-
+    
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
-
     auto *valuesRes = res->getValues();
-
     genericMatMulKernel<float, true, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }
