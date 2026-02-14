@@ -73,7 +73,14 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
             }
         }
 
-        state.SetLabel(std::format("matrix:{}:{};vector:{}:1", VEC_ROWS, MAT_COLS, VEC_ROWS));
+        std::string label;
+        const char *slurm_jobid = std::getenv("SLURM_JOBID");
+        if (slurm_jobid != nullptr) {
+            label = std::format("matrix:{}:{};vector:{}:1;job:{}:0", VEC_ROWS, MAT_COLS, VEC_ROWS, slurm_jobid);
+        } else {
+            label = std::format("matrix:{}:{};vector:{}:1", VEC_ROWS, MAT_COLS, VEC_ROWS);
+        }
+        state.SetLabel(label);
     }
     void TearDown(::benchmark::State &state) override {}
 };

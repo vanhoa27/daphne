@@ -86,10 +86,10 @@ class GbenchMeasurement:
     repetitions: int | None
     threads: int | None
     aggregate_name: str | None
-    matrix_rows: int
-    matrix_cols: int
-    vec_rows: int
-    vec_cols: int
+    matrix_rows: int | None = None
+    matrix_cols: int | None = None
+    vec_rows: int | None = None
+    vec_cols: int | None = None
     aggregate_unit: str | None
     iterations: int | None
     real_time: float | None
@@ -100,6 +100,7 @@ class GbenchMeasurement:
     cycles: float | None
     instructions: float | None
     run: int
+    job: int | None = None
 
     def __init__(
         self,
@@ -147,11 +148,6 @@ class GbenchMeasurement:
         self.instructions = instructions
 
         # parse label
-        self.matrix_cols = 0
-        self.matrix_rows = 0
-        self.vec_cols = 0
-        self.vec_rows = 0
-
         if label is not None:
             for tag in label.split(";"):
                 [name, value] = tag.split(":", 1)
@@ -162,6 +158,8 @@ class GbenchMeasurement:
                 elif name == "vector":
                     self.vec_rows = int(rows)
                     self.vec_cols = int(cols)
+                elif name == "job":
+                    self.job = int(rows)
                 else:
                     raise ValueError("Unsupported value for tag label")
 
@@ -169,7 +167,7 @@ class GbenchMeasurement:
         """Create database entry for measurement"""
 
         cur.execute(
-            "insert into gbenchmark_measurements (name, family_index, per_family_instance_index, run_name, run_type, repetitions, threads, aggregate_name, aggregate_unit, iterations, real_time, cpu_time, branch_misses, branches, cache_misses, cycles, instructions, run) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "insert into gbenchmark_measurements (name, family_index, per_family_instance_index, run_name, run_type, repetitions, threads, aggregate_name, aggregate_unit, iterations, real_time, cpu_time, branch_misses, branches, cache_misses, cycles, instructions, run, vec_rows, vec_cols, matrix_rows, matrix_cols, job_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 self.name,
                 self.family_index,
@@ -189,6 +187,11 @@ class GbenchMeasurement:
                 self.cycles,
                 self.instructions,
                 self.run,
+                self.vec_rows,
+                self.vec_cols,
+                self.matrix_rows,
+                self.matrix_cols,
+                self.job,
             ],
         )
 
@@ -380,6 +383,6 @@ def setup_tables(cur: sqlite3.Cursor):
         "create table if not exists papi_measurements(cycles int not null, real_time_nsec real not null, run int not null references run(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurement_groups(id integer primary key, system real not null, user real not null, run int not null references runs(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurements(id integer primary key, exit_code int not null, memory_usage_byte int not null, time real not null, group_id int not null references hyperfine_measurement_groups(id) on delete cascade on update cascade)",
-        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, matrix_rows int, matrix_cols int, vec_rows int, vec_cols int, instructions real, run int not null references run(id) on delete cascade on update cascade)",
+        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, matrix_rows int, matrix_cols int, vec_rows int, vec_cols int, instructions real, job_id int, run int not null references run(id) on delete cascade on update cascade)",
     ]:
         cur.execute(stmt)

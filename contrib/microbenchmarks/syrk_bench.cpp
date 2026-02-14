@@ -47,7 +47,15 @@ template <typename VT, const size_t DIM> class SyrkFixture : public benchmark::F
             }
         }
 
-        state.SetLabel(std::format("matrix:{}:{}", MAT_DIM, MAT_DIM));
+        std::string label;
+        const char *slurm_jobid = std::getenv("SLURM_JOBID");
+        if (slurm_jobid != nullptr) {
+            label = std::format("matrix:{}:{};job={}", MAT_DIM, MAT_DIM, slurm_jobid);
+        } else {
+            label = std::format("matrix:{}:{}", MAT_DIM, MAT_DIM);
+        }
+
+        state.SetLabel(label);
     }
     void TearDown(::benchmark::State &state) override {}
 };
