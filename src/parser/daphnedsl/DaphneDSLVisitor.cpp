@@ -742,7 +742,7 @@ antlrcpp::Any DaphneDSLVisitor::visitArgExpr(DaphneDSLGrammarParser::ArgExprCont
                                           "invalid literal value for argument '" + arg + "': " + argValue);
     }
 
-    mlir::Value lit = visitLiteral(literalCtx);
+    mlir::Value lit =  std::any_cast<mlir::Value>(visitLiteral(literalCtx));
     if (!hasMinus)
         return lit;
     else

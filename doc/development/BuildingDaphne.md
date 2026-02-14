@@ -21,7 +21,7 @@ generation of the executable.
 
 ## What Does the Build Script Do? (Simplified)
 
-- Download & build all code dependencies
+- Download & build all code dependencies or Building nix devshell
 - Build DAPHNE
 - Clean Project
 
@@ -32,10 +32,24 @@ Following builds only take a few seconds/minutes.
 
 Contents:
 
+- [Usage of the nix devshell](#usage-of-the-nix-shell)
 - [Usage of the build script](#usage-of-the-build-script)
 - [Extension of the build script](#extension)
 
 ---
+
+## Usage of the nix devshell
+
+This version of Daphne provides a reproducible devshell that provides a full development environment for building daphne.
+
+It replaces the download & locally built third-party dependencies and tools with standard packages from nixpkgs
+and the llvm snapshot for `20d454c79bbca7822eee88d188afb7a8747dac58` (required by Daphne) from `github:Chaostheorie/nixpkgs/cr-llvm-17-backport`.
+
+This means you still have to build llvm, mlir, llvm's tblgen and antlr 4.9 locally but the rest is part of the NixOS cache.
+As an alternative, the nix cache at `https://cache.cobalt.rocks/central` will serve a cached version of the devshell for `x86_64-linux`.
+
+You can continue with the normal usage of the build script, but supply `--no-deps` to all invocations.
+The recommended build command is `bash build.sh --no-deps --io-uring --mpi`.
 
 ## Usage of the Build Script
 
@@ -112,23 +126,23 @@ If you have built DAPHNE and **change the installPrefix directory**, it is requi
 
 All possible options for the build script:
 
-| Option                  | Effect                                                                                     |
-|-------------------------|--------------------------------------------------------------------------------------------|
-| -h, --help              | Print the help page                                                                        |
+| Option                  | Effect                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------- |
+| -h, --help              | Print the help page                                                                           |
 | --installPrefix <path\> | Install third-party dependencies in `<path>` (default: `<project_root>/thirdparty/installed`) |
-| --clean                 | Clean DAPHNE build output (`<project_root>/{bin,build,lib}`)                                 |
-| --cleanCache            | Clean downloaded and extracted third-party artifacts                                       |
-| --cleanDeps             | Clean third-party dependency build output and installed files                              |
-| --cleanAll              | Clean DAPHNE build output and reset the third-party directory to the state in the git repo |
-| --target <target\>      | Build specific target                                                                      |
-| -nf, --no-fancy         | Disable colorized output                                                                   |
-| --no-deps               | Avoid building third-party dependencies                                                    |
-| -y, --yes               | Accept prompt (e.g., when executing the clean command)                                     |
-| --debug                 | Compile the `daphne` binary with debug symbols                                               |
-| --cuda                  | Compile with support for GPU operations using the CUDA SDK                                 |
-| --oneapi                | Compile with support for accelerated operations using the OneAPI SDK                       |
-| --fpgaopencl            | Compile with support for FPGA operations using the Intel FPGA SDK or OneAPI+FPGA Add-On    |
-| --no-papi               | Compile without support for PAPI-based profiling                                       |
+| --clean                 | Clean DAPHNE build output (`<project_root>/{bin,build,lib}`)                                  |
+| --cleanCache            | Clean downloaded and extracted third-party artifacts                                          |
+| --cleanDeps             | Clean third-party dependency build output and installed files                                 |
+| --cleanAll              | Clean DAPHNE build output and reset the third-party directory to the state in the git repo    |
+| --target <target\>      | Build specific target                                                                         |
+| -nf, --no-fancy         | Disable colorized output                                                                      |
+| --no-deps               | Avoid building third-party dependencies                                                       |
+| -y, --yes               | Accept prompt (e.g., when executing the clean command)                                        |
+| --debug                 | Compile the `daphne` binary with debug symbols                                                |
+| --cuda                  | Compile with support for GPU operations using the CUDA SDK                                    |
+| --oneapi                | Compile with support for accelerated operations using the OneAPI SDK                          |
+| --fpgaopencl            | Compile with support for FPGA operations using the Intel FPGA SDK or OneAPI+FPGA Add-On       |
+| --no-papi               | Compile without support for PAPI-based profiling                                              |
 
 ---
 
@@ -153,88 +167,89 @@ Each section should only contain functionality related to the section name.
 The following list contains a rough overview of the sections and the concrete functions or functionality done here.
 
 1. Help message
-    1. **printHelp()** // prints help message
+   1. **printHelp()** // prints help message
 2. Build message helper
-    1. **daphne_msg(** <message\> **)** // prints a status message in DAPHNE style
-    2. **printableTimestamp(** <timestamp\> **)** // converts a unix epoch timestamp into a human readable string (e.g., 5min 20s 100ms)
-    3. **printLogo()** // prints a DAPHNE logo to the console
+   1. **daphne_msg(** <message\> **)** // prints a status message in DAPHNE style
+   2. **printableTimestamp(** <timestamp\> **)** // converts a unix epoch timestamp into a human readable string (e.g., 5min 20s 100ms)
+   3. **printLogo()** // prints a DAPHNE logo to the console
 3. Clean build directories
-    1. **clean(** <array ref dirs\> <array ref files\> **)** // removes all given directories (1. parameter) and all given files (2. parameter) from disk
-    2. **cleanBuildDirs()** // cleans build dirs (DAPHNE and dependency build dirs)
-    3. **cleanAll()** // cleans DAPHNE build dir and wipes all dependencies from disk (resetting the third-party directory)
-    4. **cleanDeps()** // removes third-party build output
-    5. **cleanCache()** // removes downloaded third-party artifacts (but leaving git submodules (only LLVM/MLIR at the time of writing)
+   1. **clean(** <array ref dirs\> <array ref files\> **)** // removes all given directories (1. parameter) and all given files (2. parameter) from disk
+   2. **cleanBuildDirs()** // cleans build dirs (DAPHNE and dependency build dirs)
+   3. **cleanAll()** // cleans DAPHNE build dir and wipes all dependencies from disk (resetting the third-party directory)
+   4. **cleanDeps()** // removes third-party build output
+   5. **cleanCache()** // removes downloaded third-party artifacts (but leaving git submodules (only LLVM/MLIR at the time of writing)
 4. Create / Check Indicator-files
-    1. **dependency_install_success(** <dep\> **)** // used after successful build of a dependency; creates related indicator file
-    2. dependency_download_success(<dep\>) // used after successful download of a dependency; creates related indicator file
-    3. **is_dependency_installed(** <dep\> **)** // checks if dependency is already installed/built successfully
-    4. **is_dependency_downloaded(** <dep\> **)** // checks if dependency is already downloaded successfully
+   1. **dependency_install_success(** <dep\> **)** // used after successful build of a dependency; creates related indicator file
+   2. dependency_download_success(<dep\>) // used after successful download of a dependency; creates related indicator file
+   3. **is_dependency_installed(** <dep\> **)** // checks if dependency is already installed/built successfully
+   4. **is_dependency_downloaded(** <dep\> **)** // checks if dependency is already downloaded successfully
 5. Versions of third-party dependencies
-    1. Versions of the software dependencies are configured here
+   1. Versions of the software dependencies are configured here
 6. Set some prefixes, paths and dirs
-    1. Definition of project related paths
-    2. Configuration of path prefixes. For example all build directories are prefixed with `buildPrefix`. If fast storage
-        is available on the system, build directories could be redirected with this central configuration.
+   1. Definition of project related paths
+   2. Configuration of path prefixes. For example all build directories are prefixed with `buildPrefix`. If fast storage
+      is available on the system, build directories could be redirected with this central configuration.
 7. Parse arguments
-    1. Parsing
-    2. Updating git submodules
+   1. Parsing
+   2. Updating git submodules
 8. Download and install third-party dependencies if requested (default is yes, omit with --no-deps))
-    1. Antlr
-    2. catch2
-    3. OpenBLAS
-    4. nlohmannjson
-    5. abseil-cpp - Required by gRPC. Compiled separately to apply a patch.
-    6. MPI (Default is MPI library is OpenMPI but cut can be any)
-    7. gRPC
-    8. Arrow / Parquet
-    9. MLIR
+   1. Antlr
+   2. catch2
+   3. OpenBLAS
+   4. nlohmann json
+   5. abseil-cpp - Required by gRPC. Compiled separately to apply a patch.
+   6. MPI (Default is MPI library is OpenMPI but cut can be any)
+   7. gRPC
+   8. Arrow / Parquet
+   9. MLIR
 9. Build DAPHNE target
-    1. Compilation of the DAPHNE-target (`daphne` is the default)
+   1. Compilation of the DAPHNE-target (`daphne` is the default)
 
 ### Adding a Dependency
 
 1. If the dependency is fixed to a specific version, add it to the dependency versions section (section 5).
 1. Create a new segment in section 8 for the new dependency.
 1. Define needed dependency variables:
-    1. Directory name (which is used by the script to locate the dependency in different stages)
-    1. Create an internal version variable in form of an array with two entries. Those are used for internal versioning and updating of the dependency without rebuilding each time.
-        1. First: Name and version of the dependency as a string of the form `<dep_name>_v${dep_version}` (This one is updated, if a new version of the dependency is chosen.)
-        1. Second: Third-party Version of the dependency as a string of the form `v1` (This one is incremented each time by hand, if something changes on the path system of the dependency or DAPHNE itself. This way already existing projects are updated automatically, if something changes.)
-    1. Optional: Dep-specific paths, Dep-specific files, etc.
+   1. Directory name (which is used by the script to locate the dependency in different stages)
+   1. Create an internal version variable in form of an array with two entries. Those are used for internal versioning and updating of the dependency without rebuilding each time.
+      1. First: Name and version of the dependency as a string of the form `<dep_name>_v${dep_version}` (This one is updated, if a new version of the dependency is chosen.)
+      1. Second: Third-party Version of the dependency as a string of the form `v1` (This one is incremented each time by hand, if something changes on the path system of the dependency or DAPHNE itself. This way already existing projects are updated automatically, if something changes.)
+   1. Optional: Dep-specific paths, Dep-specific files, etc.
 1. Download the dependency, encased by:
 
-    ```bash
-    # in segment 5
-    <dep>_version="<dep_version>"
+   ```bash
+   # in segment 5
+   <dep>_version="<dep_version>"
 
-    # in segment 8
-    # ----
-    # 8.x Your dependency
-    # ----
-    <dep>_dirname="<dep_name>" # 3.1
-    <dep>_version_internal=("<dep_name>_v${<dep>_version}" "v1") # 3.2
-    <dep>... # 3.3
-    if ! is_dependency_downloaded "${<dep>_version_internal[@]}"; then
-    
-        # do your stuff here
-    
-        dependency_download_success "${<dep>_version_internal[@]}"
-    fi
-    ```
+   # in segment 8
+   # ----
+   # 8.x Your dependency
+   # ----
+   <dep>_dirname="<dep_name>" # 3.1
+   <dep>_version_internal=("<dep_name>_v${<dep>_version}" "v1") # 3.2
+   <dep>... # 3.3
+   if ! is_dependency_downloaded "${<dep>_version_internal[@]}"; then
 
-    **Hint:** It is recommended to use the paths defined in section 6 for dependency downloads and installations. There are predefined paths like `cacheDir`, `sourcePrefix`, `buildPrefix` and `installPrefix`. Take a look at other dependencies to see how to use them.
+       # do your stuff here
+
+       dependency_download_success "${<dep>_version_internal[@]}"
+   fi
+   ```
+
+   **Hint:** It is recommended to use the paths defined in section 6 for dependency downloads and installations. There are predefined paths like `cacheDir`, `sourcePrefix`, `buildPrefix` and `installPrefix`. Take a look at other dependencies to see how to use them.
+
 1. Install the dependency (if necessary), encased by:
 
-    ```bash
-    if ! is_dependency_installed "${<dep>_version_internal[@]}"; then
-    
-        # do your stuff here
-    
-        dependency_install_success "${<dep>_version_internal[@]}"
-    fi
-    ```
+   ```bash
+   if ! is_dependency_installed "${<dep>_version_internal[@]}"; then
+
+       # do your stuff here
+
+       dependency_install_success "${<dep>_version_internal[@]}"
+   fi
+   ```
 
 1. Define a flag for the build script if your dependency is optional or poses unnecessary
-    overhead for users (e.g., CUDA is optional as the CUDA SDK is a considerably-sized package that only owners of Nvidia hardware would want to install).
+   overhead for users (e.g., CUDA is optional as the CUDA SDK is a considerably-sized package that only owners of Nvidia hardware would want to install).
 
-    See section 7 about argument parsing. Quick guide: define a variable and its default value and add an item to the argument handling loop.
+   See section 7 about argument parsing. Quick guide: define a variable and its default value and add an item to the argument handling loop.

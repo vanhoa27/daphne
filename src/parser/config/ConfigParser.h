@@ -17,7 +17,7 @@
 
 #pragma once
 #include <api/cli/DaphneUserConfig.h>
-#include <nlohmannjson/json.hpp>
+#include <nlohmann/json.hpp>
 #include <runtime/local/vectorized/LoadPartitioning.h>
 #include <string>
 

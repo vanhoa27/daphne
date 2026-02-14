@@ -36,7 +36,7 @@ void StoreCallData::Proceed(bool ok) {
             stream_.Finish(storedData, grpc::Status::OK, this);
         }
     } else {
-        GPR_ASSERT(status_ == FINISH);
+        assert(status_ == FINISH);
         delete this;
     }
 }
@@ -58,7 +58,7 @@ void ComputeCallData::Proceed(bool ok) {
 
         responder_.Finish(result, status, this);
     } else {
-        GPR_ASSERT(status_ == FINISH);
+        assert(status_ == FINISH);
         delete this;
     }
 }
@@ -80,7 +80,7 @@ void TransferCallData::Proceed(bool ok) {
 
         responder_.Finish(data, status, this);
     } else {
-        GPR_ASSERT(status_ == FINISH);
+        assert(status_ == FINISH);
         delete this;
     }
 }
@@ -107,7 +107,7 @@ void TransferCallData::Proceed(bool ok) {
 //     }
 //     else
 //     {
-//         GPR_ASSERT(status_ == FINISH);
+//         assert(status_ == FINISH);
 //         delete this;
 //     }
 // }

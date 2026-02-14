@@ -41,9 +41,31 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -g -O3 -fn
 # silence a warning about DEPFILE path transformations (used in LLVM)
 cmake_policy(SET CMP0116 OLD)
 
+# helpful for clangd to get header information
+if(CMAKE_EXPORT_COMPILE_COMMANDS)
+  set(CMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES 
+      ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
+endif()
+
 # *****************************************************************************
 # Related to MLIR/LLVM
 # *****************************************************************************
+
+# From https://github.com/llvm/llvm-project/pull/150987/files
+# Patch: define dummy mlir-tblgen target for TableGen.cmake
+if(DEFINED MLIR_TABLEGEN_EXE AND NOT TARGET mlir-tblgen)
+  add_executable(mlir-tblgen IMPORTED GLOBAL)
+  set_target_properties(mlir-tblgen PROPERTIES
+    IMPORTED_LOCATION "${MLIR_TABLEGEN_EXE}"
+  )
+endif()
+
+if(DEFINED MLIR_TABLEGEN_EXE AND NOT TARGET MLIR-TBLGen)
+  add_executable(MLIR-TBLGen IMPORTED GLOBAL)
+  set_target_properties(MLIR-TBLGen PROPERTIES
+    IMPORTED_LOCATION "${MLIR_TABLEGEN_EXE}"
+  )
+endif()
 
 find_package(MLIR REQUIRED CONFIG)
 
@@ -163,6 +185,12 @@ endif()
 find_package(Arrow REQUIRED)
 find_package(Parquet REQUIRED)
 
+# the runtime depends on nlohmann json but cmake doesn't check it and misses pkg-config flags
+# the assumption is apparently that it installed system wide
+find_package(nlohmann_json REQUIRED)
+# we just make it globally available, patching each CMakeLists.txt is just pain
+link_libraries(nlohmann_json::nlohmann_json)
+
 # support for Eigen library
 find_package (Eigen3 REQUIRED)
 
@@ -251,5 +279,19 @@ add_subdirectory(src/util)
 
 add_dependencies(CompilerUtils MLIRDaphneTransformsIncGen)
 
+### Add contrib, optional
+if(BUILD_CONTRIB)
+    add_subdirectory(contrib/lde-matmul)
+    add_subdirectory(contrib/microbenchmarks)
+endif()
+
+### if mold is available, use it
+find_program(MOLD_PROGRAM mold)
+if(MOLD_PROGRAM)
+    message(STATUS "Using mold")
+    set(CMAKE_LINKER_TYPE MOLD)
+endif()
+
 add_subdirectory(daphne-opt)
 add_subdirectory(test)
+
