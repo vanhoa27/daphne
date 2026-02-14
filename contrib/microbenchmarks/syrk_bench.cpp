@@ -46,6 +46,8 @@ template <typename VT, const size_t DIM> class SyrkFixture : public benchmark::F
                 mat_values[rows * mat_skip + mat_cols] = rand() % 101;
             }
         }
+
+        state.SetLabel(std::format("matrix:{}:{}", MAT_DIM, MAT_DIM));
     }
     void TearDown(::benchmark::State &state) override {}
 };

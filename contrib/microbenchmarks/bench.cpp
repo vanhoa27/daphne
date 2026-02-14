@@ -72,6 +72,8 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
                 mat_values[rows * mat_skip + mat_cols] = rand() % 101;
             }
         }
+
+        state.SetLabel(std::format("matrix:{}:{};vector:{}:1", VEC_ROWS, MAT_COLS, VEC_ROWS));
     }
     void TearDown(::benchmark::State &state) override {}
 };
