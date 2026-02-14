@@ -1,18 +1,21 @@
 import logging
 import pathlib
-import secrets
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
 from os import environ, getcwd, getenv, listdir, path
+from typing import Literal
+
+import click
+import matplotlib.pyplot as plt
+from jinja2 import Environment, PackageLoader
 
 import bench_utils
-import click
 from bench_utils.db import Run, Sample, Variant
-import matplotlib.pyplot as plt
-from bench_utils.schema import HyperfineOutput, PapiResult
-from jinja2 import Environment, FileSystemLoader, PackageLoader
+from bench_utils.schema import (GoogleBenchmarkResult, HyperfineOutput,
+                                PapiResult)
 
 
 @click.group()
@@ -40,6 +43,55 @@ def bench(ctx: click.Context, log_level: str, db: pathlib.Path):
 
     # init db
     ctx.meta["conn"] = bench_utils.db.load_db(db)
+
+
+@bench.command()
+@click.option(
+    "--format",
+    type=click.Choice(("gbench",)),
+    default="gbench",
+    help="type of input format",
+)
+@click.option(
+    "--run",
+    type=str,
+    help="name of run to add entries too",
+    required=True,
+)
+@click.argument(
+    "FILE",
+    type=click.File("r"),
+)
+@click.pass_context
+def ingest(
+    ctx: click.Context,
+    file,
+    format: Literal["gbench"],
+    run: str,
+):
+    """import data from benchmarks into run database"""
+    conn, cur, logger = bench_utils.db.load_db_ctx(ctx)
+
+    if format == "gbench":
+        model = GoogleBenchmarkResult.model_validate_json(file.read())
+
+    run_obj = Run(
+        Variant(model.context.library_build_type + "-" + model.context.library_version),
+        Sample(model.context.executable),
+        run,
+    )
+    run_obj.create(logger, cur)
+
+    for entry in model.benchmarks:
+        run_obj.ingest_gbench(cur, entry)
+        print(entry)
+
+    # commit all pending transactions
+    conn.commit()
+
+    # close SQLite connections
+    cur.close()
+    conn.close()
 
 
 @bench.command()

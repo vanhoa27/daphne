@@ -2,7 +2,7 @@ import sqlite3
 import click
 import logging
 
-from bench_utils.schema import HyperfineOutput, PapiResult
+from bench_utils.schema import GoogleBenchmarkEntry, HyperfineOutput, PapiResult
 
 
 class Variant:
@@ -76,6 +76,99 @@ class PapiMeasurement:
         )
 
 
+class GbenchMeasurement:
+    # all times are in ns
+    name: str | None
+    family_index: int | None
+    per_family_instance_index: int | None
+    run_name: str | None
+    run_type: str | None
+    repetitions: int | None
+    threads: int | None
+    aggregate_name: str | None
+    aggregate_unit: str | None
+    iterations: int | None
+    real_time: float | None
+    cpu_time: float | None
+    branch_misses: float | None
+    branches: float | None
+    cache_misses: float | None
+    cycles: float | None
+    instructions: float | None
+    run: int
+
+    def __init__(
+        self,
+        run: int,
+        name: str | None = None,
+        family_index: int | None = None,
+        per_family_instance_index: int | None = None,
+        run_name: str | None = None,
+        run_type: str | None = None,
+        repetitions: int | None = None,
+        threads: int | None = None,
+        aggregate_name: str | None = None,
+        aggregate_unit: str | None = None,
+        iterations: int | None = None,
+        real_time: float | None = None,
+        cpu_time: float | None = None,
+        time_unit: str | None = None,
+        branch_misses: float | None = None,
+        branches: float | None = None,
+        cache_misses: float | None = None,
+        cycles: float | None = None,
+        instructions: float | None = None,
+    ) -> None:
+        if time_unit != "ns":
+            raise ValueError("only time data in ns is supported")
+
+        self.run = run
+        self.name = name
+        self.family_index = family_index
+        self.per_family_instance_index = per_family_instance_index
+        self.run_name = run_name
+        self.run_type = run_type
+        self.repetitions = repetitions
+        self.threads = threads
+        self.aggregate_name = aggregate_name
+        self.aggregate_unit = aggregate_unit
+        self.iterations = iterations
+        self.real_time = real_time
+        self.cpu_time = cpu_time
+        self.branch_misses = branch_misses
+        self.branches = branches
+        self.cache_misses = cache_misses
+        self.cycles = cycles
+        self.instructions = instructions
+
+    def create(self, cur: sqlite3.Cursor):
+        """Create database entry for measurement"""
+
+        cur.execute(
+            "insert into gbenchmark_measurements (name, family_index, per_family_instance_index, run_name, run_type, repetitions, threads, aggregate_name, aggregate_unit, iterations, real_time, cpu_time, branch_misses, branches, cache_misses, cycles, instructions, run) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                self.name,
+                self.family_index,
+                self.per_family_instance_index,
+                self.run_name,
+                self.run_type,
+                self.repetitions,
+                self.threads,
+                self.aggregate_name,
+                self.aggregate_unit,
+                self.iterations,
+                self.real_time,
+                self.cpu_time,
+                self.branch_misses,
+                self.branches,
+                self.cache_misses,
+                self.cycles,
+                self.instructions,
+                self.run,
+            ],
+        )
+
+
 class HyperfineGroup:
     id: int | None
     system: float
@@ -144,6 +237,38 @@ class Run:
         )
 
         self.id = cur.lastrowid
+
+    def ingest_gbench(
+        self,
+        cur: sqlite3.Cursor,
+        gbench_entry: GoogleBenchmarkEntry,
+    ):
+        """append gbench result to this run"""
+
+        assert self.id is not None
+
+        measurement = GbenchMeasurement(
+            run=self.id,
+            name=gbench_entry.name,
+            family_index=gbench_entry.family_index,
+            per_family_instance_index=gbench_entry.per_family_instance_index,
+            run_name=gbench_entry.run_name,
+            run_type=gbench_entry.run_type,
+            repetitions=gbench_entry.repetitions,
+            threads=gbench_entry.threads,
+            aggregate_name=gbench_entry.aggregate_name,
+            aggregate_unit=gbench_entry.aggregate_unit,
+            iterations=gbench_entry.iterations,
+            real_time=gbench_entry.real_time,
+            cpu_time=gbench_entry.cpu_time,
+            time_unit=gbench_entry.time_unit,
+            branch_misses=gbench_entry.branch_misses,
+            branches=gbench_entry.branches,
+            cache_misses=gbench_entry.cache_misses,
+            cycles=gbench_entry.cycles,
+            instructions=gbench_entry.instructions,
+        )
+        measurement.create(cur)
 
     def ingest_papi(
         self,
@@ -230,5 +355,6 @@ def setup_tables(cur: sqlite3.Cursor):
         "create table if not exists papi_measurements(cycles int not null, real_time_nsec real not null, run int not null references run(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurement_groups(id integer primary key, system real not null, user real not null, run int not null references runs(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurements(id integer primary key, exit_code int not null, memory_usage_byte int not null, time real not null, group_id int not null references hyperfine_measurement_groups(id) on delete cascade on update cascade)",
+        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, instructions real, run int not null references run(id) on delete cascade on update cascade)",
     ]:
         cur.execute(stmt)
