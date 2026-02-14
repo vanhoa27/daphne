@@ -83,7 +83,8 @@ def ingest(
 
     for entry in model.benchmarks:
         run_obj.ingest_gbench(cur, entry)
-        print(entry)
+
+    logger.info("collected %d entries", len(model.benchmarks))
 
     # commit all pending transactions
     conn.commit()
