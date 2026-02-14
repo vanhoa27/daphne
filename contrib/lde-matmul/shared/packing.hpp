@@ -6,15 +6,17 @@
 template <class VT, bool TransA, size_t MR>
 inline void packPanelLhs(const VT *lhs, VT *lhsBlockPacked, const size_t mr, const size_t kc, const size_t lda) {
     for (size_t p = 0; p < kc; ++p) {
+        VT *dst = lhsBlockPacked + p * MR;
         for (size_t i = 0; i < mr; ++i) {
             if constexpr (TransA) {
-                *lhsBlockPacked++ = lhs[p * lda + i];
+                dst[i] = lhs[p * lda + i];
             } else {
-                *lhsBlockPacked++ = lhs[i * lda + p];
+                dst[i] = lhs[i * lda + p];
             }
         }
+#pragma GCC unroll(MR)
         for (size_t j = mr; j < MR; ++j) {
-            *lhsBlockPacked++ = 0;
+            dst[j] = 0;
         }
     }
 }
@@ -36,15 +38,17 @@ inline void packBlockLhs(const VT *lhs, VT *blockA_packed, const size_t mc, cons
 template <class VT, bool TransB, size_t NR>
 inline void packPanelRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nr, const size_t kc, const size_t ldb) {
     for (size_t p = 0; p < kc; p++) {
+        VT *dst = rhsBlockPacked + p * NR;
         for (size_t j = 0; j < nr; j++) {
             if constexpr (TransB) {
-                *rhsBlockPacked++ = rhs[j * ldb + p];
+                dst[j] = rhs[j * ldb + p];
             } else {
-                *rhsBlockPacked++ = rhs[p * ldb + j];
+                dst[j] = rhs[p * ldb + j];
             }
         }
+#pragma GCC unroll(NR)
         for (size_t j = nr; j < NR; j++) {
-            *rhsBlockPacked++ = 0;
+            dst[j] = 0;
         }
     }
 }

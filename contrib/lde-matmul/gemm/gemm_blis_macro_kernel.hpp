@@ -1,5 +1,8 @@
 #pragma once
 
+// This code is based on the paper: 
+// - BLIS: A Framework for Rapidly Instantiating BLAS Functionality
+
 #include <algorithm>
 #include <omp.h>
 
