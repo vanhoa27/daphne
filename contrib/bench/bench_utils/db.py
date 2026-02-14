@@ -86,6 +86,10 @@ class GbenchMeasurement:
     repetitions: int | None
     threads: int | None
     aggregate_name: str | None
+    matrix_rows: int
+    matrix_cols: int
+    vec_rows: int
+    vec_cols: int
     aggregate_unit: str | None
     iterations: int | None
     real_time: float | None
@@ -118,6 +122,7 @@ class GbenchMeasurement:
         cache_misses: float | None = None,
         cycles: float | None = None,
         instructions: float | None = None,
+        label: str | None = None,
     ) -> None:
         if time_unit != "ns":
             raise ValueError("only time data in ns is supported")
@@ -140,6 +145,25 @@ class GbenchMeasurement:
         self.cache_misses = cache_misses
         self.cycles = cycles
         self.instructions = instructions
+
+        # parse label
+        self.matrix_cols = 0
+        self.matrix_rows = 0
+        self.vec_cols = 0
+        self.vec_rows = 0
+
+        if label is not None:
+            for tag in label.split(";"):
+                [name, value] = tag.split(":", 1)
+                [rows, cols] = value.split(":", 1)
+                if name == "matrix":
+                    self.matrix_rows = int(rows)
+                    self.matrix_cols = int(cols)
+                elif name == "vector":
+                    self.vec_rows = int(rows)
+                    self.vec_cols = int(cols)
+                else:
+                    raise ValueError("Unsupported value for tag label")
 
     def create(self, cur: sqlite3.Cursor):
         """Create database entry for measurement"""
@@ -267,6 +291,7 @@ class Run:
             cache_misses=gbench_entry.cache_misses,
             cycles=gbench_entry.cycles,
             instructions=gbench_entry.instructions,
+            label=gbench_entry.label,
         )
         measurement.create(cur)
 
@@ -355,6 +380,6 @@ def setup_tables(cur: sqlite3.Cursor):
         "create table if not exists papi_measurements(cycles int not null, real_time_nsec real not null, run int not null references run(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurement_groups(id integer primary key, system real not null, user real not null, run int not null references runs(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurements(id integer primary key, exit_code int not null, memory_usage_byte int not null, time real not null, group_id int not null references hyperfine_measurement_groups(id) on delete cascade on update cascade)",
-        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, instructions real, run int not null references run(id) on delete cascade on update cascade)",
+        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, matrix_rows int, matrix_cols int, vec_rows int, vec_cols int, instructions real, run int not null references run(id) on delete cascade on update cascade)",
     ]:
         cur.execute(stmt)

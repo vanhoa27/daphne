@@ -14,8 +14,7 @@ from jinja2 import Environment, PackageLoader
 
 import bench_utils
 from bench_utils.db import Run, Sample, Variant
-from bench_utils.schema import (GoogleBenchmarkResult, HyperfineOutput,
-                                PapiResult)
+from bench_utils.schema import GoogleBenchmarkResult, HyperfineOutput, PapiResult
 
 
 @click.group()

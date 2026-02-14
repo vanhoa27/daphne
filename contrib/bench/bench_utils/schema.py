@@ -71,6 +71,7 @@ class GoogleBenchmarkEntry(BaseModel):
     real_time: float
     cpu_time: float
     time_unit: str
+    label: str | None
     branch_misses: float = Field(alias="BRANCH-MISSES")
     branches: float = Field(alias="BRANCHES")
     cache_misses: float = Field(alias="CACHE-MISSES")

@@ -27,6 +27,7 @@
           pkgs.hyperfine
           self.packages.${pkgs.stdenv.hostPlatform.system}.papi-cat
           pkgs.uv
+          pkgs.duckdb
 
           self.packages.${pkgs.stdenv.hostPlatform.system}.gbenchmark
           self.packages.${pkgs.stdenv.hostPlatform.system}.gbenchmark-scripts
