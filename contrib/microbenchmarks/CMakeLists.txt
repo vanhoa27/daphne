@@ -6,10 +6,16 @@ set(CMAKE_OPTIMIZE_DEPENDENCIES 1)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
-# deps
+
+# MLIR extra deps
 get_property(dialect_libs GLOBAL PROPERTY MLIR_DIALECT_LIBS)
+if(DEFINED dialect_libs AND (NOT DEFINED NIX_BUILD))
+  list(APPEND LIBS ${dialect_libs})
+    message(STATUS "MLIR_DIALECT_LIBS is not defined")
+endif()
+
+# deps
 list(APPEND LIBS
-  ${dialect_libs}
   DataStructures IO Util LLVMSupport
   MLIRParser MLIRDaphneInference
 )

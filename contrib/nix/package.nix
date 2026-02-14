@@ -129,6 +129,7 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeFeature "MLIR_TABLEGEN_EXE" "${tblgen}/bin/mlir-tblgen")
     (lib.cmakeFeature "MLIR_TABLEGEN_TARGET" "MLIR-TBLGen")
     (lib.cmakeFeature "CATCH_DIR" "${catch2}/include")
+    (lib.cmakeBool "NIX_BUILD" true)
   ];
 
   buildPhase = ''
