@@ -1,6 +1,6 @@
 #pragma once
 
-// This code is based on the paper: 
+// This code is based on the paper:
 // - BLIS: A Framework for Rapidly Instantiating BLAS Functionality
 
 #include <algorithm>
@@ -20,15 +20,14 @@ template <typename VT> struct GemmTraits {
 template <> struct GemmTraits<float> {
     static constexpr size_t MR = 4;
     static constexpr size_t NR = 8;
-    static constexpr size_t MC = MR * 40;
-    static constexpr size_t NC = NR * 200;
+    static constexpr size_t MC = MR * 40; // 160
+    static constexpr size_t NC = NR * 64; // 512
     static constexpr size_t KC = 512;
 };
 
 template <class VT, size_t MR, size_t NR>
 inline void macroKernelGEMM_ZeroInit(VT *resMR_NR, VT *lhsBlockPacked, VT *rhsBlockPacked, const size_t mc,
                                      const size_t nc, const size_t kc, const size_t ldc, size_t i, size_t j) {
-#pragma omp parallel for
     for (size_t jr = 0; jr < nc; jr += NR) {
         const size_t nr = std::min(NR, nc - jr);
         for (size_t ir = 0; ir < mc; ir += MR) {
@@ -43,8 +42,6 @@ inline void macroKernelGEMM_ZeroInit(VT *resMR_NR, VT *lhsBlockPacked, VT *rhsBl
 template <class VT, size_t MR, size_t NR>
 inline void macroKernelGEMM(VT *resMR_NR, VT *lhsBlockPacked, VT *rhsBlockPacked, const size_t mc, const size_t nc,
                             const size_t kc, const size_t ldc, size_t i, size_t j) {
-
-#pragma omp parallel for
     for (size_t jr = 0; jr < nc; jr += NR) {
         const size_t nr = std::min(NR, nc - jr);
         for (size_t ir = 0; ir < mc; ir += MR) {
@@ -67,8 +64,16 @@ inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, 
     constexpr size_t MR = Traits::MR;
     constexpr size_t NR = Traits::NR;
 
-    VT *lhsBlockPacked = static_cast<VT *>(std::aligned_alloc(64, MC * KC * sizeof(VT)));
+    const int numThreads = omp_get_max_threads();
+
+    // Allocate one packed rhs buffer (shared, read-only during compute).
     VT *rhsBlockPacked = static_cast<VT *>(std::aligned_alloc(64, NC * KC * sizeof(VT)));
+
+    // Allocate per-thread packed lhs buffers.
+    VT **lhsPackedPerThread = new VT *[numThreads];
+    for (int t = 0; t < numThreads; ++t) {
+        lhsPackedPerThread[t] = static_cast<VT *>(std::aligned_alloc(64, MC * KC * sizeof(VT)));
+    }
 
     for (size_t j = 0; j < N; j += NC) {
         const size_t nc = std::min(NC, N - j);
@@ -77,7 +82,6 @@ inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, 
             const size_t kc = std::min(KC, K - p);
 
             const VT *valsRhs;
-
             if constexpr (TransB) {
                 valsRhs = &valuesRhs[j * ldb + p];
             } else {
@@ -85,28 +89,38 @@ inline void genericMatMulKernel(const size_t M, const size_t N, const size_t K, 
             }
             packBlockRhs<VT, TransB, NR>(valsRhs, rhsBlockPacked, nc, kc, ldb);
 
-            for (size_t i = 0; i < M; i += MC) {
-                const size_t mc = std::min(MC, M - i);
+#pragma omp parallel
+            {
+                const int tid = omp_get_thread_num();
+                VT *myLhsPacked = lhsPackedPerThread[tid];
 
-                const VT *valsLhs;
+#pragma omp for schedule(dynamic)
+                for (size_t i = 0; i < M; i += MC) {
+                    const size_t mc = std::min(MC, M - i);
+                    const VT *valsLhs;
+                    if constexpr (TransA) {
+                        valsLhs = &valuesLhs[p * lda + i];
+                    } else {
+                        valsLhs = &valuesLhs[i * lda + p];
+                    }
+                    packBlockLhs<VT, TransA, MR>(valsLhs, myLhsPacked, mc, kc, lda);
 
-                if constexpr (TransA) {
-                    valsLhs = &valuesLhs[p * lda + i];
-                } else {
-                    valsLhs = &valuesLhs[i * lda + p];
-                }
-                packBlockLhs<VT, TransA, MR>(valsLhs, lhsBlockPacked, mc, kc, lda);
-
-                if (p == 0) [[unlikely]] {
-                    macroKernelGEMM_ZeroInit<VT, MR, NR>(valuesRes, lhsBlockPacked, rhsBlockPacked, mc, nc, kc, ldc, i,
-                                                         j);
-                } else [[likely]] {
-                    macroKernelGEMM<VT, MR, NR>(valuesRes, lhsBlockPacked, rhsBlockPacked, mc, nc, kc, ldc, i, j);
+                    if (p == 0) [[unlikely]] {
+                        macroKernelGEMM_ZeroInit<VT, MR, NR>(valuesRes, myLhsPacked, rhsBlockPacked, mc, nc, kc, ldc, i,
+                                                             j);
+                    } else [[likely]] {
+                        macroKernelGEMM<VT, MR, NR>(valuesRes, myLhsPacked, rhsBlockPacked, mc, nc, kc, ldc, i, j);
+                    }
                 }
             }
         }
     }
 
-    std::free(lhsBlockPacked);
+    // Cleanup
+    for (int t = 0; t < numThreads; ++t) {
+        std::free(lhsPackedPerThread[t]);
+    }
+    delete[] lhsPackedPerThread;
+
     std::free(rhsBlockPacked);
 }

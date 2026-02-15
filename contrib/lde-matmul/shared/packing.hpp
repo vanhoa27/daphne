@@ -24,7 +24,6 @@ inline void packPanelLhs(const VT *lhs, VT *lhsBlockPacked, const size_t mr, con
 // by default we always assume the data is in row major, except for if trans is true
 template <class VT, bool TransA, size_t MR>
 inline void packBlockLhs(const VT *lhs, VT *blockA_packed, const size_t mc, const size_t kc, const size_t lda) {
-#pragma omp parallel for
     for (size_t i = 0; i < mc; i += MR) {
         const size_t mr = std::min(MR, mc - i);
         if constexpr (TransA) {
@@ -55,7 +54,6 @@ inline void packPanelRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nr, con
 
 template <class VT, bool TransB, size_t NR>
 inline void packBlockRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nc, const size_t kc, const size_t ldb) {
-#pragma omp parallel for
     for (size_t j = 0; j < nc; j += NR) {
         size_t nr = std::min(NR, nc - j);
 
