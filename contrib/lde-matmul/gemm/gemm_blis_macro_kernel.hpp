@@ -19,7 +19,7 @@ template <typename VT> struct GemmTraits {
 
 template <> struct GemmTraits<float> {
     static constexpr size_t MR = 4;
-    static constexpr size_t NR = 4;
+    static constexpr size_t NR = 8;
     static constexpr size_t MC = MR * 40;
     static constexpr size_t NC = NR * 200;
     static constexpr size_t KC = 512;

@@ -8,7 +8,7 @@
 
 #include "helper.hpp"
 
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_TT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(K, M), rhs(N, K), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
@@ -36,7 +36,7 @@ inline void gemm_optimized_TT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     }
 }
 
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_TT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(K, M), rhs(N, K), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
@@ -65,7 +65,7 @@ inline void gemm_optimized_TT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     }
 }
 
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_TT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(K, M), rhs(N, K), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
@@ -109,9 +109,9 @@ inline void gemm_optimized_TT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     }
 }
 
-template <>
-inline void gemm_optimized_TT_3(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
-                                const DenseMatrix<float> *rhs) {
+template <typename VT>
+inline void gemm_optimized_TT_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
+                                const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumCols(); 
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumRows();
@@ -123,5 +123,5 @@ inline void gemm_optimized_TT_3(DenseMatrix<float> *&res, const DenseMatrix<floa
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
     auto *valuesRes = res->getValues();
-    genericMatMulKernel<float, true, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+    genericMatMulKernel<VT, true, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

@@ -88,3 +88,166 @@ void microKernel(VT *ResMR_NR, const VT *LhsBlockPacked, const VT *RhsBlockPacke
 //     __m256d res3 = _mm256_loadu_pd(&ResMR_NR[3 * ldc]);
 //     _mm256_storeu_pd(&ResMR_NR[3 * ldc], _mm256_add_pd(res3, a3_acc));
 // }
+
+template <typename VT, size_t PackOffset, size_t... Is, typename... AccTypes>
+void loadAccImpl(VT *res, const size_t ldc, std::index_sequence<Is...>, AccTypes &...resAccs) {
+    using AccType = std::common_type_t<AccTypes...>;
+    AccType *accPtrs[] = {&resAccs...};
+    ((*accPtrs[Is] = _mm256_loadu_ps((&res[(Is / 2) * ldc + (Is % 2) * PackOffset]))), ...);
+}
+
+// for floats avx2 the pack offset is 8
+template <typename VT, size_t PackOffset, typename... AccTypes>
+void loadAcc(VT *res, const size_t ldc, AccTypes &...resAccs) {
+    constexpr size_t NumAccs = sizeof...(AccTypes);
+    loadAccImpl<VT, PackOffset>(res, ldc, std::make_index_sequence<NumAccs>{}, resAccs...);
+}
+
+alignas(64) static int8_t mask256[16] = {-1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0};
+
+static inline __m256i buildColMask256(size_t nr) { return _mm256_cvtepi8_epi32(_mm_loadu_si64(&mask256[8 - nr])); }
+
+static inline void loadAcc(float *ResMR_NR, size_t ldc, __m256 &resAcc00, __m256 &resAcc01, __m256 &resAcc10,
+                           __m256 &resAcc11) {
+    resAcc00 = _mm256_loadu_ps(&ResMR_NR[0]);
+    resAcc01 = _mm256_loadu_ps(&ResMR_NR[ldc]);
+    resAcc10 = _mm256_loadu_ps(&ResMR_NR[2 * ldc]);
+    resAcc11 = _mm256_loadu_ps(&ResMR_NR[3 * ldc]);
+}
+
+static inline void loadAccMasked(float *ResMR_NR, const size_t ldc, const size_t mr, const size_t nr, __m256 &resAcc00,
+                                 __m256 &resAcc01, __m256 &resAcc10, __m256 &resAcc11) {
+    __m256i colMask;
+    bool needMask = (nr < 8);
+
+    if (needMask) {
+        colMask = buildColMask256(nr);
+    }
+
+    // Load row 0
+    if (mr >= 1) {
+        if (needMask) {
+            resAcc00 = _mm256_maskload_ps(&ResMR_NR[0], colMask);
+        } else {
+            resAcc00 = _mm256_loadu_ps(&ResMR_NR[0]);
+        }
+    } else {
+        resAcc00 = _mm256_setzero_ps();
+    }
+
+    // Load row 1
+    if (mr >= 2) {
+        if (needMask) {
+            resAcc01 = _mm256_maskload_ps(&ResMR_NR[ldc], colMask);
+        } else {
+            resAcc01 = _mm256_loadu_ps(&ResMR_NR[ldc]);
+        }
+    } else {
+        resAcc01 = _mm256_setzero_ps();
+    }
+
+    // Load row 2
+    if (mr >= 3) {
+        if (needMask) {
+            resAcc10 = _mm256_maskload_ps(&ResMR_NR[2 * ldc], colMask);
+        } else {
+            resAcc10 = _mm256_loadu_ps(&ResMR_NR[2 * ldc]);
+        }
+    } else {
+        resAcc10 = _mm256_setzero_ps();
+    }
+
+    // Load row 3
+    if (mr >= 4) {
+        if (needMask) {
+            resAcc11 = _mm256_maskload_ps(&ResMR_NR[3 * ldc], colMask);
+        } else {
+            resAcc11 = _mm256_loadu_ps(&ResMR_NR[3 * ldc]);
+        }
+    } else {
+        resAcc11 = _mm256_setzero_ps();
+    }
+}
+
+static inline void storeAcc(float *ResMR_NR, size_t ldc, __m256 resAcc00, __m256 resAcc01, __m256 resAcc10,
+                            __m256 resAcc11) {
+    _mm256_storeu_ps(&ResMR_NR[0], resAcc00);
+    _mm256_storeu_ps(&ResMR_NR[ldc], resAcc01);
+    _mm256_storeu_ps(&ResMR_NR[2 * ldc], resAcc10);
+    _mm256_storeu_ps(&ResMR_NR[3 * ldc], resAcc11);
+}
+
+static inline void storeAccMasked(float *ResMR_NR, const size_t ldc, const size_t mr, const size_t nr, __m256 resAcc00,
+                                  __m256 resAcc01, __m256 resAcc10, __m256 resAcc11) {
+
+    __m256i colMask = (nr < 8) ? buildColMask256(nr) : __m256i{};
+    bool needMask = (nr < 8);
+
+    if (mr >= 1) {
+        if (needMask)
+            _mm256_maskstore_ps(&ResMR_NR[0], colMask, resAcc00);
+        else
+            _mm256_storeu_ps(&ResMR_NR[0], resAcc00);
+    }
+
+    if (mr >= 2) {
+        if (needMask)
+            _mm256_maskstore_ps(&ResMR_NR[ldc], colMask, resAcc01);
+        else
+            _mm256_storeu_ps(&ResMR_NR[ldc], resAcc01);
+    }
+
+    if (mr >= 3) {
+        if (needMask)
+            _mm256_maskstore_ps(&ResMR_NR[2 * ldc], colMask, resAcc10);
+        else
+            _mm256_storeu_ps(&ResMR_NR[2 * ldc], resAcc10);
+    }
+
+    if (mr >= 4) {
+        if (needMask)
+            _mm256_maskstore_ps(&ResMR_NR[3 * ldc], colMask, resAcc11);
+        else
+            _mm256_storeu_ps(&ResMR_NR[3 * ldc], resAcc11);
+    }
+}
+
+static inline void computeDotProd(const float *LhsBlockPacked, const float *RhsBlockPacked, size_t kc, __m256 &resAcc00,
+                                  __m256 &resAcc01, __m256 &resAcc10, __m256 &resAcc11) {
+    for (size_t p = 0; p < kc; p++) {
+        // Load one row of B (8 columns)
+        __m256 b_vec = _mm256_loadu_ps(&RhsBlockPacked[p * 8]);
+
+        // Broadcast each row of A
+        __m256 a0 = _mm256_set1_ps(LhsBlockPacked[p * 4 + 0]);
+        __m256 a1 = _mm256_set1_ps(LhsBlockPacked[p * 4 + 1]);
+        __m256 a2 = _mm256_set1_ps(LhsBlockPacked[p * 4 + 2]);
+        __m256 a3 = _mm256_set1_ps(LhsBlockPacked[p * 4 + 3]);
+
+        // Accumulate: C[i,:] += A[i,k] * B[k,:]
+        resAcc00 = _mm256_fmadd_ps(a0, b_vec, resAcc00);
+        resAcc01 = _mm256_fmadd_ps(a1, b_vec, resAcc01);
+        resAcc10 = _mm256_fmadd_ps(a2, b_vec, resAcc10);
+        resAcc11 = _mm256_fmadd_ps(a3, b_vec, resAcc11);
+    }
+}
+
+template <>
+void microKernel<float, 4, 8>(float *ResMR_NR, const float *LhsBlockPacked, const float *RhsBlockPacked,
+                              const size_t mr, const size_t nr, const size_t kc, const size_t ldc) {
+    __m256 resAcc00, resAcc01, resAcc10, resAcc11;
+
+    if (mr == 4 && nr == 8) {
+        loadAcc(ResMR_NR, ldc, resAcc00, resAcc01, resAcc10, resAcc11);
+    } else {
+        loadAccMasked(ResMR_NR, ldc, mr, nr, resAcc00, resAcc01, resAcc10, resAcc11);
+    }
+
+    computeDotProd(LhsBlockPacked, RhsBlockPacked, kc, resAcc00, resAcc01, resAcc10, resAcc11);
+
+    if (mr == 4 && nr == 8) {
+        storeAcc(ResMR_NR, ldc, resAcc00, resAcc01, resAcc10, resAcc11);
+    } else {
+        storeAccMasked(ResMR_NR, ldc, mr, nr, resAcc00, resAcc01, resAcc10, resAcc11);
+    }
+}

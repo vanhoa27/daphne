@@ -11,7 +11,7 @@
 #include "helper.hpp"
 
 // Naive approach using 1 acc register
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_NN_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
@@ -39,7 +39,7 @@ inline void gemm_optimized_NN_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
 // manual loop unrolling
 // NOTE: acutally seems to be slower
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_NN_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
@@ -77,7 +77,7 @@ inline void gemm_optimized_NN_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 // Loop ordering MKN for better cache-efficiency
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_NN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(M, K), rhs(K, N), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
@@ -106,7 +106,7 @@ inline void gemm_optimized_NN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 // tiling w.o. MIMD
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_NN_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
@@ -138,7 +138,7 @@ inline void gemm_optimized_NN_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 // tiling with MIMD
-template <class VT>
+template <typename VT>
 inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
@@ -202,9 +202,9 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
 // if one knows how to optimize the case C := AB + C, it is ez to extend to all lvl-3 BLAS functionality
 // for good performance we definitely need a well optimized (probably mutliple) micro-kernels
-template <>
-inline void gemm_optimized_NN_5(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
-                                const DenseMatrix<float> *rhs) {
+template <typename VT>
+inline void gemm_optimized_NN_6(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
+                                const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -218,43 +218,5 @@ inline void gemm_optimized_NN_5(DenseMatrix<float> *&res, const DenseMatrix<floa
     const size_t ldb = rhs->getRowSkip();
     const size_t ldc = res->getRowSkip();
 
-    genericMatMulKernel<float, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
-}
-
-template <>
-inline void gemm_optimized_NN_5(DenseMatrix<double> *&res, const DenseMatrix<double> *lhs,
-                                const DenseMatrix<double> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumCols();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    genericMatMulKernel<double, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
-}
-
-template <>
-inline void gemm_optimized_NN_5(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *lhs,
-                                const DenseMatrix<int32_t> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumCols();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    genericMatMulKernel<int32_t, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+    genericMatMulKernel<VT, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }
