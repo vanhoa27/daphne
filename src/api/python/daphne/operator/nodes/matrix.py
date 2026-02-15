@@ -376,13 +376,25 @@ class Matrix(OperationNode):
     def reverse(self) -> 'OperationNode':
         return Matrix(self.daphne_context, 'reverse', [self])
 
-    def lowerTri(self, diag: bool, values: bool) -> 'OperationNode':
+    def syrk(self, affinity: str = "") -> 'Matrix':
+        return Matrix(self.daphne_context, f"syrk{affinity}", [self])
+
+    def gemm(self, other: 'Matrix', transA = False, transB = False,  affinity: str = "") -> 'Matrix':
+        return Matrix(self.daphne_context, f"matMul{affinity}", [self, other, transA, transB])
+
+    def gemv(self, other: 'Matrix', affinity: str = "") -> 'Matrix':
+        return Matrix(self.daphne_context, f"gemv{affinity}", [self, other])
+
+    def transpose(self) -> 'Matrix':
+        return Matrix(self.daphne_context, "transpose", [self])
+
+    def lowerTri(self, diag: bool, values: bool) -> 'Matrix':
         return Matrix(self.daphne_context, 'lowerTri', [self, diag, values])
 
-    def upperTri(self, diag: bool, values: bool) -> 'OperationNode':
+    def upperTri(self, diag: bool, values: bool) -> 'Matrix':
         return Matrix(self.daphne_context, 'upperTri', [self, diag, values])
 
-    def replace(self, pattern, replacement) -> 'OperationNode':
+    def replace(self, pattern, replacement) -> 'Matrix':
         return Matrix(self.daphne_context, 'replace', [self, pattern, replacement])
         
     def pow(self, other: 'Matrix') -> 'Matrix':
