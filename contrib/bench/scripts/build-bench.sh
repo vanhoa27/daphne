@@ -11,10 +11,11 @@ for n in {1..12}; do
 	echo "Building for matrix size $size (2^$n)"
 	rm -f "build/CMakeCache.txt" # Force reconfigure by removing CMake cache
 	export EXTRA_CMAKE_FLAGS="-DVEC_ROWS=$size -DMAT_COLS=$size -DMAT_DIM=$size"
-	bash build.sh --target 'bench syrk_bench' --contrib --io-uring
+	bash build.sh --target 'gemv_bench gemm_bench syrk_bench' --contrib --io-uring
 
-	cp "build/contrib/microbenchmarks/bench" "$output_dir/bench_$n"
+	cp "build/contrib/microbenchmarks/gemv_bench" "$output_dir/gemv_bench_$n"
 	cp "build/contrib/microbenchmarks/syrk_bench" "$output_dir/syrk_bench_$n"
+	cp "build/contrib/microbenchmarks/gemm_bench" "$output_dir/gemm_bench_$n"
 done
 
 echo "All benchmarks built in $output_dir"
