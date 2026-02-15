@@ -3,7 +3,8 @@
 #include <benchmark/benchmark.h>
 #include <cblas.h>
 #include <cstdlib>
-#include <gemv.hpp>
+#include <gemm.hpp>
+#include <runtime/local/datastructures/DenseMatrix.h>
 
 #define INSTANTIATE_BENCH_ALL_TYPES(FUNC)                                                                              \
     INSTANTIATE_BENCH(int8_t, FUNC)                                                                                    \
@@ -15,7 +16,10 @@
     INSTANTIATE_BENCH(float, FUNC)                                                                                     \
     INSTANTIATE_BENCH(double, FUNC)
 
-template <typename VT> class GemvFixture : public benchmark::Fixture {
+#define LHS_ROWS 1024
+#define RHS_COLS 1024
+
+template <typename VT> class GemmFixture : public benchmark::Fixture {
   public:
     DenseMatrix<VT> *res = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
     DenseMatrix<VT> *lhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
@@ -30,9 +34,8 @@ template <typename VT> class GemvFixture : public benchmark::Fixture {
         auto lhs_skip = lhs->getRowSkip();
         auto rhs_skip = rhs->getRowSkip();
 
-        for (size_t rows{0}; rows < ROWS; ++rows) {
-            for (size_t cols{0}; cols < COLS; ++cols) {
-                res_values[rows * res_skip + cols] = rand() % 101;
+        for (size_t rows{0}; rows < LHS_ROWS; ++rows) {
+            for (size_t cols{0}; cols < RHS_COLS; ++cols) {
                 lhs_values[rows * lhs_skip + cols] = rand() % 101;
                 rhs_values[rows * rhs_skip + cols] = rand() % 101;
             }
