@@ -1,14 +1,11 @@
 #pragma once
 
-#include "gemm_blis_macro_kernel.hpp"
 #include <cstddef>
 #include <immintrin.h>
 #include <omp.h>
-#include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-#include "helper.hpp"
+#include "gemm_blis_macro_kernel.hpp"
 
 template <class VT>
 inline void gemm_optimized_NT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
@@ -256,4 +253,3 @@ inline void gemm_optimized_NT_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
     genericMatMulKernelMacroParallel<VT, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }
-

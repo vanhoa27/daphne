@@ -1,12 +1,9 @@
 #pragma once
 
-#include "gemm_blis_macro_kernel.hpp"
 #include <omp.h>
-#include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-#include "helper.hpp"
+#include "gemm_blis_macro_kernel.hpp"
 
 // this case has by far the worst cache locality
 // Access to lhs, rhs is bad, perhaps look for different loop order

@@ -1,12 +1,9 @@
 #pragma once
 
-#include "gemm_blis_macro_kernel.hpp"
 #include <omp.h>
-#include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-#include "helper.hpp"
+#include "gemm_blis_macro_kernel.hpp"
 
 template <typename VT>
 inline void gemm_optimized_TT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {

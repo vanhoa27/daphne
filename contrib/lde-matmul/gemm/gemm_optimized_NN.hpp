@@ -3,12 +3,9 @@
 #include <cstddef>
 #include <immintrin.h>
 #include <omp.h>
-#include <runtime/local/context/DaphneContext.h>
-#include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 #include "gemm_blis_macro_kernel.hpp"
-#include "helper.hpp"
 
 // Naive approach using 1 acc register
 template <typename VT>
