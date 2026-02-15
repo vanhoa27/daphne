@@ -203,8 +203,7 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 // if one knows how to optimize the case C := AB + C, it is ez to extend to all lvl-3 BLAS functionality
 // for good performance we definitely need a well optimized (probably mutliple) micro-kernels
 template <typename VT>
-inline void gemm_optimized_NN_6(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
-                                const DenseMatrix<VT> *rhs) {
+inline void gemm_optimized_NN_6(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -218,5 +217,23 @@ inline void gemm_optimized_NN_6(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const size_t ldb = rhs->getRowSkip();
     const size_t ldc = res->getRowSkip();
 
-    genericMatMulKernel<VT, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+    genericMatMulKernelMBlockParallel<VT, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+}
+
+template <typename VT>
+inline void gemm_optimized_NN_7(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumCols();
+    const size_t K = lhs->getNumCols();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    genericMatMulKernelMacroParallel<VT, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

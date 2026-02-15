@@ -34,6 +34,21 @@ inline void packBlockLhs(const VT *lhs, VT *blockA_packed, const size_t mc, cons
     }
 }
 
+// by default we always assume the data is in row major, except for if trans is true
+template <class VT, bool TransA, size_t MR>
+inline void packBlockLhsParallel(const VT *lhs, VT *blockA_packed, const size_t mc, const size_t kc, const size_t lda) {
+#pragma omp parallel for
+    for (size_t i = 0; i < mc; i += MR) {
+        const size_t mr = std::min(MR, mc - i);
+        if constexpr (TransA) {
+            packPanelLhs<VT, TransA, MR>(&lhs[i], &blockA_packed[i * kc], mr, kc, lda);
+        } else {
+            packPanelLhs<VT, TransA, MR>(&lhs[i * lda], &blockA_packed[i * kc], mr, kc, lda);
+        }
+    }
+}
+
+
 template <class VT, bool TransB, size_t NR>
 inline void packPanelRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nr, const size_t kc, const size_t ldb) {
     for (size_t p = 0; p < kc; p++) {
@@ -64,6 +79,21 @@ inline void packBlockRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nc, con
         }
     }
 }
+
+template <class VT, bool TransB, size_t NR>
+inline void packBlockRhsParallel(const VT *rhs, VT *rhsBlockPacked, const size_t nc, const size_t kc, const size_t ldb) {
+#pragma omp parallel for
+    for (size_t j = 0; j < nc; j += NR) {
+        size_t nr = std::min(NR, nc - j);
+
+        if constexpr (TransB) {
+            packPanelRhs<VT, TransB, NR>(&rhs[j * ldb], &rhsBlockPacked[j * kc], nr, kc, ldb);
+        } else {
+            packPanelRhs<VT, TransB, NR>(&rhs[j], &rhsBlockPacked[j * kc], nr, kc, ldb);
+        }
+    }
+}
+
 
 template <class VT, size_t MR, size_t NR>
 inline void zeroMicroBlock(VT *ResMR_NR, const size_t mr, const size_t nr, const size_t ldc) {

@@ -325,7 +325,7 @@ def test_matmul_TT_1024x1024(context: DaphneContext, seed: int):
 def test_matmul_NN_non_aligned_square(context: DaphneContext, seed: int):
     rng = np.random.default_rng(seed)
 
-    for n in range(11, 99, 11):
+    for n in range(11, 121, 11):
         for (
             daphne_dtype,
             np_dtype,

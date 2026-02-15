@@ -222,8 +222,7 @@ inline void gemm_optimized_NT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_NT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
-                                const DenseMatrix<VT> *rhs) {
+inline void gemm_optimized_NT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
@@ -237,5 +236,24 @@ inline void gemm_optimized_NT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
     const size_t ldb = rhs->getRowSkip();
     const size_t ldc = res->getRowSkip();
 
-    genericMatMulKernel<VT, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+    genericMatMulKernelMBlockParallel<VT, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }
+
+template <typename VT>
+inline void gemm_optimized_NT_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumRows();
+    const size_t K = lhs->getNumCols();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+
+    auto *valuesRes = res->getValues();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    genericMatMulKernelMacroParallel<VT, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
+}
+
