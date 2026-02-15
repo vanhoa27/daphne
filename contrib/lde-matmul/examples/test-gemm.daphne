@@ -1,0 +1,25 @@
+X = [
+    1.0, 1.0, 1.0,
+    1.0, 1.0, 1.0,
+    1.0, 1.0, 1.0
+](3, 3);
+
+
+Y = [
+    2.0, 2.0, 2.0,
+    2.0, 2.0, 2.0,
+    2.0, 2.0, 2.0
+](3, 3);
+
+S = matMul::gemm_optimized__DenseMatrix_float(X, Y, true, true);
+print(S);
+
+# 
+# 
+# S = matMul::gemm_optimized__DenseMatrix_float(X, Y, false, false);
+# print(S);
+# 
+# P = X @ Y;
+# print(P);
+
+
