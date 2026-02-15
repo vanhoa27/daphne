@@ -1,0 +1,14 @@
+[project]
+name = "tests"
+version = "0.1.0"
+description = "tests for lde-matmul contrib modules"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "daphne-lib",
+    "numpy>=2.4.1",
+    "pytest>=9.0.2",
+]
+
+[tool.uv.sources]
+daphne-lib = { path = "../../../src/api/python",  editable = true }
