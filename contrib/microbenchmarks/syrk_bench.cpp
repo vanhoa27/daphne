@@ -3,7 +3,9 @@
 #include <cstdlib>
 #include <syrk.hpp>
 
+#ifndef MAT_DIM
 #define MAT_DIM 8192
+#endif
 
 #define INSTANTIATE_BENCH_ALL_TYPES(FUNC)                                                                              \
     INSTANTIATE_BENCH(int8_t, FUNC)                                                                                    \

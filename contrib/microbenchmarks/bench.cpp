@@ -46,8 +46,12 @@
     }                                                                                                                  \
     BENCHMARK_REGISTER_F(GemvFixture, eigen__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
 
+#ifndef VEC_ROWS
 #define VEC_ROWS 8192
+#endif
+#ifndef MAT_COLS
 #define MAT_COLS 8192
+#endif
 
 template <typename VT> class GemvFixture : public benchmark::Fixture {
   public:
