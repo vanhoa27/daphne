@@ -33,18 +33,26 @@ list(APPEND LIBS Eigen3::Eigen)
 find_package(OpenMP REQUIRED)
 list(APPEND LIBS OpenMP::OpenMP_CXX)
 
+# shared stuff
+list(APPEND INCLUDES ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/shared)
+
 if(USE_PAPI)
   find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
   list(APPEND LIBS ${PAPI_LIB})
 endif()
 
-add_executable(bench bench.cpp)
+add_executable(gemv_bench gemv_bench.cpp)
 add_executable(syrk_bench syrk_bench.cpp)
+add_executable(gemm_bench gemm_bench.cpp)
 
-target_link_libraries(bench PUBLIC ${LIBS})
-target_include_directories(bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv)
-target_compile_options(bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
+target_link_libraries(gemv_bench PUBLIC ${LIBS})
+target_include_directories(gemv_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemv ${INCLUDES})
+target_compile_options(gemv_bench PRIVATE -O3 -mavx2 -mfma)
 
 target_link_libraries(syrk_bench PUBLIC ${LIBS})
-target_include_directories(syrk_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/syrk)
-target_compile_options(syrk_bench PRIVATE -O3 -mavx2 -mfma) # autovectorizer
+target_include_directories(syrk_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/syrk ${INCLUDES})
+target_compile_options(syrk_bench PRIVATE -O3 -mavx2 -mfma)
+
+target_link_libraries(gemm_bench PUBLIC ${LIBS})
+target_include_directories(gemm_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemm ${INCLUDES})
+target_compile_options(gemm_bench PRIVATE -O3 -mavx2 -mfma)

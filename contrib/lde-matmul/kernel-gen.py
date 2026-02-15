@@ -4,11 +4,6 @@ import click
 
 @click.command()
 @click.option(
-    "--manifest-input",
-    type=click.File("r"),
-    help="base file to expand",
-)
-@click.option(
     "--types",
     help="types to specialize kernels for",
     default=(
@@ -26,7 +21,7 @@ import click
 @click.option(
     "--operation",
     help="type of operation to generate the kernels for",
-    default=("gemv", "syrk"),
+    default=("gemv", "syrk", "gemm"),
     multiple=True,
 )
 @click.option(
@@ -43,14 +38,12 @@ def generate(
     types: tuple[str],
     operation: list[str],
     path: str,
-    manifest_input,
     manifest_output,
 ):
     """generate manifest entries for kernels"""
 
-    manifest = json.load(manifest_input)
+    manifest = []
 
-    # syrk
     for init_type in types:
         matrix = f"DenseMatrix<{init_type}>"
         if "syrk" in operation:
@@ -73,6 +66,17 @@ def generate(
                     "argTypes": [matrix, matrix],
                     "backend": "CPP",
                     "libPath": f"{path}/libgemv.so",
+                }
+            )
+        if "gemm" in operation:
+            manifest.append(
+                {
+                    "opMnemonic": "matMul",
+                    "kernelFuncName": f"gemm_optimized__DenseMatrix_{init_type}",
+                    "resTypes": [matrix],
+                    "argTypes": [matrix, matrix, "bool", "bool"],
+                    "backend": "CPP",
+                    "libPath": "../../build/contrib/lde-matmul/libgemm.so",
                 }
             )
 

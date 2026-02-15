@@ -1,7 +1,6 @@
 # Benchmarks
 
 <!--toc:start-->
-
 - [Benchmarks](#benchmarks)
   - [Compilation](#compilation)
     - [GBench](#gbench)
@@ -10,7 +9,7 @@
     - [Setup](#setup)
     - [OPTIONS](#options)
     - [Pinning](#pinning)
-
+  - [Notes](#notes)
 <!--toc:end-->
 
 ## Compilation
@@ -84,6 +83,9 @@ sudo nice -n -20 taskset -c 0 ./build/contrib/microbenchmarks/bench
 # set time to ms instead of ns
 ./build/contrib/microbenchmarks/bench --benchmark_time_unit=ms
 
+# execute only benchmarks that match a regex
+./build/contrib/microbenchmarks/bench --benchmark_filter=<regex>
+
 # compare two distinct functions
 compare filters ./build/contrib/microbenchmarks/bench generic_optimized__int8_t generic_optimized_2__int8_t
 ```
@@ -106,3 +108,7 @@ sudo nice -n -20 taskset -c 0,1 perf record -g ./build/contrib/microbenchmarks/b
 ```
 
 Remember to disable SMT for this core too.
+
+## Notes
+
+- only call the `BENCHMARK_MAIN()` once

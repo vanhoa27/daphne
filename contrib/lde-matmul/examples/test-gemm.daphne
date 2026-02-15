@@ -11,9 +11,15 @@ Y = [
     2.0, 2.0, 2.0
 ](3, 3);
 
-
-S = matMul::generic_mat_mul_double(X, Y, false, false);
+S = matMul::gemm_optimized__DenseMatrix_float(X, Y, true, true);
 print(S);
 
-P = X @ Y;
-print(P);
+# 
+# 
+# S = matMul::gemm_optimized__DenseMatrix_float(X, Y, false, false);
+# print(S);
+# 
+# P = X @ Y;
+# print(P);
+
+
