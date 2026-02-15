@@ -6,6 +6,13 @@ set(CMAKE_OPTIMIZE_DEPENDENCIES 1)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
+# matrix parameters, if defined -> passthrough to c(++) for macros
+foreach(var LHS_ROWS RHS_COLS MAT_DIM MAT_COLS VEC_ROWS)
+  if(DEFINED ${var})
+    add_compile_definitions(${var}=${${var}})
+  endif()
+endforeach()
+
 
 # MLIR extra deps
 get_property(dialect_libs GLOBAL PROPERTY MLIR_DIALECT_LIBS)
