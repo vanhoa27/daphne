@@ -21,28 +21,14 @@
 #
 # -------------------------------------------------------------
 
-import numpy as np
-import pandas as pd
-
 from daphne.script_building.dag import DAGNode, OutputType
 from daphne.script_building.script import DaphneDSLScript
-from daphne.utils.consts import (
-    BINARY_OPERATIONS,
-    F32,
-    F64,
-    SI8,
-    SI32,
-    SI64,
-    TMP_PATH,
-    UI8,
-    UI32,
-    UI64,
-    VALID_INPUT_TYPES,
-    DaphneValueTypes,
-)
+from daphne.utils.consts import BINARY_OPERATIONS, TMP_PATH, VALID_INPUT_TYPES, F64, F32, SI64, SI32, SI8, UI64, UI32, UI8
 from daphne.utils.daphnelib import DaphneLib, DaphneLibResult
 from daphne.utils.helpers import create_params_string
 
+import numpy as np
+import pandas as pd
 try:
     import torch as torch
 except ImportError as e:
@@ -56,42 +42,30 @@ import ctypes
 import json
 import os
 import time
-from typing import TYPE_CHECKING, Iterable, Optional, Sequence, Union
+from typing import Dict, Iterable, Optional, Sequence, Union, TYPE_CHECKING, List
 
 if TYPE_CHECKING:
     # to avoid cyclic dependencies during runtime
     from daphne.context.daphne_context import DaphneContext
-
-
-ComputeResult = Union[
-    np.typing.NDArray, pd.DataFrame, "tf.Tensor", "torch.Tensor", float
-]
-
-
-class OperationNode(DAGNode):
-    _result_var: Optional[Union[float, np.typing.NDArray]]
-    _script: Optional[DaphneDSLScript]
+    
+class OperationNode(DAGNode):  
+    _result_var:Optional[Union[float,np.array]]
+    _script:Optional[DaphneDSLScript]
     _output_types: Optional[Iterable[VALID_INPUT_TYPES]]
-    _source_node: DAGNode | None
+    _source_node: Optional["DAGNode"]
     _brackets: bool
-    data: Optional[Union[pd.DataFrame, np.typing.NDArray]]
+    data: Optional[Union[pd.DataFrame, np.array]]
 
-    def __init__(
-        self,
-        daphne_context,
-        operation: str | None,
-        unnamed_input_nodes: Iterable[VALID_INPUT_TYPES] | None = None,
-        named_input_nodes: dict[str, VALID_INPUT_TYPES] | None = None,
-        output_type: OutputType = OutputType.MATRIX,
-        is_python_local_data: bool = False,
-        brackets: bool = False,
-        left_brackets: bool = False,
-        consumer_list: list["OperationNode"] | None = None,
-    ):
+    def __init__(self, daphne_context,operation:str, 
+                unnamed_input_nodes: Union[str, Iterable[VALID_INPUT_TYPES]]=None,
+                named_input_nodes: Dict[str, VALID_INPUT_TYPES]=None, 
+                output_type:OutputType = OutputType.MATRIX, is_python_local_data: bool = False,
+                brackets: bool = False, left_brackets: bool = False,
+                consumer_list: List['OperationNode'] = None):
         if unnamed_input_nodes is None:
             unnamed_input_nodes = []
         if named_input_nodes is None:
-            named_input_nodes = {}
+            named_input_nodes = []
         if consumer_list is None:
             self.consumer_list = []
         self.daphne_context = daphne_context
@@ -112,22 +86,12 @@ class OperationNode(DAGNode):
         for i in range(len(unnamed_input_nodes)):
             if isinstance(unnamed_input_nodes[i], OperationNode):
                 self._unnamed_input_nodes[i].consumer_list.append(self)
-
-    def update_node_in_input_list(
-        self, new_node: VALID_INPUT_TYPES, current_node: VALID_INPUT_TYPES
-    ):
+              
+    def update_node_in_input_list(self, new_node, current_node):
         current_index = self._unnamed_input_nodes.index(current_node)
         self._unnamed_input_nodes[current_index] = new_node
 
-    def compute(
-        self,
-        type="shared memory",
-        verbose=False,
-        asTensorFlow=False,
-        asPyTorch=False,
-        shape=None,
-        useIndexColumn=False,
-    ) -> ComputeResult:
+    def compute(self, type="shared memory", verbose=False, asTensorFlow=False, asPyTorch=False, shape=None, useIndexColumn=False) -> Union[np.array, pd.DataFrame, 'tf.Tensor', 'torch.Tensor', float]:
         """
         Compute function for processing the Daphne Object or operation node and returning the results.
         The function builds a DaphneDSL script from the node and its context, executes it, and processes the results
@@ -146,7 +110,7 @@ class OperationNode(DAGNode):
             - A scalar value for scalar outputs.
             - TensorFlow or PyTorch tensors if `asTensorFlow` or `asPyTorch` is set to True respectively.
         """
-
+        
         if self._result_var is None:
             if verbose:
                 start_time = time.time()
@@ -163,41 +127,34 @@ class OperationNode(DAGNode):
             self._script.clear(self)
 
             if verbose:
-                print(
-                    f"compute(): Python-side execution time of the execute() function: {(time.time() - exec_start_time):.10f} seconds"
-                )
-
-            if self._output_type == OutputType.FRAME and type == "shared memory":
+                print(f"compute(): Python-side execution time of the execute() function: {(time.time() - exec_start_time):.10f} seconds")
+            
+            if self._output_type == OutputType.FRAME and type=="shared memory":
                 if verbose:
                     dt_start_time = time.time()
 
                 daphneLibResult = DaphneLib.getResult()
-
+                
                 # Read the frame's address into a numpy array.
                 if daphneLibResult.columns is not None:
                     # Read the column labels and dtypes from the Frame's labels and dtypes directly.
-                    labels = [
-                        ctypes.cast(
-                            daphneLibResult.labels[i], ctypes.c_char_p
-                        ).value.decode()
-                        for i in range(daphneLibResult.cols)
-                    ]
-
+                    labels = [ctypes.cast(daphneLibResult.labels[i], ctypes.c_char_p).value.decode() for i in range(daphneLibResult.cols)]
+                    
                     # Create a new type representing an array of value type codes.
                     VTArray = ctypes.c_int64 * daphneLibResult.cols
-                    data: dict[str, np.typing.NDArray | None] = {
-                        label: None for label in labels
-                    }
+                    # Cast the pointer to this type and access its contents.
+                    vtcs_array = ctypes.cast(daphneLibResult.vtcs, ctypes.POINTER(VTArray)).contents
+                    # Convert the value types into numpy dtypes.
+                    dtypes = [self.getNumpyType(vtc) for vtc in vtcs_array]
+
+                    data = {label: None for label in labels}
 
                     # Using ctypes cast and numpy array view to create dictionary directly.
                     for idx in range(daphneLibResult.cols):
                         c_data_type = self.getType(daphneLibResult.vtcs[idx])
                         array_view = np.ctypeslib.as_array(
-                            ctypes.cast(
-                                daphneLibResult.columns[idx],
-                                ctypes.POINTER(c_data_type),
-                            ),
-                            shape=[daphneLibResult.rows],
+                            ctypes.cast(daphneLibResult.columns[idx], ctypes.POINTER(c_data_type)),
+                            shape=[daphneLibResult.rows]
                         )
                         label = labels[idx]
                         data[label] = array_view
@@ -214,38 +171,31 @@ class OperationNode(DAGNode):
                     # TODO When does this happen?
                     print("Error: NULL pointer access")
                     labels = []
+                    dtypes = []
                     df = pd.DataFrame()
-
+                
                 result = df
                 self.clear_tmp()
 
                 if verbose:
-                    print(
-                        f"compute(): time for Python side data transfer (Frame, shared memory): {(time.time() - dt_start_time):.10f} seconds"
-                    )
-            elif self._output_type == OutputType.FRAME and type == "files":
-                assert result is not None
+                    print(f"compute(): time for Python side data transfer (Frame, shared memory): {(time.time() - dt_start_time):.10f} seconds")
+            elif self._output_type == OutputType.FRAME and type=="files":
                 df = pd.read_csv(result)
                 with open(result + ".meta", "r") as f:
                     fmd = json.load(f)
                     df.columns = [x["label"] for x in fmd["schema"]]
                 result = df
                 self.clear_tmp()
-            elif self._output_type == OutputType.MATRIX and type == "shared memory":
+            elif self._output_type == OutputType.MATRIX and type=="shared memory":
                 daphneLibResult = DaphneLib.getResult()
                 result = np.ctypeslib.as_array(
-                    ctypes.cast(
-                        daphneLibResult.address,
-                        ctypes.POINTER(self.getType(daphneLibResult.vtc)),
-                    ),
-                    shape=[daphneLibResult.rows, daphneLibResult.cols],
+                    ctypes.cast(daphneLibResult.address, ctypes.POINTER(self.getType(daphneLibResult.vtc))),
+                    shape=[daphneLibResult.rows, daphneLibResult.cols]
                 )
                 self.clear_tmp()
-            elif self._output_type == OutputType.MATRIX and type == "files":
-                assert result is not None
-
+            elif self._output_type == OutputType.MATRIX and type=="files":
                 # Ensure string data is handled correctly
-                arr = np.genfromtxt(result, delimiter=",", dtype=None, encoding="utf-8")
+                arr = np.genfromtxt(result, delimiter=',', dtype=None, encoding='utf-8')
                 meta_file_name = result + ".meta"
                 if os.path.exists(meta_file_name):
                     with open(meta_file_name, "r") as meta_file:
@@ -260,20 +210,17 @@ class OperationNode(DAGNode):
                 # We transfer scalars back to Python by wrapping them into a 1x1 matrix.
                 daphneLibResult = DaphneLib.getResult()
                 result = np.ctypeslib.as_array(
-                    ctypes.cast(
-                        daphneLibResult.address,
-                        ctypes.POINTER(self.getType(daphneLibResult.vtc)),
-                    ),
-                    shape=[daphneLibResult.rows, daphneLibResult.cols],
+                    ctypes.cast(daphneLibResult.address, ctypes.POINTER(self.getType(daphneLibResult.vtc))),
+                    shape=[daphneLibResult.rows, daphneLibResult.cols]
                 )[0, 0]
                 self.clear_tmp()
-
+            
             # TODO asTensorFlow and asPyTorch should be mutually exclusive.
             if asTensorFlow and self._output_type == OutputType.MATRIX:
                 # This feature is only available if TensorFlow is available.
                 if isinstance(tf, ImportError):
                     raise tf
-
+                
                 if verbose:
                     tc_start_time = time.time()
 
@@ -285,14 +232,12 @@ class OperationNode(DAGNode):
                     result = tf.reshape(result, shape)
 
                 if verbose:
-                    print(
-                        f"compute(): time to convert to TensorFlow Tensor: {(time.time() - tc_start_time):.10f} seconds"
-                    )
+                    print(f"compute(): time to convert to TensorFlow Tensor: {(time.time() - tc_start_time):.10f} seconds")
             elif asPyTorch and self._output_type == OutputType.MATRIX:
                 # This feature is only available if PyTorch is available.
                 if isinstance(torch, ImportError):
                     raise torch
-
+                
                 if verbose:
                     tc_start_time = time.time()
 
@@ -304,60 +249,43 @@ class OperationNode(DAGNode):
                     result = torch.reshape(result, shape)
 
                 if verbose:
-                    print(
-                        f"compute(): time to convert to PyTorch Tensor: {(time.time() - tc_start_time):.10f} seconds"
-                    )
-
+                    print(f"compute(): time to convert to PyTorch Tensor: {(time.time() - tc_start_time):.10f} seconds")
+            
             if verbose:
-                print(
-                    f"compute(): total Python-side execution time: {(time.time() - start_time):.10f} seconds"
-                )
+                print(f"compute(): total Python-side execution time: {(time.time() - start_time):.10f} seconds")    
 
             if result is None:
                 return
             return result
 
     def clear_tmp(self):
-        for f in os.listdir(TMP_PATH):
-            os.remove(os.path.join(TMP_PATH, f))
+       for f in os.listdir(TMP_PATH):
+          os.remove(os.path.join(TMP_PATH, f))
 
-    def code_line(
-        self,
-        var_name: str,
-        unnamed_input_vars: Sequence[str],
-        named_input_vars: dict[str, str],
-    ) -> str:
+    def code_line(self, var_name: str, unnamed_input_vars: Sequence[str], named_input_vars: Dict[str, str])->str:
         if self._left_brackets:
             line_1 = f'{unnamed_input_vars[0]}[{",".join(unnamed_input_vars[2:])}] = {unnamed_input_vars[1]};'
-            line_2 = f"{var_name} = {unnamed_input_vars[0]};"
+            line_2 = f'{var_name} = {unnamed_input_vars[0]};'
             return line_1 + "\n" + line_2
         if self._brackets:
             return f'{var_name}={unnamed_input_vars[0]}[{",".join(unnamed_input_vars[1:])}];'
         if self.operation in BINARY_OPERATIONS:
-            assert (
-                len(named_input_vars) == 0
-            ), "named parameters can not be used with binary operations"
-            assert (
-                len(unnamed_input_vars) == 2
-            ), "Binary operations need exactly two input variables"
-            return f"{var_name}={unnamed_input_vars[0]} {self.operation} {unnamed_input_vars[1]};"
+            assert len(
+                named_input_vars) == 0, 'named parameters can not be used with binary operations'
+            assert len(unnamed_input_vars)==2, 'Binary operations need exactly two input variables'
+            return f'{var_name}={unnamed_input_vars[0]} {self.operation} {unnamed_input_vars[1]};'
         if self.operation == "ifElse":
-            assert (
-                len(named_input_vars) == 0
-            ), "named parameters can not be used with ifElse operation"
-            assert (
-                len(unnamed_input_vars) == 3
-            ), "ifElse operation needs exactly three input variables"
-            return f"{var_name}={unnamed_input_vars[0]} ? {unnamed_input_vars[1]} : {unnamed_input_vars[2]};"
-        inputs_comma_sep = create_params_string(
-            unnamed_input_vars, named_input_vars
-        ).format(file_name=var_name)
+            assert len(
+                named_input_vars) == 0, 'named parameters can not be used with ifElse operation'
+            assert len(unnamed_input_vars)==3, 'ifElse operation needs exactly three input variables'
+            return f'{var_name}={unnamed_input_vars[0]} ? {unnamed_input_vars[1]} : {unnamed_input_vars[2]};'
+        inputs_comma_sep = create_params_string(unnamed_input_vars, named_input_vars).format(file_name=var_name)
         if self.output_type == OutputType.NONE:
-            return f"{self.operation}({inputs_comma_sep});"
+            return f'{self.operation}({inputs_comma_sep});'
         else:
-            return f"{var_name}={self.operation}({inputs_comma_sep});"
+            return f'{var_name}={self.operation}({inputs_comma_sep});'
 
-    def getType(self, vtc: DaphneValueTypes):
+    def getType(self, vtc):
         if vtc == F64:
             return ctypes.c_double
         elif vtc == F32:
@@ -376,8 +304,8 @@ class OperationNode(DAGNode):
             return ctypes.c_uint8
         else:
             raise RuntimeError(f"unknown value type code: {vtc}")
-
-    def getNumpyType(self, vtc: DaphneValueTypes):
+    
+    def getNumpyType(self, vtc):
         """Convert DAPHNE value type to numpy dtype."""
         if vtc == F64:
             return np.float64

@@ -23,11 +23,7 @@
 
 from abc import ABC
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Union
-
-if TYPE_CHECKING:
-    from .script import DaphneDSLScript
-
+from typing import TYPE_CHECKING, Any, Dict, Sequence, Union, Optional
 
 class OutputType(Enum):
     MATRIX = auto()
@@ -36,26 +32,20 @@ class OutputType(Enum):
     FRAME = auto()
     MULTI_RETURN = auto()
 
-
 class DAGNode(ABC):
-    _unnamed_input_nodes: list[Union["DAGNode", str, int, float, bool]]
-    _named_input_nodes: Dict[str, Union["DAGNode", str, int, float, bool]]
-    _named_output_nodes: Dict[str, Union["DAGNode", str, int, float, bool]]
+    _unnamed_input_nodes: Sequence[Union['DAGNode', str, int, float, bool]]
+    _named_input_nodes:Dict[str, Union['DAGNode', str, int, float, bool]]
+    _named_output_nodes:Dict[str, Union['DAGNode', str, int, float, bool]]
     _source_node: Optional["DAGNode"]
     _output_type: OutputType
-    _script: Union["DaphneDSLScript", None]
+    _script: Optional["DaphneDSLScript"]
     _is_python_local_data: bool
     _daphnedsl_name: str
 
-    def compute(self) -> Any:
+    def compute() -> Any:
         raise NotImplementedError
 
-    def code_line(
-        self,
-        var_name: str,
-        unnamed_input_vars: Sequence[str],
-        named_input_vars: Dict[str, str],
-    ) -> str:
+    def code_line(self, var_name:str, unnamed_input_vars:Sequence[str],named_input_vars:Dict[str,str])->str:
         raise NotImplementedError
 
     @property

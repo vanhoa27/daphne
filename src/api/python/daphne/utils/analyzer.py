@@ -14,9 +14,7 @@
 
 import inspect
 from typing import Callable, get_type_hints
-
 from daphne.operator.operation_node import OperationNode
-
 
 def get_outer_scope_variables(function: Callable):
     free_vars = inspect.getclosurevars(function).nonlocals
@@ -30,10 +28,8 @@ def get_outer_scope_variables(function: Callable):
 
     return {**free_vars, **globals}
 
-
 def get_number_argument(function: Callable):
     return function.__code__.co_argcount
-
 
 def get_argument_types(function: Callable):
     arguments = inspect.signature(function).parameters

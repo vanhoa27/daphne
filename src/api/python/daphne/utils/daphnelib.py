@@ -15,7 +15,7 @@
 import ctypes
 import os
 
-from daphne.utils.consts import DAPHNELIB_FILENAME, PROTOTYPE_PATH
+from daphne.utils.consts import PROTOTYPE_PATH, DAPHNELIB_FILENAME
 
 
 # Python representation of the struct DaphneLibResult.
