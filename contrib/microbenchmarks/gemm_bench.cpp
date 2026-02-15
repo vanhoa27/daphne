@@ -16,6 +16,14 @@
     INSTANTIATE_BENCH(float, FUNC)                                                                                     \
     INSTANTIATE_BENCH(double, FUNC)
 
+#define INSTANTIATE_BENCH(TYPE, FUNC)                                                                                  \
+    BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, FUNC##__##TYPE, TYPE)(benchmark::State & st) {                            \
+        for (auto _ : st) {                                                                                            \
+            FUNC<TYPE>(this->res, this->lhs, this->rhs);                                                               \
+        }                                                                                                              \
+    }                                                                                                                  \
+    BENCHMARK_REGISTER_F(GemmFixture, FUNC##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
+
 #define LHS_ROWS 1024
 #define RHS_COLS 1024
 
