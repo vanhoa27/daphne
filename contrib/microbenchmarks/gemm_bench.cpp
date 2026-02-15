@@ -59,6 +59,8 @@ template <typename VT> class GemmFixture : public benchmark::Fixture {
         } else {
             label = std::format("matrix:{}:{}", LHS_ROWS, RHS_COLS);
         }
+
+        state.SetLabel(label);
     }
     void TearDown(::benchmark::State &state) override {}
 };
