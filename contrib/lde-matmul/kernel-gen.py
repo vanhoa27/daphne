@@ -4,11 +4,6 @@ import click
 
 @click.command()
 @click.option(
-    "--manifest-input",
-    type=click.File("r"),
-    help="base file to expand",
-)
-@click.option(
     "--types",
     help="types to specialize kernels for",
     default=(
@@ -26,7 +21,7 @@ import click
 @click.option(
     "--operation",
     help="type of operation to generate the kernels for",
-    default=("gemv", "syrk"),
+    default=("gemv", "syrk", "gemm"),
     multiple=True,
 )
 @click.option(
@@ -43,14 +38,12 @@ def generate(
     types: tuple[str],
     operation: list[str],
     path: str,
-    manifest_input,
     manifest_output,
 ):
     """generate manifest entries for kernels"""
 
-    manifest = json.load(manifest_input)
+    manifest = []
 
-    # syrk
     for init_type in types:
         matrix = f"DenseMatrix<{init_type}>"
         if "syrk" in operation:
@@ -87,7 +80,6 @@ def generate(
                 }
             )
 
-    # TODO: gemv (the type coverage between syrk and gemv is not the same so elided here)
     json.dump(manifest, manifest_output, indent=4, sort_keys=True)
     manifest_output.close()
 
