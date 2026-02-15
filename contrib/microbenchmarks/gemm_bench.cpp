@@ -24,8 +24,13 @@
     }                                                                                                                  \
     BENCHMARK_REGISTER_F(GemmFixture, FUNC##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
 
+#ifndef LHS_ROWS
 #define LHS_ROWS 1024
+#endif
+
+#ifndef RHS_COLS
 #define RHS_COLS 1024
+#endif
 
 template <typename VT> class GemmFixture : public benchmark::Fixture {
   public:
@@ -45,6 +50,14 @@ template <typename VT> class GemmFixture : public benchmark::Fixture {
                 lhs_values[rows * lhs_skip + cols] = rand() % 101;
                 rhs_values[rows * rhs_skip + cols] = rand() % 101;
             }
+        }
+
+        std::string label;
+        const char *slurm_jobid = std::getenv("SLURM_JOBID");
+        if (slurm_jobid != nullptr) {
+            label = std::format("matrix:{}:{};job={}", LHS_ROWS, RHS_COLS, slurm_jobid);
+        } else {
+            label = std::format("matrix:{}:{}", LHS_ROWS, RHS_COLS);
         }
     }
     void TearDown(::benchmark::State &state) override {}
