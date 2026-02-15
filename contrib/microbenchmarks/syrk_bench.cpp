@@ -29,20 +29,14 @@ template <typename VT, const size_t DIM> class SyrkFixture : public benchmark::F
     DenseMatrix<VT> *mat = DataObjectFactory::create<DenseMatrix<VT>>(DIM, DIM, true);
 
     void SetUp(::benchmark::State &state) override {
-        auto res_values = res->getValues();
-        auto res_skip = res->getRowSkip();
-
         auto mat_values = mat->getValues();
         auto mat_skip = res->getRowSkip();
 
         srand(4); // chosen by fair dice roll, guaranteed to be random
 
         // we only generate numbers between 0 and 100
-        for (size_t rows{0}; rows < MAT_DIM; ++rows) {
-            for (size_t cols{0}; cols < MAT_DIM; ++cols) {
-                res_values[rows * res_skip + cols] = rand() % 101;
-            }
-            for (size_t mat_cols{0}; mat_cols < MAT_DIM; ++mat_cols) {
+        for (size_t rows{0}; rows < DIM; ++rows) {
+            for (size_t mat_cols{0}; mat_cols < DIM; ++mat_cols) {
                 mat_values[rows * mat_skip + mat_cols] = rand() % 101;
             }
         }

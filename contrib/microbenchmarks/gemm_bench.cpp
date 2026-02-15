@@ -26,11 +26,9 @@ template <typename VT> class GemmFixture : public benchmark::Fixture {
     DenseMatrix<VT> *rhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
 
     void SetUp(::benchmark::State &state) override {
-        auto res_values = res->getValues();
         auto lhs_values = lhs->getValues();
         auto rhs_values = rhs->getValues();
 
-        auto res_skip = res->getRowSkip();
         auto lhs_skip = lhs->getRowSkip();
         auto rhs_skip = rhs->getRowSkip();
 
@@ -41,17 +39,7 @@ template <typename VT> class GemmFixture : public benchmark::Fixture {
             }
         }
     }
-    void TearDown(::benchmark::State &state) override {
-        // auto res_values = res->getValues();
-        // auto res_skip = res->getRowSkip();
-        // for (size_t rows{0}; rows < VEC_ROWS; ++rows) {
-        //     for (size_t cols{0}; cols < 1; ++cols) {
-        //         VT tmp = res_values[rows * res_skip + cols];
-        //         std::cout << tmp << ", ";
-        //     }
-        //     std::cout << '\n';
-        // }
-    }
+    void TearDown(::benchmark::State &state) override {}
 };
 
 BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NN__float, float)(benchmark::State &st) {
@@ -131,7 +119,6 @@ BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__double, double)(bench
     }
 }
 BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TN__double)->Repetitions(10)->MinWarmUpTime(10.0);
-
 
 BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__float, float)(benchmark::State &st) {
     for (auto _ : st) {
