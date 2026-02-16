@@ -21,6 +21,7 @@
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DataObjectFactory.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
+#include <omp.h> // TODO: link
 
 #include <cblas.h>
 
@@ -45,7 +46,7 @@ template <class DTRes, class DTMat, class DTVec> void gemv(DTRes *&res, const DT
 // ****************************************************************************
 
 // ----------------------------------------------------------------------------
-// DenseMatrix <- DenseMatrix
+// DenseMatrix <- DenseMatrix @ DenseMatrix (vector)
 // ----------------------------------------------------------------------------
 
 template <> struct Gemv<DenseMatrix<double>, DenseMatrix<double>, DenseMatrix<double>> {
@@ -75,6 +76,67 @@ template <> struct Gemv<DenseMatrix<float>, DenseMatrix<float>, DenseMatrix<floa
                     vec->getValues(), vec->getRowSkip(), 0.0, res->getValues(), res->getRowSkip());
     }
 };
+
+template <typename RT, typename MT, typename VT>
+struct Gemv<DenseMatrix<RT>, DenseMatrix<MT>, DenseMatrix<VT>> {
+    static void apply(DenseMatrix<RT> *&res, const DenseMatrix<MT> *lhs, const DenseMatrix<VT> *rhs, DCTX(ctx)) {
+        const size_t lhs_nr_row = lhs->getNumRows();
+        const size_t lhs_nr_col = lhs->getNumCols();
+        const size_t rhs_nr_row = rhs->getNumRows();
+        const size_t rhs_nr_col = rhs->getNumCols();
+
+        if (rhs_nr_col != 1)
+            throw std::runtime_error(std::format("Rhs is not a vec: x[{}x{}]", rhs_nr_row, rhs_nr_col));
+
+        // normally we would check nr of col of matrix == nr of row of vector
+        // as we transpose we need to check: nr of row of matrix == nr of row of vector
+        if (lhs_nr_row != rhs_nr_row)
+            throw std::runtime_error(
+                std::format("Gemv[A @ x] - #cols of matrix and #rows of vector must be the: matrix[{}x{}], vec[{}x{}]",
+                            lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col));
+
+        if (res == nullptr)
+            res = DataObjectFactory::create<DenseMatrix<RT>>(lhs_nr_col, 1, true);
+
+        ctx->logger->info("gemv_optimized(A[{},{}], x[{},{}])", lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col);
+
+        const MT *mat_values = mat->getValues();
+        const size_t mat_skip = mat->getRowSkip();
+
+        const VT *vec_values = vec->getValues();
+
+        RT *res_values = res->getValues();
+
+        const size_t num_rows = lhs_nr_row;
+        const size_t num_cols = lhs_nr_col;
+
+        // As we unroll the loop manually (which helps the compilers autovectorizer) we have a tail. Here we compute the size of the tail
+        const size_t mat_col_vec_max = num_cols - (num_cols % 4);
+
+        // As the matrix is transposed we load -> fma -> store each column of the result vector, if the matrix was not transposed we could accumulate in a single register
+#pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
+        for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
+            const VT vv = vec_values[mat_row];
+            for (size_t mat_col = 0; mat_col < mat_col_vec_max; mat_col += 4) {
+                res_values[mat_col] += mat_values[mat_row * mat_skip + mat_col] * vv;
+                res_values[mat_col + 1] += mat_values[mat_row * mat_skip + mat_col + 1] * vv;
+                res_values[mat_col + 2] += mat_values[mat_row * mat_skip + mat_col + 2] * vv;
+                res_values[mat_col + 3] += mat_values[mat_row * mat_skip + mat_col + 3] * vv;
+            }
+
+
+            // Tail
+            for (size_t mat_col_remaining = mat_col_vec_max; mat_col_remaining < num_cols; ++mat_col_remaining) {
+                res_values[mat_col_remaining] += mat_values[mat_row * mat_skip + mat_col_remaining] * vv;
+            }
+        }
+};
+
+
+
+// ----------------------------------------------------------------------------
+// DenseMatrix <- CSRMatrix @ DenseMatrix (vector)
+// ----------------------------------------------------------------------------
 
 template <typename VT> struct Gemv<DenseMatrix<VT>, CSRMatrix<VT>, DenseMatrix<VT>> {
     static void apply(DenseMatrix<VT> *&res, const CSRMatrix<VT> *mat, const DenseMatrix<VT> *vec, DCTX(ctx)) {
