@@ -20,6 +20,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
+# add abseil
+find_package(absl REQUIRED)
+
+# add openMP
+find_package(OpenMP REQUIRED)
+
+
 # The library of pre-compiled CUDA kernels
 if(USE_CUDA AND CMAKE_CUDA_COMPILER)
     set(CMAKE_CUDA_STANDARD 20)
@@ -126,6 +133,9 @@ endif()
 
 list(APPEND LIBS DaphneMetaDataParser MLIRDaphne MLIRDaphneTransforms)
 list(APPEND LIBS Eigen3::Eigen Arrow::arrow_shared Parquet::parquet_shared)
+list(APPEND LIBS absl::flat_hash_map)
+list(APPEND LIBS OpenMP::OpenMP_CXX)
+
 
 if(USE_PAPI)
     find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
