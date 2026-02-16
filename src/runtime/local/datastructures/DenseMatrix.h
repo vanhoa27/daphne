@@ -183,6 +183,7 @@ template <typename ValueType> class DenseMatrix : public Matrix<ValueType> {
 
   public:
     template <typename NewValueType> using WithValueType = DenseMatrix<NewValueType>;
+    using value_type = ValueType;
 
     static std::string getName() { return "DenseMatrix"; }
 
