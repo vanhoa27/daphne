@@ -76,7 +76,6 @@ inline void packPanelLhs(const VT *lhs, VT *lhsBlockPacked, const size_t mr, con
  * @tparam MR Register-block width.
  */
 template <class VT, bool TransA, size_t MR>
-#pragma omp for
 inline void packBlockLhs(const VT *lhs, VT *blockA_packed, const size_t mc, const size_t kc, const size_t lda) {
 #ifdef MIMD_MACRO_KERNEL_LOOP
 #pragma omp parallel for
