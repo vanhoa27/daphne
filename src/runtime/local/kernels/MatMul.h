@@ -47,6 +47,13 @@ void matMul(DTRes *&res, const DTLhs *lhs, const DTRhs *rhs, bool transa, bool t
     MatMul<DTRes, DTLhs, DTRhs>::apply(res, lhs, rhs, transa, transb, ctx);
 }
 
+
+// pre-declare function in header so that we can separately test Gemm, w.o. having to test 
+// launch_dot and launch_gemv
+template <typename T>
+void launch_gemm(bool transa, bool transb, const int32_t m, const int32_t n, const int32_t k, const T alpha, const T *A,
+                 int32_t lda, const T *B, int32_t ldb, const T beta, T *C, int32_t ldc);
+
 // ----------------------------------------------------------------------------
 // DenseMatrix <- CSRMatrix, DenseMatrix
 // ----------------------------------------------------------------------------

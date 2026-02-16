@@ -171,97 +171,6 @@ template <>
                 A, lda, B, ldb, beta, C, ldc);
 }
 
-// TODO: maybe remove, the generic blis default should now be much faster for integer types than eigen
-// template <>
-// [[maybe_unused]] void launch_gemm<int32_t>(bool transa, bool transb, const int32_t m, const int32_t n, const int32_t
-// k,
-//                                            const int32_t alpha, const int32_t *A, int32_t lda, const int32_t *B,
-//                                            int32_t ldb, const int32_t beta, int32_t *C, int32_t ldc) {
-//
-//     if (transa && transb) {
-//         auto eigenA = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           A, k, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
-//                           .transpose();
-//         auto eigenB = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           B, n, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb))
-//                           .transpose();
-//         auto eigenC = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, n, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//
-//     } else if (transa) {
-//         auto eigenA = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           A, k, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
-//                           .transpose();
-//         auto eigenB = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             B, n, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb));
-//         auto eigenC = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, n, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//     } else if (transb) {
-//         auto eigenA = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             A, m, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
-//         auto eigenB = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           B, n, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb))
-//                           .transpose();
-//         auto eigenC = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//     } else {
-//         auto eigenA = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             A, m, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
-//         auto eigenB = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             B, k, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb));
-//         auto eigenC = Eigen::Matrix<int32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//     }
-// }
-//
-// template <>
-// [[maybe_unused]] void launch_gemm<int64_t>(bool transa, bool transb, const int32_t m, const int32_t n, const int32_t
-// k,
-//                                            const int64_t alpha, const int64_t *A, int32_t lda, const int64_t *B,
-//                                            int32_t ldb, const int64_t beta, int64_t *C, int32_t ldc) {
-//     if (transa && transb) {
-//         auto eigenA = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           A, k, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
-//                           .transpose();
-//         auto eigenB = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           B, n, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb))
-//                           .transpose();
-//         auto eigenC = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, n, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//
-//     } else if (transa) {
-//         auto eigenA = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           A, k, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
-//                           .transpose();
-//         auto eigenB = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             B, n, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb));
-//         auto eigenC = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, n, m, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//     } else if (transb) {
-//         auto eigenA = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             A, m, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
-//         auto eigenB = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//                           B, n, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb))
-//                           .transpose();
-//         auto eigenC = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//     } else {
-//         auto eigenA = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             A, m, k, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
-//         auto eigenB = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             B, k, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldb));
-//         auto eigenC = Eigen::Matrix<int64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
-//             C, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, ldc));
-//         eigenC.noalias() = eigenA * eigenB;
-//     }
-// }
 
 template <typename VT>
 void MatMul<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
@@ -311,3 +220,15 @@ template struct MatMul<DenseMatrix<float>, DenseMatrix<float>, DenseMatrix<float
 template struct MatMul<DenseMatrix<double>, DenseMatrix<double>, DenseMatrix<double>>;
 template struct MatMul<DenseMatrix<int32_t>, DenseMatrix<int32_t>, DenseMatrix<int32_t>>;
 template struct MatMul<DenseMatrix<int64_t>, DenseMatrix<int64_t>, DenseMatrix<int64_t>>;
+
+// explicit instantiation as a workaround to selectively tests launch_gemm
+// w.o. having to define new datatypes instances for launch_dot, launch_gemv
+// since both they are tested the function MatMul
+template void launch_gemm<int8_t>(bool, bool, int32_t, int32_t, int32_t, int8_t, const int8_t*, int32_t, const int8_t*, int32_t, int8_t, int8_t*, int32_t);
+template void launch_gemm<int16_t>(bool, bool, int32_t, int32_t, int32_t, int16_t, const int16_t*, int32_t, const int16_t*, int32_t, int16_t, int16_t*, int32_t);
+template void launch_gemm<int32_t>(bool, bool, int32_t, int32_t, int32_t, int32_t, const int32_t*, int32_t, const int32_t*, int32_t, int32_t, int32_t*, int32_t);
+template void launch_gemm<int64_t>(bool, bool, int32_t, int32_t, int32_t, int64_t, const int64_t*, int32_t, const int64_t*, int32_t, int64_t, int64_t*, int32_t);
+template void launch_gemm<uint8_t>(bool, bool, int32_t, int32_t, int32_t, uint8_t, const uint8_t*, int32_t, const uint8_t*, int32_t, uint8_t, uint8_t*, int32_t);
+template void launch_gemm<uint16_t>(bool, bool, int32_t, int32_t, int32_t, uint16_t, const uint16_t*, int32_t, const uint16_t*, int32_t, uint16_t, uint16_t*, int32_t);
+template void launch_gemm<uint32_t>(bool, bool, int32_t, int32_t, int32_t, uint32_t, const uint32_t*, int32_t, const uint32_t*, int32_t, uint32_t, uint32_t*, int32_t);
+template void launch_gemm<uint64_t>(bool, bool, int32_t, int32_t, int32_t, uint64_t, const uint64_t*, int32_t, const uint64_t*, int32_t, uint64_t, uint64_t*, int32_t);
