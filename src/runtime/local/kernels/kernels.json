@@ -5017,6 +5017,146 @@
                         ["DenseMatrix", "float"],
                         ["CSRMatrix", "float"],
                         ["DenseMatrix", "float"]
+                    ],
+                    [
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int32_t"],
+                        ["DenseMatrix", "int64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int64_t"],
+                        ["DenseMatrix", "int32_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint32_t"]
                     ]
                 ]
             }
