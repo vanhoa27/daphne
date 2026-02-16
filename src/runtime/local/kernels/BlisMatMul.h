@@ -1,5 +1,7 @@
 #pragma once
 
+// #define MIMD_MACRO_KERNEL_LOOP
+
 #include <algorithm>
 #include <omp.h>
 
