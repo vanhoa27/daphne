@@ -3607,9 +3607,9 @@
                         ["DenseMatrix", "int8_t"]
                     ],
                     [
-                        ["DenseMatrix", "uin82_t"],
-                        ["DenseMatrix", "uin82_t"],
-                        ["DenseMatrix", "uin82_t"]
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint8_t"],
+                        ["DenseMatrix", "uint8_t"]
                     ],
                     [
                         ["DenseMatrix", "int32_t"],
