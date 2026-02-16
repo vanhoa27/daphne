@@ -15,6 +15,7 @@
  */
 
 #include "MatMul.h"
+#include "BlisMatMul.h"
 
 #include <Eigen/Dense>
 #include <Eigen/src/Core/util/Constants.h>
@@ -138,7 +139,21 @@ void launch_gemv(bool transa, bool transb, size_t m, size_t n, const int64_t alp
 // ****************************************************************************
 template <typename T>
 void launch_gemm(bool transa, bool transb, const int32_t m, const int32_t n, const int32_t k, const T alpha, const T *A,
-                 int32_t lda, const T *B, int32_t ldb, const T beta, T *C, int32_t ldc);
+                 int32_t lda, const T *B, int32_t ldb, const T beta, T *C, int32_t ldc) {
+
+    [[maybe_unused]] beta;
+    [[maybe_unused]] alpha;
+
+    if (!transa && !transb) {
+        genericMatMulKernel<VT, false, false>(m, n, k, C, A, B, lda, ldb, ldc);
+    } else if (!transa && transb) {
+        genericMatMulKernel<VT, false, true>(m, n, k, C, A, B, lda, ldb, ldc);
+    } else if (transa && !transb) {
+        genericMatMulKernel<VT, true, false>(m, n, k, C, A, B, lda, ldb, ldc);
+    } else {
+        genericMatMulKernel<VT, true, true>(m, n, k, C, A, B, lda, ldb, ldc);
+    }
+}
 
 template <>
 [[maybe_unused]] void launch_gemm<float>(bool transa, bool transb, const int32_t m, const int32_t n, const int32_t k,
