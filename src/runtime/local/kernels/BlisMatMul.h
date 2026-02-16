@@ -69,7 +69,6 @@ inline void packPanelLhs(const VT *lhs, VT *lhsBlockPacked, const size_t mr, con
         }
 
         // zero pad the rest to avoid reading of garbage values when unaligned
-#pragma GCC unroll(MR)
         for (size_t j = mr; j < MR; ++j) {
             dst[j] = 0;
         }
@@ -124,7 +123,6 @@ inline void packPanelRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nr, con
                 dst[j] = rhs[p * ldb + j];
             }
         }
-#pragma GCC unroll(NR)
         for (size_t j = nr; j < NR; j++) {
             dst[j] = 0;
         }
@@ -165,9 +163,7 @@ inline void packBlockRhs(const VT *rhs, VT *rhsBlockPacked, const size_t nc, con
  */
 template <class VT, size_t MR, size_t NR>
 inline void zeroMicroBlock(VT *ResMR_NR, const size_t mr, const size_t nr, const size_t ldc) {
-#pragma GCC unroll(MR)
     for (size_t i = 0; i < mr; ++i) {
-#pragma GCC unroll(NR)
         for (size_t j = 0; j < nr; ++j) {
             ResMR_NR[i * ldc + j] = 0;
         }
@@ -185,9 +181,7 @@ void microKernel(VT *ResMR_NR, const VT *LhsBlockPacked, const VT *RhsBlockPacke
     std::array<VT, MR> lhsRegs;
 
     // we use unroll to force autovectorization for contstants
-#pragma GCC unroll(MR)
     for (size_t i = 0; i < MR; ++i) {
-#pragma GCC unroll(NR)
         for (size_t j = 0; j < NR; ++j) {
             accRegs[i * NR + j] = 0;
         }
@@ -195,25 +189,19 @@ void microKernel(VT *ResMR_NR, const VT *LhsBlockPacked, const VT *RhsBlockPacke
 
     // accumulate dot products in registers
     for (size_t p = 0; p < kc; ++p) {
-#pragma GCC unroll(MR)
         for (size_t i = 0; i < MR; ++i) {
             lhsRegs[i] = LhsBlockPacked[p * MR + i];
         }
 
-#pragma GCC unroll(NR)
         for (size_t j = 0; j < NR; ++j) {
-
-#pragma GCC unroll(MR)
             for (size_t i = 0; i < MR; ++i) {
                 accRegs[i * NR + j] += lhsRegs[i] * RhsBlockPacked[p * NR + j];
             }
         }
     }
 
-// store the acc into the res micro-tile
-#pragma GCC unroll(MR)
+    // store the acc into the res micro-tile
     for (size_t i = 0; i < mr; ++i) {
-#pragma GCC unroll(NR)
         for (size_t j = 0; j < nr; ++j) {
             ResMR_NR[i * ldc + j] += accRegs[i * NR + j];
         }
