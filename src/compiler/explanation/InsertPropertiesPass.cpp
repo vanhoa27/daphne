@@ -25,7 +25,7 @@
 #include <mlir/IR/Value.h>
 #include <mlir/IR/Visitors.h>
 #include <mlir/Pass/Pass.h>
-#include <nlohmannjson/json.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <fstream>
