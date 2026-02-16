@@ -3,6 +3,7 @@
 #include <iostream>
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
+#include "blis_syrk.hpp"
 
 // ****************************************************************************
 // Struct for partial template specialization
@@ -25,41 +26,21 @@ template <typename VT> struct SyrkOptimized<DenseMatrix<VT>> {
     static void apply(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, DCTX(ctx)) {
         const size_t numRows = arg->getNumRows();
         const size_t numCols = arg->getNumCols();
-        const size_t resDim = transLeft ? numCols : numRows;
-        const size_t innerDim = transLeft ? numRows : numCols;
+        const size_t n = transLeft ? numCols : numRows;
+        const size_t k = transLeft ? numRows : numCols;
 
         if (res == nullptr)
-            res = DataObjectFactory::create<DenseMatrix<VT>>(resDim, resDim, false);
+            res = DataObjectFactory::create<DenseMatrix<VT>>(n, n, false);
 
-        if (!transLeft)
-            throw std::runtime_error("transLeft == false, not implemented yet");
+        auto *valuesRes = res->getValues();
+        const auto *valuesArg = arg->getValues();
 
-        const VT *values = arg->getValues();
-        const size_t row_skip = arg->getRowSkip();
+        const size_t lda = arg->getRowSkip();
+        const size_t ldc = res->getRowSkip();
 
-        VT *res_values = res->getValues();
-        const size_t res_skip = res->getRowSkip();
-
-        ctx->logger->info("syrk(A[{},{}], {})", numRows, numCols, transLeft);
-
-        // A @ t(A), a x b @ b x a > a a
-        for (size_t i = 0; i < resDim; i++) {
-            for (size_t j = 0; j < resDim; j++) {
-                VT sum = 0;
-
-                // plan for SIMD
-                // acc - 8xf32 -> __m256 < fill with zero (splat)
-                // for i, j in star(range(rows), range(rows)):
-                //     for col in range(cols, step=8):
-                //         acc += arg[i][col:col+8] * arg[j][col:col+8]
-
-                for (size_t row = 0; row < innerDim; row++) {
-                    // _mm256_add_ps
-                    sum += values[row * row_skip + i] * values[row * row_skip + j];
-                }
-
-                res_values[res_skip * i + j] = sum;
-            }
-        }
+        if (transLeft) // t(A) @ A
+            generic_syrk<VT, true>(valuesRes, valuesArg, n, k, lda, ldc);
+        else // A @ t(A)
+            generic_syrk<VT, false>(valuesRes, valuesArg, n, k, lda, ldc);
     }
 };
