@@ -3602,14 +3602,34 @@
                 "name": ["CPP"],
                 "instantiations": [
                     [
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int8_t"],
+                        ["DenseMatrix", "int8_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uin82_t"],
+                        ["DenseMatrix", "uin82_t"],
+                        ["DenseMatrix", "uin82_t"]
+                    ],
+                    [
                         ["DenseMatrix", "int32_t"],
                         ["DenseMatrix", "int32_t"],
                         ["DenseMatrix", "int32_t"]
                     ],
                     [
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint32_t"],
+                        ["DenseMatrix", "uint32_t"]
+                    ],
+                    [
                         ["DenseMatrix", "int64_t"],
                         ["DenseMatrix", "int64_t"],
                         ["DenseMatrix", "int64_t"]
+                    ],
+                    [
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint64_t"],
+                        ["DenseMatrix", "uint64_t"]
                     ],
                     [
                         ["DenseMatrix", "double"],
