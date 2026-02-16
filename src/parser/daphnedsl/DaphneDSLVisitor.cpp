@@ -43,6 +43,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <any>
 #include <filesystem>
 
 // ****************************************************************************
@@ -742,7 +743,7 @@ antlrcpp::Any DaphneDSLVisitor::visitArgExpr(DaphneDSLGrammarParser::ArgExprCont
                                           "invalid literal value for argument '" + arg + "': " + argValue);
     }
 
-    mlir::Value lit = std::any_cast<mlir::Value>(visitLiteral(literalCtx));
+    mlir::Value lit = visitLiteral(literalCtx).as<mlir::Value>();
     if (!hasMinus)
         return lit;
     else
