@@ -54,15 +54,11 @@ template <typename VT> struct Syrk<DenseMatrix<VT>, DenseMatrix<VT>> {
     static void apply(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, DCTX(ctx)) {
         const size_t numRows = arg->getNumRows();
         const size_t numCols = arg->getNumCols();
-        const size_t resDim = transLeft ? numCols : numRows;
-
         const size_t n = transLeft ? numCols : numRows;
         const size_t k = transLeft ? numRows : numCols;
 
         if (res == nullptr)
-            res = DataObjectFactory::create<DenseMatrix<VT>>(resDim, resDim, false);
-
-        ctx->logger->info("syrk(A[{},{}], {})", numRows, numCols, transLeft);
+            res = DataObjectFactory::create<DenseMatrix<VT>>(n, n, false);
 
         auto *valuesRes = res->getValues();
         const auto *valuesArg = arg->getValues();
@@ -77,49 +73,49 @@ template <typename VT> struct Syrk<DenseMatrix<VT>, DenseMatrix<VT>> {
     }
 };
 
-// template <> struct Syrk<DenseMatrix<double>, DenseMatrix<double>> {
-//     static void apply(DenseMatrix<double> *&res, const DenseMatrix<double> *arg, bool transLeft, DCTX(ctx)) {
-//         const size_t numRows = arg->getNumRows();
-//         const size_t numCols = arg->getNumCols();
-//
-//         size_t n = transLeft ? numCols : numRows;
-//         size_t k = transLeft ? numRows : numCols;
-//
-//         if (res == nullptr)
-//             res = DataObjectFactory::create<DenseMatrix<double>>(n, n, false);
-//
-//         cblas_dsyrk(CblasRowMajor, CblasUpper, transLeft ? CblasTrans : CblasNoTrans, n, k, 1.0, arg->getValues(),
-//                     arg->getRowSkip(), 0.0, res->getValues(), res->getRowSkip());
-//
-//         for (auto r = 0u; r < n; ++r) {
-//             for (auto c = r + 1; c < n; ++c) {
-//                 res->set(c, r, res->get(r, c));
-//             }
-//         }
-//     }
-// };
-//
-// template <> struct Syrk<DenseMatrix<float>, DenseMatrix<float>> {
-//     static void apply(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, DCTX(ctx)) {
-//         const size_t numRows = arg->getNumRows();
-//         const size_t numCols = arg->getNumCols();
-//
-//         size_t n = transLeft ? numCols : numRows;
-//         size_t k = transLeft ? numRows : numCols;
-//
-//         if (res == nullptr)
-//             res = DataObjectFactory::create<DenseMatrix<float>>(n, n, false);
-//
-//         cblas_ssyrk(CblasRowMajor, CblasUpper, transLeft ? CblasTrans : CblasNoTrans, n, k, 1.0, arg->getValues(),
-//                     arg->getRowSkip(), 0.0, res->getValues(), res->getRowSkip());
-//
-//         for (auto r = 0u; r < n; ++r) {
-//             for (auto c = r + 1; c < n; ++c) {
-//                 res->set(c, r, res->get(r, c));
-//             }
-//         }
-//     }
-// };
+template <> struct Syrk<DenseMatrix<double>, DenseMatrix<double>> {
+    static void apply(DenseMatrix<double> *&res, const DenseMatrix<double> *arg, bool transLeft, DCTX(ctx)) {
+        const size_t numRows = arg->getNumRows();
+        const size_t numCols = arg->getNumCols();
+
+        size_t n = transLeft ? numCols : numRows;
+        size_t k = transLeft ? numRows : numCols;
+
+        if (res == nullptr)
+            res = DataObjectFactory::create<DenseMatrix<double>>(n, n, false);
+
+        cblas_dsyrk(CblasRowMajor, CblasUpper, transLeft ? CblasTrans : CblasNoTrans, n, k, 1.0, arg->getValues(),
+                    arg->getRowSkip(), 0.0, res->getValues(), res->getRowSkip());
+
+        for (auto r = 0u; r < n; ++r) {
+            for (auto c = r + 1; c < n; ++c) {
+                res->set(c, r, res->get(r, c));
+            }
+        }
+    }
+};
+
+template <> struct Syrk<DenseMatrix<float>, DenseMatrix<float>> {
+    static void apply(DenseMatrix<float> *&res, const DenseMatrix<float> *arg, bool transLeft, DCTX(ctx)) {
+        const size_t numRows = arg->getNumRows();
+        const size_t numCols = arg->getNumCols();
+
+        size_t n = transLeft ? numCols : numRows;
+        size_t k = transLeft ? numRows : numCols;
+
+        if (res == nullptr)
+            res = DataObjectFactory::create<DenseMatrix<float>>(n, n, false);
+
+        cblas_ssyrk(CblasRowMajor, CblasUpper, transLeft ? CblasTrans : CblasNoTrans, n, k, 1.0, arg->getValues(),
+                    arg->getRowSkip(), 0.0, res->getValues(), res->getRowSkip());
+
+        for (auto r = 0u; r < n; ++r) {
+            for (auto c = r + 1; c < n; ++c) {
+                res->set(c, r, res->get(r, c));
+            }
+        }
+    }
+};
 
 // ----------------------------------------------------------------------------
 // CSRMatrix <- CSRMatrix

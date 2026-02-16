@@ -402,6 +402,9 @@ inline void generic_syrk(VT *valuesRes, const VT *valuesArg, const size_t N, con
                 // pack left
                 packBlockLhs<VT, TransLeft, MR>(valsLhs, lhsBlockPacked, mc, kc, lda);
 
+#ifdef MIMD_MACRO_KERNEL_LOOP
+#pragma omp parallel for
+#endif
                 for (size_t jr = 0; jr < nc; jr += NR) {
                     const size_t nr = std::min(NR, nc - jr);
                     for (size_t ir = 0; ir < mc; ir += MR) {
@@ -412,17 +415,11 @@ inline void generic_syrk(VT *valuesRes, const VT *valuesArg, const size_t N, con
                         if ((i + ir) > (j + jr + nr - 1))
                             continue;
 
-#ifdef MIMD_MACRO_KERNEL_LOOP
-#pragma omp parallel
-#endif
-                        {
-                            if (p == 0) [[unlikely]] {
-                                zeroMicroBlock<VT, MR, NR>(&valuesRes[(i + ir) * ldc + (j + jr)], mr, nr, ldc);
-                            } else {
-                                microKernel<VT, MR, NR>(&valuesRes[(i + ir) * ldc + (j + jr)], &lhsBlockPacked[ir * kc],
-                                                        &rhsBlockPacked[jr * kc], mr, nr, kc, ldc);
-                            }
+                        if (p == 0) [[unlikely]] {
+                            zeroMicroBlock<VT, MR, NR>(&valuesRes[(i + ir) * ldc + (j + jr)], mr, nr, ldc);
                         }
+                        microKernel<VT, MR, NR>(&valuesRes[(i + ir) * ldc + (j + jr)], &lhsBlockPacked[ir * kc],
+                                                &rhsBlockPacked[jr * kc], mr, nr, kc, ldc);
                     }
                 }
             }
