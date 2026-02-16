@@ -97,7 +97,7 @@ template <typename VT> struct Gemv<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix
                 std::format("Gemv[A @ x] - #cols of matrix and #rows of vector must be the: matrix[{}x{}], vec[{}x{}]",
                             lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col));
         if (res == nullptr)
-            res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_col, 1, true);
+            res = DataObjectFactory::create<DenseMatrix<VT>>(lhs_nr_col, 1, false);
 
         ctx->logger->info("gemv_optimized(A[{},{}], x[{},{}])", lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col);
 
@@ -116,6 +116,8 @@ inline void gemv_multithreaded(DenseMatrix<VT> *&res, const DenseMatrix<VT> *mat
 
     const size_t num_rows = mat->getNumRows();
     const size_t num_cols = mat->getNumCols();
+
+    memset(res_values, VT(0), sizeof(VT) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -148,6 +150,8 @@ inline void gemv_multithreaded(DenseMatrix<int8_t> *&res, const DenseMatrix<int8
 
     // Set up the mask for tail handling, as the column do not change, we can compute the mask once
     const __mmask64 mask = cols_rem == 0 ? 0xFFFFFFFFFFFFFFFFull : (__mmask64)(1ull << cols_rem) - 1;
+
+    memset(res_values, 0, sizeof(int8_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -194,6 +198,8 @@ inline void gemv_multithreaded(DenseMatrix<uint8_t> *&res, const DenseMatrix<uin
 
     // Set up the mask for tail handling, as the column do not change, we can compute the mask once
     const __mmask64 mask = cols_rem == 0 ? 0xFFFFFFFFFFFFFFFFull : (__mmask64)(1ull << cols_rem) - 1;
+
+    memset(res_values, 0, sizeof(uint8_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -242,6 +248,8 @@ inline void gemv_multithreaded(DenseMatrix<int8_t> *&res, const DenseMatrix<int8
     // Max iteration before we land in the tail
     const size_t mat_col_vec_max = num_cols - (num_cols % 32);
 
+    memset(res_values, 0, sizeof(int8_t) * num_cols);
+
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
         const __m256i vec_v = _mm256_set1_epi8(vec_values[mat_row]);
@@ -277,6 +285,8 @@ inline void gemv_multithreaded(DenseMatrix<uint8_t> *&res, const DenseMatrix<uin
 
     // Max iteration before we land in the tail
     const size_t mat_col_vec_max = num_cols - (num_cols % 32);
+
+    memset(res_values, 0, sizeof(uint8_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -322,6 +332,8 @@ inline void gemv_multithreaded(DenseMatrix<int32_t> *&res, const DenseMatrix<int
 
     // Set up the mask for tail handling, as the column do not change, we can compute the mask once
     const __mmask16 mask = cols_rem == 0 ? 0xFFFFu : (__mmask16)(1u << cols_rem) - 1;
+
+    memset(res_values, 0, sizeof(int32_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -369,6 +381,8 @@ inline void gemv_multithreaded(DenseMatrix<uint32_t> *&res, const DenseMatrix<ui
     // Set up the mask for tail handling, as the column do not change, we can compute the mask once
     const __mmask16 mask = cols_rem == 0 ? 0xFFFFu : (__mmask16)(1u << cols_rem) - 1;
 
+    memset(res_values, 0, sizeof(uint32_t) * num_cols);
+
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
         const __m512i vec_v = _mm512_set1_epi32(vec_values[mat_row]);
@@ -414,6 +428,8 @@ inline void gemv_multithreaded(DenseMatrix<int64_t> *&res, const DenseMatrix<int
 
     // Set up the mask for tail handling, as the column do not change, we can compute the mask once
     const __mmask8 mask = cols_rem == 0 ? 0xFFu : (1u << cols_rem) - 1;
+
+    memset(res_values, 0, sizeof(int64_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -463,6 +479,8 @@ inline void gemv_multithreaded(DenseMatrix<uint64_t> *&res, const DenseMatrix<ui
 
     // Set up the mask for tail handling, as the column do not change, we can compute the mask once
     const __mmask8 mask = cols_rem == 0 ? 0xFFu : (__mmask8)(1u << cols_rem) - 1;
+
+    memset(res_values, 0, sizeof(uint64_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -515,6 +533,8 @@ inline void gemv_multithreaded(DenseMatrix<int32_t> *&res, const DenseMatrix<int
     // Load the mask with offset of #elements in ymm register - #elements in tail, as the matrix dimensions are static
     // we only need to load the mask once
     const __m256i mask = _mm256_loadu_si256((const __m256i *)&mask_array[8 - (num_cols - max_cols)]);
+
+    memset(res_values, 0, sizeof(int32_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -569,6 +589,8 @@ inline void gemv_multithreaded(DenseMatrix<uint32_t> *&res, const DenseMatrix<ui
     // we only need to load the mask once
     const __m256i mask = _mm256_loadu_si256((const __m256i *)&mask_array[8 - (num_cols - max_cols)]);
 
+    memset(res_values, 0, sizeof(uint32_t) * num_cols);
+
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
         const __m256i vec_v = _mm256_set1_epi32(vec_values[mat_row]);
@@ -621,6 +643,8 @@ inline void gemv_multithreaded(DenseMatrix<int64_t> *&res, const DenseMatrix<int
     // Load the mask with offset of #elements in ymm register - #elements in tail, as the matrix dimensions are static
     // we only need to load the mask once
     const __m256i mask = _mm256_loadu_si256((const __m256i *)&mask_array[4 - (num_cols - max_cols)]);
+
+    memset(res_values, 0, sizeof(int64_t) * num_cols);
 
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
@@ -676,6 +700,8 @@ inline void gemv_multithreaded(DenseMatrix<uint64_t> *&res, const DenseMatrix<ui
     // we only need to load the mask once
     const __m256i mask = _mm256_loadu_si256((const __m256i *)&mask_array[4 - (num_cols - max_cols)]);
 
+    memset(res_values, 0, sizeof(uint64_t) * num_cols);
+
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
     for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
         const __m256i vec_v = _mm256_set1_epi64x(vec_values[mat_row]);
@@ -725,7 +751,7 @@ template <typename RT, typename MT, typename VT> struct Gemv<DenseMatrix<RT>, De
                             lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col));
 
         if (res == nullptr)
-            res = DataObjectFactory::create<DenseMatrix<RT>>(lhs_nr_col, 1, true);
+            res = DataObjectFactory::create<DenseMatrix<RT>>(lhs_nr_col, 1, false);
 
         ctx->logger->info("gemv_optimized(A[{},{}], x[{},{}])", lhs_nr_row, lhs_nr_col, rhs_nr_row, rhs_nr_col);
 
@@ -743,8 +769,8 @@ template <typename RT, typename MT, typename VT> struct Gemv<DenseMatrix<RT>, De
         // size of the tail
         const size_t mat_col_vec_max = num_cols - (num_cols % 4);
 
-        // As the matrix is transposed we load -> fma -> store each column of the result vector, if the matrix was not
-        // transposed we could accumulate in a single register
+        memset(res_values, VT(0), sizeof(RT) * num_cols);
+
 #pragma omp parallel for schedule(static) reduction(+ : res_values[ : num_cols])
         for (size_t mat_row = 0; mat_row < num_rows; ++mat_row) {
             const VT vv = vec_values[mat_row];

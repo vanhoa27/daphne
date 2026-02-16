@@ -16,6 +16,7 @@
 
 #include <api/daphnelib/DaphneLibResult.h>
 #include <api/internal/daphne_internal.h>
+#include <cstring>
 
 /**
  * @brief This is *the* DaphneLibResult instance.
@@ -28,12 +29,32 @@ DaphneLibResult daphneLibRes;
 extern "C" DaphneLibResult getResult() { return daphneLibRes; }
 
 /**
+ * @brief Invokes DAPHNE with the specified DaphneDSL script, path to lib and arguments
+ * dir.
+ */
+extern "C" int daphne_args(const char *libDirPath, const char *scriptPath, const size_t arg_count, const char **args) {
+    // argv: [arg_count + 4]string = ["daphne", ...args, "--libdir", libDirPath, scriptPath]
+    int argc = arg_count + 4;
+    const char **argv = (const char **)malloc(sizeof(char *) * argc);
+
+    const char *default_argv[] = {"--libdir", libDirPath, scriptPath};
+    argv[0] = "daphne";
+    if (arg_count > 0 && args != NULL) {
+        memcpy(argv + 1, args, sizeof(char *) * arg_count);
+    }
+    memcpy(argv + 1 + arg_count, default_argv, sizeof(char *) * 3);
+
+    int res = mainInternal(argc, argv, &daphneLibRes);
+
+    free(argv);
+
+    return res;
+}
+
+/**
  * @brief Invokes DAPHNE with the specified DaphneDSL script and path to lib
  * dir.
  */
 extern "C" int daphne(const char *libDirPath, const char *scriptPath) {
-    const char *argv[] = {"daphne", "--libdir", libDirPath, scriptPath};
-    int argc = 4;
-
-    return mainInternal(argc, argv, &daphneLibRes);
+	return daphne_args(libDirPath, scriptPath, 0, NULL);
 }

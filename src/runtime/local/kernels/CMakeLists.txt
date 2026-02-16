@@ -122,6 +122,10 @@ set_target_properties(KernelObjLib PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${PROJECT
 add_library(AllKernels SHARED $<TARGET_OBJECTS:KernelObjLib>)
 set_target_properties(AllKernels PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/lib)
 
+# Let the compiler detect the cpu extensions (used for gemv/syrk/gemm)
+target_compile_options(KernelObjLib PRIVATE -O3 -march=native -mtune=native)
+target_compile_options(AllKernels PRIVATE -O3 -march=native -mtune=native)
+
 if(USE_CUDA AND CMAKE_CUDA_COMPILER)
     target_include_directories(AllKernels PUBLIC ${CUDAToolkit_INCLUDE_DIRS})
     list(APPEND LIBS CUDAKernels)
