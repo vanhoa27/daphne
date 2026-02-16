@@ -38,6 +38,16 @@ double launch_dot(const int32_t n, const double *x, const int32_t incx, const do
 }
 
 template <>
+int8_t launch_dot(const int32_t n, const int8_t *x, const int32_t incx, const int8_t *y, const int32_t incy) {
+    auto e_x =
+        Eigen::Vector<int8_t, Eigen::Dynamic>::Map(x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+    auto e_y =
+        Eigen::Vector<int8_t, Eigen::Dynamic>::Map(y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+    return e_x.dot(e_y);
+}
+
+template <>
 int32_t launch_dot(const int32_t n, const int32_t *x, const int32_t incx, const int32_t *y, const int32_t incy) {
     auto e_x =
         Eigen::Vector<int32_t, Eigen::Dynamic>::Map(x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
@@ -54,6 +64,36 @@ int64_t launch_dot(const int32_t n, const int64_t *x, const int32_t incx, const 
 
     auto e_y =
         Eigen::Vector<int64_t, Eigen::Dynamic>::Map(y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+    return e_x.dot(e_y);
+}
+
+template <>
+uint8_t launch_dot(const int32_t n, const uint8_t *x, const int32_t incx, const uint8_t *y, const int32_t incy) {
+    auto e_x =
+        Eigen::Vector<uint8_t, Eigen::Dynamic>::Map(x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+    auto e_y =
+        Eigen::Vector<uint8_t, Eigen::Dynamic>::Map(y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+    return e_x.dot(e_y);
+}
+
+template <>
+uint32_t launch_dot(const int32_t n, const uint32_t *x, const int32_t incx, const uint32_t *y, const int32_t incy) {
+    auto e_x =
+        Eigen::Vector<uint32_t, Eigen::Dynamic>::Map(x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+    auto e_y =
+        Eigen::Vector<uint32_t, Eigen::Dynamic>::Map(y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+    return e_x.dot(e_y);
+}
+
+template <>
+uint64_t launch_dot(const int32_t n, const uint64_t *x, const int32_t incx, const uint64_t *y, const int32_t incy) {
+    auto e_x =
+        Eigen::Vector<uint64_t, Eigen::Dynamic>::Map(x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+    auto e_y =
+        Eigen::Vector<uint64_t, Eigen::Dynamic>::Map(y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
     return e_x.dot(e_y);
 }
 
@@ -74,6 +114,35 @@ template <>
 void launch_gemv(bool transa, bool transb, size_t m, size_t n, const double alpha, const double *A, const int32_t lda,
                  const double *x, const int32_t incx, const double beta, double *y, const int32_t incy) {
     cblas_dgemv(CblasRowMajor, transa ? CblasTrans : CblasNoTrans, m, n, alpha, A, lda, x, incx, beta, y, incy);
+}
+
+template <>
+void launch_gemv(bool transa, bool transb, size_t m, size_t n, const int8_t alpha, const int8_t *A, const int32_t lda,
+                 const int8_t *x, const int32_t incx, const int8_t beta, int8_t *y, const int32_t incy) {
+    if (transa) {
+        auto e_A = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+                       A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
+                       .transpose();
+
+        auto e_x = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+        e_y.noalias() = e_A * e_x;
+
+    } else {
+        auto e_A = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
+
+        auto e_x = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+
+        e_y.noalias() = e_A * e_x;
+    }
 }
 
 template <>
@@ -134,6 +203,94 @@ void launch_gemv(bool transa, bool transb, size_t m, size_t n, const int64_t alp
     }
 }
 
+template <>
+void launch_gemv(bool transa, bool transb, size_t m, size_t n, const uint8_t alpha, const uint8_t *A, const int32_t lda,
+                 const uint8_t *x, const int32_t incx, const uint8_t beta, uint8_t *y, const int32_t incy) {
+    if (transa) {
+        auto e_A = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+                       A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
+                       .transpose();
+
+        auto e_x = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+        e_y.noalias() = e_A * e_x;
+
+    } else {
+        auto e_A = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
+
+        auto e_x = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+
+        e_y.noalias() = e_A * e_x;
+    }
+}
+
+template <>
+void launch_gemv(bool transa, bool transb, size_t m, size_t n, const uint32_t alpha, const uint32_t *A,
+                 const int32_t lda, const uint32_t *x, const int32_t incx, const uint32_t beta, uint32_t *y,
+                 const int32_t incy) {
+    if (transa) {
+        auto e_A = Eigen::Matrix<uint32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+                       A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
+                       .transpose();
+
+        auto e_x = Eigen::Matrix<uint32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<uint32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+        e_y.noalias() = e_A * e_x;
+
+    } else {
+        auto e_A = Eigen::Matrix<uint32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
+
+        auto e_x = Eigen::Matrix<uint32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<uint32_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+
+        e_y.noalias() = e_A * e_x;
+    }
+}
+
+template <>
+void launch_gemv(bool transa, bool transb, size_t m, size_t n, const uint64_t alpha, const uint64_t *A,
+                 const int32_t lda, const uint64_t *x, const int32_t incx, const uint64_t beta, uint64_t *y,
+                 const int32_t incy) {
+    if (transa) {
+        auto e_A = Eigen::Matrix<uint64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+                       A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda))
+                       .transpose();
+
+        auto e_x = Eigen::Matrix<uint64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<uint64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+        e_y.noalias() = e_A * e_x;
+
+    } else {
+        auto e_A = Eigen::Matrix<uint64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            A, m, n, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, lda));
+
+        auto e_x = Eigen::Matrix<uint64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            x, n, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incx));
+
+        auto e_y = Eigen::Matrix<uint64_t, Eigen::Dynamic, Eigen::Dynamic>::Map(
+            y, m, 1, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(1, incy));
+
+        e_y.noalias() = e_A * e_x;
+    }
+}
 // ****************************************************************************
 // GEMM
 // ****************************************************************************
@@ -306,17 +463,29 @@ void MatMul<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(DenseMatri
 // explicit instantiations to satisfy linker
 template struct MatMul<DenseMatrix<float>, DenseMatrix<float>, DenseMatrix<float>>;
 template struct MatMul<DenseMatrix<double>, DenseMatrix<double>, DenseMatrix<double>>;
+template struct MatMul<DenseMatrix<int8_t>, DenseMatrix<int8_t>, DenseMatrix<int8_t>>;
 template struct MatMul<DenseMatrix<int32_t>, DenseMatrix<int32_t>, DenseMatrix<int32_t>>;
 template struct MatMul<DenseMatrix<int64_t>, DenseMatrix<int64_t>, DenseMatrix<int64_t>>;
+template struct MatMul<DenseMatrix<uint8_t>, DenseMatrix<uint8_t>, DenseMatrix<uint8_t>>;
+template struct MatMul<DenseMatrix<uint32_t>, DenseMatrix<uint32_t>, DenseMatrix<uint32_t>>;
+template struct MatMul<DenseMatrix<uint64_t>, DenseMatrix<uint64_t>, DenseMatrix<uint64_t>>;
 
 // explicit instantiation as a workaround to selectively tests launch_gemm
 // w.o. having to define new datatypes instances for launch_dot, launch_gemv
 // since both they are tested the function MatMul
-template void launch_gemm<int8_t>(bool, bool, int32_t, int32_t, int32_t, int8_t, const int8_t*, int32_t, const int8_t*, int32_t, int8_t, int8_t*, int32_t);
-template void launch_gemm<int16_t>(bool, bool, int32_t, int32_t, int32_t, int16_t, const int16_t*, int32_t, const int16_t*, int32_t, int16_t, int16_t*, int32_t);
-template void launch_gemm<int32_t>(bool, bool, int32_t, int32_t, int32_t, int32_t, const int32_t*, int32_t, const int32_t*, int32_t, int32_t, int32_t*, int32_t);
-template void launch_gemm<int64_t>(bool, bool, int32_t, int32_t, int32_t, int64_t, const int64_t*, int32_t, const int64_t*, int32_t, int64_t, int64_t*, int32_t);
-template void launch_gemm<uint8_t>(bool, bool, int32_t, int32_t, int32_t, uint8_t, const uint8_t*, int32_t, const uint8_t*, int32_t, uint8_t, uint8_t*, int32_t);
-template void launch_gemm<uint16_t>(bool, bool, int32_t, int32_t, int32_t, uint16_t, const uint16_t*, int32_t, const uint16_t*, int32_t, uint16_t, uint16_t*, int32_t);
-template void launch_gemm<uint32_t>(bool, bool, int32_t, int32_t, int32_t, uint32_t, const uint32_t*, int32_t, const uint32_t*, int32_t, uint32_t, uint32_t*, int32_t);
-template void launch_gemm<uint64_t>(bool, bool, int32_t, int32_t, int32_t, uint64_t, const uint64_t*, int32_t, const uint64_t*, int32_t, uint64_t, uint64_t*, int32_t);
+template void launch_gemm<int8_t>(bool, bool, int32_t, int32_t, int32_t, int8_t, const int8_t *, int32_t,
+                                  const int8_t *, int32_t, int8_t, int8_t *, int32_t);
+template void launch_gemm<int16_t>(bool, bool, int32_t, int32_t, int32_t, int16_t, const int16_t *, int32_t,
+                                   const int16_t *, int32_t, int16_t, int16_t *, int32_t);
+template void launch_gemm<int32_t>(bool, bool, int32_t, int32_t, int32_t, int32_t, const int32_t *, int32_t,
+                                   const int32_t *, int32_t, int32_t, int32_t *, int32_t);
+template void launch_gemm<int64_t>(bool, bool, int32_t, int32_t, int32_t, int64_t, const int64_t *, int32_t,
+                                   const int64_t *, int32_t, int64_t, int64_t *, int32_t);
+template void launch_gemm<uint8_t>(bool, bool, int32_t, int32_t, int32_t, uint8_t, const uint8_t *, int32_t,
+                                   const uint8_t *, int32_t, uint8_t, uint8_t *, int32_t);
+template void launch_gemm<uint16_t>(bool, bool, int32_t, int32_t, int32_t, uint16_t, const uint16_t *, int32_t,
+                                    const uint16_t *, int32_t, uint16_t, uint16_t *, int32_t);
+template void launch_gemm<uint32_t>(bool, bool, int32_t, int32_t, int32_t, uint32_t, const uint32_t *, int32_t,
+                                    const uint32_t *, int32_t, uint32_t, uint32_t *, int32_t);
+template void launch_gemm<uint64_t>(bool, bool, int32_t, int32_t, int32_t, uint64_t, const uint64_t *, int32_t,
+                                    const uint64_t *, int32_t, uint64_t, uint64_t *, int32_t);

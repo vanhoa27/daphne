@@ -3,6 +3,7 @@
 // #define MIMD_MACRO_KERNEL_LOOP
 
 #include <algorithm>
+#include <cstddef>
 #include <omp.h>
 
 // This code is based on the algorithm as presented in the paper:
