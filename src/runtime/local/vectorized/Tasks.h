@@ -57,8 +57,8 @@ template <class DT> struct CompiledPipelineTaskData {
     const int64_t *_outCols;
     const VectorSplit *_splits;
     const VectorCombine *_combines;
-    const uint64_t _rl;              // row lower index
-    const uint64_t _ru;              // row upper index
+    uint64_t _rl;                    // row lower index
+    uint64_t _ru;                    // row upper index
     const int64_t *_wholeResultRows; // number of rows of the complete result
     const int64_t *_wholeResultCols; // number of cols of the complete result
     const uint64_t _offset;

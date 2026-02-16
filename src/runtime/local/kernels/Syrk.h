@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "BlisMatMul.h"
 #include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/CSRMatrix.h>
 #include <runtime/local/datastructures/DataObjectFactory.h>
@@ -47,6 +48,30 @@ template <class DTRes, class DTArg> void syrk(DTRes *&res, const DTArg *arg, boo
 // ----------------------------------------------------------------------------
 // DenseMatrix <- DenseMatrix
 // ----------------------------------------------------------------------------
+
+// Default
+template <typename VT> struct Syrk<DenseMatrix<VT>, DenseMatrix<VT>> {
+    static void apply(DenseMatrix<VT> *&res, const DenseMatrix<VT> *arg, bool transLeft, DCTX(ctx)) {
+        const size_t numRows = arg->getNumRows();
+        const size_t numCols = arg->getNumCols();
+        const size_t n = transLeft ? numCols : numRows;
+        const size_t k = transLeft ? numRows : numCols;
+
+        if (res == nullptr)
+            res = DataObjectFactory::create<DenseMatrix<VT>>(n, n, false);
+
+        auto *valuesRes = res->getValues();
+        const auto *valuesArg = arg->getValues();
+
+        const size_t lda = arg->getRowSkip();
+        const size_t ldc = res->getRowSkip();
+
+        if (transLeft) // t(A) @ A
+            generic_syrk<VT, true>(valuesRes, valuesArg, n, k, lda, ldc);
+        else // A @ t(A)
+            generic_syrk<VT, false>(valuesRes, valuesArg, n, k, lda, ldc);
+    }
+};
 
 template <> struct Syrk<DenseMatrix<double>, DenseMatrix<double>> {
     static void apply(DenseMatrix<double> *&res, const DenseMatrix<double> *arg, bool transLeft, DCTX(ctx)) {

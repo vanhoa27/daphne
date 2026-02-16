@@ -16,7 +16,7 @@
 
 #pragma once
 
-#include <nlohmannjson/json.hpp>
+#include <nlohmann/json.hpp>
 
 #include <runtime/local/datastructures/ValueTypeCode.h>
 #include <runtime/local/io/FileMetaData.h>
