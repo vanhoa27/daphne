@@ -19,7 +19,7 @@
 #include <ir/daphneir/Daphne.h>
 #include <parser/catalog/KernelCatalogParser.h>
 
-#include <nlohmannjson/json.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <filesystem>

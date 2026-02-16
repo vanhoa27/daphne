@@ -15,6 +15,12 @@
 include_directories(${PROJECT_SOURCE_DIR}/test)
 include_directories(${PROJECT_SOURCE_DIR}/thirdparty/catch2) # for "catch.hpp"
 
+if (CATCH_DIR)
+include_directories(${CATCH_DIR}/catch2) # for "catch.hpp"
+else()
+include_directories(${PROJECT_SOURCE_DIR}/thirdparty/catch2) # for "catch.hpp"
+endif()
+
 set(TEST_SOURCES
         run_tests.h
         run_tests.cpp
