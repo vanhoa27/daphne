@@ -35,3 +35,14 @@ class DaphneLibResult(ctypes.Structure):
 
 DaphneLib = ctypes.CDLL(os.path.join(PROTOTYPE_PATH, DAPHNELIB_FILENAME))
 DaphneLib.getResult.restype = DaphneLibResult
+DaphneLib.getResult.argtypes = []
+DaphneLib.daphne.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+DaphneLib.daphne.restype = ctypes.c_int
+DaphneLib.daphne_args.argtypes = [
+    ctypes.c_char_p,
+    ctypes.c_char_p,
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_char_p),
+]
+DaphneLib.daphne_args.restype = ctypes.c_int
+

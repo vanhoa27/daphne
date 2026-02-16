@@ -96,9 +96,33 @@ class DaphneDSLScript:
         # Check if the file exists
         if not os.path.exists(temp_out_path):
             raise RuntimeError(f"file '{temp_out_path}' does not exist")
-        
+       
         #os.environ['OPENBLAS_NUM_THREADS'] = '1'
         res = DaphneLib.daphne(ctypes.c_char_p(str.encode(PROTOTYPE_PATH)), ctypes.c_char_p(str.encode(temp_out_path)))
+
+        # args[0] = nullptr
+        args = ctypes.POINTER(ctypes.c_char_p)()
+        arg_count = 0
+
+        # if DAPHNE_KERNEL_EXT is defined -> args[2] = "--kernel-ext" "$DAPHNE_KERNEL_EXT"
+        kernelExt = os.environ.get("DAPHNE_KERNEL_EXT")
+        if kernelExt is not None:
+            arg_count = 2
+            args = (ctypes.c_char_p * arg_count)(
+                *[
+                    ctypes.c_char_p(arg.encode("utf-8"))
+                    for arg in ["--kernel-ext", kernelExt]
+                ]
+            )
+
+        # os.environ['OPENBLAS_NUM_THREADS'] = '1'
+        res = DaphneLib.daphne_args(
+            ctypes.c_char_p(str.encode(PROTOTYPE_PATH)),
+            ctypes.c_char_p(str.encode(temp_out_path)),
+            ctypes.c_size_t(arg_count),
+            args,
+        )
+
         if res != 0:
             # Error message with DSL code line.
             error_message = DaphneLib.getResult().error_message.decode("utf-8")
