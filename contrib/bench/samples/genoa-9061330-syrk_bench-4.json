@@ -33,7 +33,11 @@
         "num_sharing": 16
       }
     ],
-    "load_avg": [45.69,60.9,47.06],
+    "load_avg": [
+      45.69,
+      60.9,
+      47.06
+    ],
     "library_version": "v1.9.5",
     "library_build_type": "release",
     "json_schema_version": 1
@@ -607,3 +611,5 @@
       "INSTRUCTIONS": 0.0000000000000000e+00,
       "label": "matrix:16:16;job=9061330"
     }
+  ]
+}

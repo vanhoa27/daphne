@@ -84,6 +84,7 @@ class GbenchMeasurement:
     run_name: str | None
     run_type: str | None
     repetitions: int | None
+    repetition_index: int | None
     threads: int | None
     aggregate_name: str | None
     matrix_rows: int | None = None
@@ -111,6 +112,7 @@ class GbenchMeasurement:
         run_name: str | None = None,
         run_type: str | None = None,
         repetitions: int | None = None,
+        repetition_index: int | None = None,
         threads: int | None = None,
         aggregate_name: str | None = None,
         aggregate_unit: str | None = None,
@@ -135,6 +137,7 @@ class GbenchMeasurement:
         self.run_name = run_name
         self.run_type = run_type
         self.repetitions = repetitions
+        self.repetition_index = repetition_index
         self.threads = threads
         self.aggregate_name = aggregate_name
         self.aggregate_unit = aggregate_unit
@@ -150,16 +153,25 @@ class GbenchMeasurement:
         # parse label
         if label is not None:
             for tag in label.split(";"):
-                [name, value] = tag.split(":", 1)
-                [rows, cols] = value.split(":", 1)
+                if "=" not in tag:
+                    # regular case
+                    [name, value] = tag.split(":", 1)
+                else:
+                    # irregular, some older benchmarks used this for job
+                    [name, value] = tag.split("=", 1)
+
                 if name == "matrix":
+                    [rows, cols] = value.split(":", 1)
                     self.matrix_rows = int(rows)
                     self.matrix_cols = int(cols)
                 elif name == "vector":
+                    [rows, cols] = value.split(":", 1)
                     self.vec_rows = int(rows)
                     self.vec_cols = int(cols)
                 elif name == "job":
-                    self.job = int(rows)
+                    if ":" in value:
+                        value = value.split(":")[0]
+                    self.job = int(value)
                 else:
                     raise ValueError("Unsupported value for tag label")
 
@@ -167,7 +179,7 @@ class GbenchMeasurement:
         """Create database entry for measurement"""
 
         cur.execute(
-            "insert into gbenchmark_measurements (name, family_index, per_family_instance_index, run_name, run_type, repetitions, threads, aggregate_name, aggregate_unit, iterations, real_time, cpu_time, branch_misses, branches, cache_misses, cycles, instructions, run, vec_rows, vec_cols, matrix_rows, matrix_cols, job_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "insert into gbenchmark_measurements (name, family_index, per_family_instance_index, run_name, run_type, repetitions, repetition_index, threads, aggregate_name, aggregate_unit, iterations, real_time, cpu_time, branch_misses, branches, cache_misses, cycles, instructions, run, vec_rows, vec_cols, matrix_rows, matrix_cols, job_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 self.name,
                 self.family_index,
@@ -175,6 +187,7 @@ class GbenchMeasurement:
                 self.run_name,
                 self.run_type,
                 self.repetitions,
+                self.repetition_index,
                 self.threads,
                 self.aggregate_name,
                 self.aggregate_unit,
@@ -282,6 +295,7 @@ class Run:
             run_name=gbench_entry.run_name,
             run_type=gbench_entry.run_type,
             repetitions=gbench_entry.repetitions,
+            repetition_index=gbench_entry.repetition_index,
             threads=gbench_entry.threads,
             aggregate_name=gbench_entry.aggregate_name,
             aggregate_unit=gbench_entry.aggregate_unit,
@@ -383,6 +397,6 @@ def setup_tables(cur: sqlite3.Cursor):
         "create table if not exists papi_measurements(cycles int not null, real_time_nsec real not null, run int not null references run(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurement_groups(id integer primary key, system real not null, user real not null, run int not null references runs(id) on delete cascade on update cascade)",
         "create table if not exists hyperfine_measurements(id integer primary key, exit_code int not null, memory_usage_byte int not null, time real not null, group_id int not null references hyperfine_measurement_groups(id) on delete cascade on update cascade)",
-        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, matrix_rows int, matrix_cols int, vec_rows int, vec_cols int, instructions real, job_id int, run int not null references run(id) on delete cascade on update cascade)",
+        "create table if not exists gbenchmark_measurements(id integer primary key autoincrement, name text, family_index integer, per_family_instance_index integer, run_name text, run_type text, repetitions integer, repetition_index integer, threads integer, aggregate_name text, aggregate_unit text, iterations integer, real_time real, cpu_time real, branch_misses real, branches real, cache_misses real, cycles real, matrix_rows int, matrix_cols int, vec_rows int, vec_cols int, instructions real, job_id int, run int not null references run(id) on delete cascade on update cascade)",
     ]:
         cur.execute(stmt)
