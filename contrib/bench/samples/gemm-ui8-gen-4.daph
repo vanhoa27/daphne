@@ -1,0 +1,5 @@
+m = rand(32, 32, as.ui8(0.0), as.ui8(1.0), 1.0, -1);
+m2 = rand(32, 32, as.ui8(0.0), as.ui8(1.0), 1.0, -1);
+
+print(matMul::gemm_optimized__DenseMatrix_uint8_t(m, m2, false, false));
+

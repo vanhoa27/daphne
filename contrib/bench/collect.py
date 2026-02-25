@@ -241,7 +241,7 @@ def render(ctx: click.Context, kernel: tuple[str], render_type: str, outfile):
 )
 @click.option(
     "--data-type",
-    type=click.Choice(("f32", "f64")),
+    type=click.Choice(("f32", "f64", "ui8")),
     default="f32",
     help="data type for matrix",
 )

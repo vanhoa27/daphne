@@ -1,0 +1,4 @@
+m = rand(256, 256, as.ui8(0.0), as.ui8(1.0), 1.0, -1);
+
+print(syrk::syrk_optimized__DenseMatrix_uint8_t(m));
+
