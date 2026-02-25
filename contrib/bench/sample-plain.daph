@@ -1,0 +1,3 @@
+m = readMatrix("contrib/bench/bench.csv");
+m = syrk(m);
+print(sum(m));
