@@ -5,8 +5,6 @@
 #include <omp.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-#include "gemm_blis_macro_kernel.hpp"
-
 // Naive approach using 1 acc register
 template <typename VT>
 inline void gemm_naive_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
@@ -193,44 +191,4 @@ inline void gemm_tiled_omp_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
             }
         }
     }
-}
-
-// idea based on micro-kernels, https://arxiv.org/pdf/1609.00076v1
-
-// if one knows how to optimize the case C := AB + C, it is ez to extend to all lvl-3 BLAS functionality
-// for good performance we definitely need a well optimized (probably mutliple) micro-kernels
-template <typename VT>
-inline void gemm_blis_lhs_per_thread_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumCols();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    genericMatMulKernelMBlockParallel<VT, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
-}
-
-template <typename VT>
-inline void gemm_blis_lhs_shared_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumCols();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    genericMatMulKernelMacroParallel<VT, false, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

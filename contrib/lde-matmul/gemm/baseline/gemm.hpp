@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 // IWYU pragma: begin_exports
+#include "gemm_blis_macro_kernel.hpp"
 #include "gemm_optimized_NN.hpp"
 #include "gemm_optimized_NT.hpp"
 #include "gemm_optimized_TN.hpp"
@@ -50,13 +51,13 @@ template <typename VT> struct MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, De
             res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, false);
 
         if (!transa && !transb) {
-            gemm_blis_lhs_per_thread_NN<VT>(res, lhs, rhs);
+            gemm_blis_lhs_per_thread<VT, false, false>(res, lhs, rhs);
         } else if (!transa && transb) {
-            gemm_blis_lhs_per_thread_NT<VT>(res, lhs, rhs);
+            gemm_blis_lhs_per_thread<VT, false, true>(res, lhs, rhs);
         } else if (transa && !transb) {
-            gemm_blis_lhs_per_thread_TN<VT>(res, lhs, rhs);
+            gemm_blis_lhs_per_thread<VT, true, false>(res, lhs, rhs);
         } else {
-            gemm_blis_lhs_per_thread_TT<VT>(res, lhs, rhs);
+            gemm_blis_lhs_per_thread<VT, true, true>(res, lhs, rhs);
         }
     }
 };

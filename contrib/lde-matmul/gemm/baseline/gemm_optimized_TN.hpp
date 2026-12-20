@@ -3,8 +3,6 @@
 #include <omp.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-#include "gemm_blis_macro_kernel.hpp"
-
 // this case has by far the worst cache locality
 // Access to lhs, rhs is bad, perhaps look for different loop order
 template <typename VT>
@@ -96,40 +94,4 @@ inline void gemm_tiled_omp_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
             }
         }
     }
-}
-
-template <typename VT>
-inline void gemm_blis_lhs_per_thread_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumCols();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumRows();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    genericMatMulKernelMBlockParallel<VT, true, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
-}
-
-template <typename VT>
-inline void gemm_blis_lhs_shared_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumCols();
-    const size_t N = rhs->getNumCols();
-    const size_t K = lhs->getNumRows();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    genericMatMulKernelMacroParallel<VT, true, false>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

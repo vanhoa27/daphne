@@ -5,8 +5,6 @@
 #include <omp.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
-#include "gemm_blis_macro_kernel.hpp"
-
 template <class VT>
 inline void gemm_naive_simd_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
@@ -216,40 +214,4 @@ inline void gemm_tiled_omp_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
             }
         }
     }
-}
-
-template <typename VT>
-inline void gemm_blis_lhs_per_thread_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumRows();
-    const size_t K = lhs->getNumCols();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    genericMatMulKernelMBlockParallel<VT, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
-}
-
-template <typename VT>
-inline void gemm_blis_lhs_shared_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
-    const size_t M = lhs->getNumRows();
-    const size_t N = rhs->getNumRows();
-    const size_t K = lhs->getNumCols();
-
-    const auto *valuesLhs = lhs->getValues();
-    const auto *valuesRhs = rhs->getValues();
-
-    auto *valuesRes = res->getValues();
-
-    const size_t lda = lhs->getRowSkip();
-    const size_t ldb = rhs->getRowSkip();
-    const size_t ldc = res->getRowSkip();
-
-    genericMatMulKernelMacroParallel<VT, false, true>(M, N, K, valuesRes, valuesLhs, valuesRhs, lda, ldb, ldc);
 }

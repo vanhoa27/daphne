@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <omp.h>
+#include <runtime/local/datastructures/DenseMatrix.h>
 
 #include "gemm_micro_kernel.hpp"
 #include "packing.hpp"
@@ -223,4 +224,27 @@ inline void genericMatMulKernelMacroParallel(const size_t M, const size_t N, con
 
     std::free(lhsBlockPacked);
     std::free(rhsBlockPacked);
+}
+
+// DenseMatrix entry points for the two drivers, see https://arxiv.org/pdf/1609.00076v1.
+// Logical op(A) is M x K and op(B) is K x N; a transposed operand is stored
+// the other way round, so its dimensions are read swapped.
+template <typename VT, bool TransA, bool TransB>
+inline void gemm_blis_lhs_per_thread(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    const size_t M = TransA ? lhs->getNumCols() : lhs->getNumRows();
+    const size_t K = TransA ? lhs->getNumRows() : lhs->getNumCols();
+    const size_t N = TransB ? rhs->getNumRows() : rhs->getNumCols();
+
+    genericMatMulKernelMBlockParallel<VT, TransA, TransB>(M, N, K, res->getValues(), lhs->getValues(), rhs->getValues(),
+                                                          lhs->getRowSkip(), rhs->getRowSkip(), res->getRowSkip());
+}
+
+template <typename VT, bool TransA, bool TransB>
+inline void gemm_blis_lhs_shared(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    const size_t M = TransA ? lhs->getNumCols() : lhs->getNumRows();
+    const size_t K = TransA ? lhs->getNumRows() : lhs->getNumCols();
+    const size_t N = TransB ? rhs->getNumRows() : rhs->getNumCols();
+
+    genericMatMulKernelMacroParallel<VT, TransA, TransB>(M, N, K, res->getValues(), lhs->getValues(), rhs->getValues(),
+                                                         lhs->getRowSkip(), rhs->getRowSkip(), res->getRowSkip());
 }

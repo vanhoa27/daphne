@@ -24,6 +24,26 @@
     }                                                                                                                  \
     BENCHMARK_REGISTER_F(GemmFixture, FUNC##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
 
+// The BLIS drivers take the transpose case as template arguments. TRANS keeps
+// it in the benchmark name, so the name stays the series key in the results.
+#define INSTANTIATE_BENCH_TRANS_ALL_TYPES(FUNC, TRANS, TA, TB)                                                         \
+    INSTANTIATE_BENCH_TRANS(int8_t, FUNC, TRANS, TA, TB)                                                               \
+    INSTANTIATE_BENCH_TRANS(int32_t, FUNC, TRANS, TA, TB)                                                              \
+    INSTANTIATE_BENCH_TRANS(int64_t, FUNC, TRANS, TA, TB)                                                              \
+    INSTANTIATE_BENCH_TRANS(uint8_t, FUNC, TRANS, TA, TB)                                                              \
+    INSTANTIATE_BENCH_TRANS(uint32_t, FUNC, TRANS, TA, TB)                                                             \
+    INSTANTIATE_BENCH_TRANS(uint64_t, FUNC, TRANS, TA, TB)                                                             \
+    INSTANTIATE_BENCH_TRANS(float, FUNC, TRANS, TA, TB)                                                                \
+    INSTANTIATE_BENCH_TRANS(double, FUNC, TRANS, TA, TB)
+
+#define INSTANTIATE_BENCH_TRANS(TYPE, FUNC, TRANS, TA, TB)                                                             \
+    BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, FUNC##_##TRANS##__##TYPE, TYPE)(benchmark::State & st) {                  \
+        for (auto _ : st) {                                                                                            \
+            FUNC<TYPE, TA, TB>(this->res, this->lhs, this->rhs);                                                       \
+        }                                                                                                              \
+    }                                                                                                                  \
+    BENCHMARK_REGISTER_F(GemmFixture, FUNC##_##TRANS##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
+
 #ifndef LHS_ROWS
 #define LHS_ROWS 1024
 #endif
@@ -174,24 +194,24 @@ INSTANTIATE_BENCH_ALL_TYPES(gemm_unrolled_NN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_NN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_NN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_per_thread_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_shared_NN)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NN, false, false)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NN, false, false)
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_NT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_per_thread_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_shared_NT)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NT, false, true)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NT, false, true)
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_TN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_TN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_per_thread_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_shared_TN)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, TN, true, false)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, TN, true, false)
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_TT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_TT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_per_thread_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_blis_lhs_shared_TT)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, TT, true, true)
+INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, TT, true, true)
 
 BENCHMARK_MAIN();
