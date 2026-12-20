@@ -7,10 +7,10 @@
 
 // IWYU pragma: begin_exports
 #include "gemm_blis_macro_kernel.hpp"
-#include "gemm_optimized_NN.hpp"
-#include "gemm_optimized_NT.hpp"
-#include "gemm_optimized_TN.hpp"
-#include "gemm_optimized_TT.hpp"
+#include "gemm_ladder_NN.hpp"
+#include "gemm_ladder_NT.hpp"
+#include "gemm_ladder_TN.hpp"
+#include "gemm_ladder_TT.hpp"
 // IWYU pragma: end_exports
 
 template <typename VT>
