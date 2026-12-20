@@ -11,13 +11,8 @@ The project uses [`uv`](https://docs.astral.sh/uv/) for dependency management, t
 
 ## Further Notes
 
-- if you want to test the kernels using the vectorized engine set: 
-
-```bash
-export VEC_ENABLED=1
-```
-
-or set it in the [`direnv`](https://direnv.net/) file 
-
-- currently the vectorized may produce incorrect results when run on our
-kernels 
+- the tests always run without the vectorized engine: `conftest.py` clears
+  `VEC_ENABLED`. Leave it unset; any value, `0` included, enables `--vec`.
+  The kernels handle multithreading themselves, so the engine only
+  oversubscribes the cores, and it splits a transposed lhs wrongly, so TN and
+  TT crash under `--vec`.
