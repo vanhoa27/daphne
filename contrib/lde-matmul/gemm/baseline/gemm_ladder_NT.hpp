@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <immintrin.h>
+#include <algorithm>
 #include <omp.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
@@ -200,6 +201,102 @@ inline void gemm_naive_simd_NT(DenseMatrix<float> *&res, const DenseMatrix<float
             }
 
             valuesRes[m * N + n] = res;
+        }
+    }
+}
+
+template <typename VT>
+inline void gemm_unrolled_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // phy.: lhs(M, K), rhs(N, K), res(M, N)
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumRows();
+    const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+    auto *valuesRes = res->getValues();
+
+    const size_t K_vec = (K / 4) * 4;
+
+    for (size_t m{0}; m < M; ++m) {
+        for (size_t n{0}; n < N; ++n) {
+            VT acc{0};
+            size_t k;
+            for (k = 0; k < K_vec; k += 4) {
+                acc += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
+                acc += valuesLhs[m * lda + (k + 1)] * valuesRhs[n * ldb + (k + 1)];
+                acc += valuesLhs[m * lda + (k + 2)] * valuesRhs[n * ldb + (k + 2)];
+                acc += valuesLhs[m * lda + (k + 3)] * valuesRhs[n * ldb + (k + 3)];
+            }
+
+            // Tail
+            for (; k < K; ++k) {
+                acc += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
+            }
+            valuesRes[m * ldc + n] = acc;
+        }
+    }
+}
+
+// MKN order as in NN. For NT it makes the inner rhs reads strided, where
+// naive's MNK order reads both operands contiguously: the ablation should
+// show that.
+template <typename VT>
+inline void gemm_reordered_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // phy.: lhs(M, K), rhs(N, K), res(M, N)
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumRows();
+    const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+    auto *valuesRes = res->getValues();
+    gemm_zero_result(valuesRes, M, N, ldc);
+
+    for (size_t m{0}; m < M; ++m) {
+        for (size_t k{0}; k < K; ++k) {
+            const VT lhsElement = valuesLhs[m * lda + k];
+            for (size_t n{0}; n < N; ++n) {
+                valuesRes[m * ldc + n] += lhsElement * valuesRhs[n * ldb + k];
+            }
+        }
+    }
+}
+
+template <typename VT>
+inline void gemm_ktiled_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // phy.: lhs(M, K), rhs(N, K), res(M, N)
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumRows();
+    const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+    auto *valuesRes = res->getValues();
+    constexpr size_t tileSize = 256;
+    gemm_zero_result(valuesRes, M, N, ldc);
+
+    for (size_t innerTile = 0; innerTile < K; innerTile += tileSize) {
+        for (size_t m = 0; m < M; m++) {
+            size_t innerTileEnd = std::min(K, innerTile + tileSize);
+            for (size_t k = innerTile; k < innerTileEnd; k++) {
+                const VT lhsElement = valuesLhs[m * lda + k];
+                for (size_t n = 0; n < N; n++) {
+                    valuesRes[m * ldc + n] += lhsElement * valuesRhs[n * ldb + k];
+                }
+            }
         }
     }
 }

@@ -2,8 +2,11 @@
 
 #include <cstddef>
 #include <immintrin.h>
+#include <algorithm>
 #include <omp.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
+
+#include "gemm_common.hpp"
 
 // Naive approach using 1 acc register
 template <typename VT>
@@ -25,6 +28,33 @@ inline void gemm_naive_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, con
         for (size_t n{0}; n < N; ++n) {
             VT acc{0};
             for (size_t k{0}; k < K; ++k) {
+                acc += valuesLhs[m * lda + k] * valuesRhs[k * ldb + n];
+            }
+            valuesRes[m * ldc + n] = acc;
+        }
+    }
+}
+
+template <typename VT>
+inline void gemm_naive_simd_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // phy.: lhs(M, K), rhs(K, N), res(M, N)
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumCols();
+    const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+    auto *valuesRes = res->getValues();
+
+    for (size_t m{0}; m < M; ++m) {
+        for (size_t n{0}; n < N; ++n) {
+            VT acc{0};
+#pragma omp simd reduction(+ : acc)
+            for (size_t k = 0; k < K; ++k) {
                 acc += valuesLhs[m * lda + k] * valuesRhs[k * ldb + n];
             }
             valuesRes[m * ldc + n] = acc;

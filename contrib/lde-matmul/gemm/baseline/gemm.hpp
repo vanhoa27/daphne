@@ -16,10 +16,9 @@
 template <typename VT>
 using GemmVariantFn = void (*)(DenseMatrix<VT> *&, const DenseMatrix<VT> *, const DenseMatrix<VT> *);
 
-// One technique, one variant per transpose combination. The team did not write
-// every combination for every technique; a missing one is nullptr and is
-// rejected at call time rather than silently falling back to another technique,
-// since a benchmark row must measure what its name says.
+// One technique, one variant per transpose combination. A missing one is
+// nullptr and is rejected at call time rather than silently falling back to
+// another technique, since a benchmark row must measure what its name says.
 template <typename VT> struct GemmTechnique {
     const char *name;
     GemmVariantFn<VT> nn, nt, tn, tt;
@@ -32,15 +31,20 @@ constexpr GemmTechnique<VT> naive{"naive", gemm_naive_NN<VT>, gemm_naive_NT<VT>,
                                   gemm_naive_TT<VT>};
 
 template <typename VT>
-constexpr GemmTechnique<VT> naive_simd{"naive_simd", nullptr, gemm_naive_simd_NT<VT>, nullptr, nullptr};
-
-template <typename VT> constexpr GemmTechnique<VT> unrolled{"unrolled", gemm_unrolled_NN<VT>, nullptr, nullptr, nullptr};
+constexpr GemmTechnique<VT> naive_simd{"naive_simd", gemm_naive_simd_NN<VT>, gemm_naive_simd_NT<VT>,
+                                       gemm_naive_simd_TN<VT>, gemm_naive_simd_TT<VT>};
 
 template <typename VT>
-constexpr GemmTechnique<VT> reordered{"reordered", gemm_reordered_NN<VT>, nullptr, gemm_reordered_TN<VT>,
-                                      gemm_reordered_TT<VT>};
+constexpr GemmTechnique<VT> unrolled{"unrolled", gemm_unrolled_NN<VT>, gemm_unrolled_NT<VT>,
+                                     gemm_unrolled_TN<VT>, gemm_unrolled_TT<VT>};
 
-template <typename VT> constexpr GemmTechnique<VT> ktiled{"ktiled", gemm_ktiled_NN<VT>, nullptr, nullptr, nullptr};
+template <typename VT>
+constexpr GemmTechnique<VT> reordered{"reordered", gemm_reordered_NN<VT>, gemm_reordered_NT<VT>,
+                                      gemm_reordered_TN<VT>, gemm_reordered_TT<VT>};
+
+template <typename VT>
+constexpr GemmTechnique<VT> ktiled{"ktiled", gemm_ktiled_NN<VT>, gemm_ktiled_NT<VT>,
+                                   gemm_ktiled_TN<VT>, gemm_ktiled_TT<VT>};
 
 template <typename VT>
 constexpr GemmTechnique<VT> tiled_omp{"tiled_omp", gemm_tiled_omp_NN<VT>, gemm_tiled_omp_NT<VT>, gemm_tiled_omp_TN<VT>,
