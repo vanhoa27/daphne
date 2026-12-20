@@ -5,6 +5,34 @@
 #include <omp.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
+// Scalar reference for the NT layout; naive_simd_NT is the vectorised rung.
+template <class VT>
+inline void gemm_naive_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+    // phy.: lhs(M, K), rhs(N, K), res(M, N)
+    // log.: lhs(M, K), rhs(K, N), res(M, N)
+    const size_t M = lhs->getNumRows();
+    const size_t N = rhs->getNumRows();
+    const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
+    auto *valuesRes = res->getValues();
+
+    for (size_t m{0}; m < M; ++m) {
+        for (size_t n{0}; n < N; ++n) {
+            VT acc{0};
+            for (size_t k{0}; k < K; ++k) {
+                acc += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
+            }
+            valuesRes[m * ldc + n] = acc;
+        }
+    }
+}
+
 template <class VT>
 inline void gemm_naive_simd_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();

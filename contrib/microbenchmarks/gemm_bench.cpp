@@ -198,6 +198,7 @@ INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NN)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NN, false, false)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NN, false, false)
 
+INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_NT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_NT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NT)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NT, false, true)

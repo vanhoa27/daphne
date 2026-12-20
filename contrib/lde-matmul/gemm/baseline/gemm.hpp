@@ -28,7 +28,8 @@ template <typename VT> struct GemmTechnique {
 namespace gemm_baseline {
 
 template <typename VT>
-constexpr GemmTechnique<VT> naive{"naive", gemm_naive_NN<VT>, nullptr, gemm_naive_TN<VT>, gemm_naive_TT<VT>};
+constexpr GemmTechnique<VT> naive{"naive", gemm_naive_NN<VT>, gemm_naive_NT<VT>, gemm_naive_TN<VT>,
+                                  gemm_naive_TT<VT>};
 
 template <typename VT>
 constexpr GemmTechnique<VT> naive_simd{"naive_simd", nullptr, gemm_naive_simd_NT<VT>, nullptr, nullptr};
