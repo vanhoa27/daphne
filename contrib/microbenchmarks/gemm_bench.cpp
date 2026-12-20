@@ -53,13 +53,21 @@
 #define RHS_COLS 1024
 #endif
 
+// Google Benchmark constructs every registered fixture up front and keeps it
+// for the whole run, so matrices allocated as members would be resident for
+// every benchmark at once. Allocating in SetUp and freeing in TearDown keeps
+// only the running benchmark's matrices alive.
 template <typename VT> class GemmFixture : public benchmark::Fixture {
   public:
-    DenseMatrix<VT> *res = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
-    DenseMatrix<VT> *lhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
-    DenseMatrix<VT> *rhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
+    DenseMatrix<VT> *res = nullptr;
+    DenseMatrix<VT> *lhs = nullptr;
+    DenseMatrix<VT> *rhs = nullptr;
 
     void SetUp(::benchmark::State &state) override {
+        res = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
+        lhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
+        rhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
+
         auto lhs_values = lhs->getValues();
         auto rhs_values = rhs->getValues();
 
@@ -73,17 +81,15 @@ template <typename VT> class GemmFixture : public benchmark::Fixture {
             }
         }
 
-        std::string label;
         const char *slurm_jobid = std::getenv("SLURM_JOBID");
-        if (slurm_jobid != nullptr) {
-            label = std::format("matrix:{}:{};job={}", LHS_ROWS, RHS_COLS, slurm_jobid);
-        } else {
-            label = std::format("matrix:{}:{}", LHS_ROWS, RHS_COLS);
-        }
-
-        state.SetLabel(label);
+        state.SetLabel(slurm_jobid != nullptr ? std::format("matrix:{}:{};job={}", LHS_ROWS, RHS_COLS, slurm_jobid)
+                                              : std::format("matrix:{}:{}", LHS_ROWS, RHS_COLS));
     }
-    void TearDown(::benchmark::State &state) override {}
+
+    void TearDown(::benchmark::State &state) override {
+        DataObjectFactory::destroy(res, lhs, rhs);
+        res = lhs = rhs = nullptr;
+    }
 };
 
 BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NN__float, float)(benchmark::State &st) {
