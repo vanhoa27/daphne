@@ -40,6 +40,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
 
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
@@ -50,9 +54,9 @@ inline void gemm_naive_simd_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs
             VT acc{0};
 #pragma omp simd reduction(+ : acc)
             for (size_t k = 0; k < K; ++k) {
-                acc += valuesLhs[m * K + k] * valuesRhs[n * K + k];
+                acc += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
             }
-            valuesRes[m * N + n] = acc;
+            valuesRes[m * ldc + n] = acc;
         }
     }
 }
@@ -70,6 +74,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<int32_t> *&res, const DenseMatrix<int
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
 
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
 
@@ -83,8 +91,8 @@ inline void gemm_naive_simd_NT(DenseMatrix<int32_t> *&res, const DenseMatrix<int
 
             size_t k;
             for (k = 0; k < K_vec; k += 8) {
-                const __m256i lhsV = _mm256_loadu_si256((const __m256i *)&valuesLhs[m * K + k]);
-                const __m256i rhsV = _mm256_loadu_si256((const __m256i *)&valuesRhs[n * K + k]);
+                const __m256i lhsV = _mm256_loadu_si256((const __m256i *)&valuesLhs[m * lda + k]);
+                const __m256i rhsV = _mm256_loadu_si256((const __m256i *)&valuesRhs[n * ldb + k]);
                 const __m256i prodV = _mm256_mullo_epi32(lhsV, rhsV);
                 accV = _mm256_add_epi32(accV, prodV);
             }
@@ -103,10 +111,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<int32_t> *&res, const DenseMatrix<int
 
             // Tail
             for (; k < K; ++k) {
-                res += valuesLhs[m * K + k] * valuesRhs[n * K + k];
+                res += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
             }
 
-            valuesRes[m * N + n] = res;
+            valuesRes[m * ldc + n] = res;
         }
     }
 }
@@ -117,6 +125,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<uint32_t> *&res, const DenseMatrix<ui
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
 
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
@@ -131,8 +143,8 @@ inline void gemm_naive_simd_NT(DenseMatrix<uint32_t> *&res, const DenseMatrix<ui
 
             size_t k;
             for (k = 0; k < K_vec; k += 8) {
-                const __m256i lhsV = _mm256_loadu_si256((const __m256i *)&valuesLhs[m * K + k]);
-                const __m256i rhsV = _mm256_loadu_si256((const __m256i *)&valuesRhs[n * K + k]);
+                const __m256i lhsV = _mm256_loadu_si256((const __m256i *)&valuesLhs[m * lda + k]);
+                const __m256i rhsV = _mm256_loadu_si256((const __m256i *)&valuesRhs[n * ldb + k]);
                 const __m256i prodV = _mm256_mullo_epi32(lhsV, rhsV);
                 accV = _mm256_add_epi32(accV, prodV);
             }
@@ -145,10 +157,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<uint32_t> *&res, const DenseMatrix<ui
 
             // Tail
             for (; k < K; ++k) {
-                res += valuesLhs[m * K + k] * valuesRhs[n * K + k];
+                res += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
             }
 
-            valuesRes[m * N + n] = res;
+            valuesRes[m * ldc + n] = res;
         }
     }
 }
@@ -159,6 +171,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<float> *&res, const DenseMatrix<float
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
+
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
 
     const auto *valuesLhs = lhs->getValues();
     const auto *valuesRhs = rhs->getValues();
@@ -173,8 +189,8 @@ inline void gemm_naive_simd_NT(DenseMatrix<float> *&res, const DenseMatrix<float
 
             size_t k;
             for (k = 0; k < K_vec; k += 8) {
-                const __m256 lhsV = _mm256_loadu_ps(&valuesLhs[m * K + k]);
-                const __m256 rhsV = _mm256_loadu_ps(&valuesRhs[n * K + k]);
+                const __m256 lhsV = _mm256_loadu_ps(&valuesLhs[m * lda + k]);
+                const __m256 rhsV = _mm256_loadu_ps(&valuesRhs[n * ldb + k]);
 
                 // fmadd is actually slower for my benchmarks ...
                 // #if defined(__FMA__)
@@ -197,10 +213,10 @@ inline void gemm_naive_simd_NT(DenseMatrix<float> *&res, const DenseMatrix<float
 
             // Tail
             for (; k < K; ++k) {
-                res += valuesLhs[m * K + k] * valuesRhs[n * K + k];
+                res += valuesLhs[m * lda + k] * valuesRhs[n * ldb + k];
             }
 
-            valuesRes[m * N + n] = res;
+            valuesRes[m * ldc + n] = res;
         }
     }
 }

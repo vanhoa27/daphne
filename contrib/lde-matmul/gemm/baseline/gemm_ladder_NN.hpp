@@ -118,7 +118,7 @@ inline void gemm_reordered_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
     const auto *valuesRhs = rhs->getValues();
 
     auto *valuesRes = res->getValues();
-    memset(valuesRes, VT(0), sizeof(VT) * M * N);
+    gemm_zero_result(valuesRes, M, N, ldc);
 
     for (size_t m{0}; m < M; ++m) {
         for (size_t k{0}; k < K; ++k) {
@@ -147,7 +147,7 @@ inline void gemm_ktiled_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, co
     const auto *valuesRhs = rhs->getValues();
 
     auto *valuesRes = res->getValues();
-    memset(valuesRes, 0, sizeof(VT) * M * N);
+    gemm_zero_result(valuesRes, M, N, ldc);
 
     for (size_t innerTile = 0; innerTile < K; innerTile += tileSize) {
         for (size_t m = 0; m < M; m++) {
@@ -196,7 +196,7 @@ inline void gemm_tiled_omp_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
     const auto *valuesRhs = rhs->getValues();
 
     auto *valuesRes = res->getValues();
-    memset(valuesRes, 0, sizeof(VT) * M * N);
+    gemm_zero_result(valuesRes, M, N, ldc);
 
     const int n_threads = omp_get_max_threads();
 

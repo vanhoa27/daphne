@@ -115,7 +115,7 @@ inline void gemm_reordered_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
     auto *valuesRhs = rhs->getValues();
     auto *valuesRes = res->getValues();
 
-    memset(valuesRes, VT(0), sizeof(VT) * M * N);
+    gemm_zero_result(valuesRes, M, N, ldc);
     for (size_t k{0}; k < K; ++k) {
         for (size_t m{0}; m < M; ++m) {
             const VT lhsElement = valuesLhs[k * lda + m];

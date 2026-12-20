@@ -17,17 +17,21 @@ inline void gemm_naive_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, con
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumRows();
 
-    auto *valuesLhs = lhs->getValues();
-    auto *valuesRhs = rhs->getValues();
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
     auto *valuesRes = res->getValues();
 
     for (size_t m{0}; m < M; ++m) {
         for (size_t n{0}; n < N; ++n) {
             VT acc{0};
             for (size_t k{0}; k < K; ++k) {
-                acc += valuesLhs[k * M + m] * valuesRhs[k * N + n];
+                acc += valuesLhs[k * lda + m] * valuesRhs[k * ldb + n];
             }
-            valuesRes[m * N + n] = acc;
+            valuesRes[m * ldc + n] = acc;
         }
     }
 }
@@ -102,17 +106,21 @@ inline void gemm_reordered_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumRows();
 
-    auto *valuesLhs = lhs->getValues();
-    auto *valuesRhs = rhs->getValues();
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
     auto *valuesRes = res->getValues();
 
-    memset(valuesRes, VT(0), sizeof(VT) * M * N);
+    gemm_zero_result(valuesRes, M, N, ldc);
 
     for (size_t m{0}; m < M; ++m) {
         for (size_t k{0}; k < K; ++k) {
-            const VT lhs = valuesLhs[k * M + m];
+            const VT lhsElement = valuesLhs[k * lda + m];
             for (size_t n{0}; n < N; ++n) {
-                valuesRes[m * N + n] += lhs * valuesRhs[k * N + n];
+                valuesRes[m * ldc + n] += lhsElement * valuesRhs[k * ldb + n];
             }
         }
     }
@@ -157,19 +165,23 @@ inline void gemm_tiled_omp_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumRows();
 
-    auto *valuesLhs = lhs->getValues();
-    auto *valuesRhs = rhs->getValues();
+    const size_t lda = lhs->getRowSkip();
+    const size_t ldb = rhs->getRowSkip();
+    const size_t ldc = res->getRowSkip();
+
+    const auto *valuesLhs = lhs->getValues();
+    const auto *valuesRhs = rhs->getValues();
     auto *valuesRes = res->getValues();
 
     constexpr size_t kc = 128;
     constexpr size_t nc = 256;
     constexpr size_t mc = 256;
 
-    memset(valuesRes, VT(0), sizeof(VT) * M * N);
+    gemm_zero_result(valuesRes, M, N, ldc);
 
     const int n_threads = omp_get_max_threads();
 
-#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs, M, N, K) default(none) collapse(2)                    \
+#pragma omp parallel for shared(valuesRes, valuesLhs, valuesRhs, M, N, K, lda, ldb, ldc) default(none) collapse(2)     \
     num_threads(n_threads)
     for (size_t mTile = 0; mTile < M; mTile += mc) {
         for (size_t nTile = 0; nTile < N; nTile += nc) {
@@ -181,10 +193,10 @@ inline void gemm_tiled_omp_TN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,
 
                 for (size_t m = mTile; m < mTileEnd; ++m) {
                     for (size_t k = kTile; k < kTileEnd; ++k) {
-                        const VT lhsElement = valuesLhs[k * M + m];
+                        const VT lhsElement = valuesLhs[k * lda + m];
 
                         for (size_t n = nTile; n < nTileEnd; ++n) {
-                            valuesRes[m * N + n] += lhsElement * valuesRhs[k * N + n];
+                            valuesRes[m * ldc + n] += lhsElement * valuesRhs[k * ldb + n];
                         }
                     }
                 }
