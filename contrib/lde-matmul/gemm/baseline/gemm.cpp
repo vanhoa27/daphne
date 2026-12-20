@@ -6,43 +6,47 @@
 
 #ifdef USE_PAPI
 #include <papi.h>
+#define GEMM_PAPI_BEGIN(name)                                                                                          \
+    if (ctx->getUserConfig().enable_profiling)                                                                         \
+        PAPI_hl_region_begin(name);
+#define GEMM_PAPI_END(name)                                                                                            \
+    if (ctx->getUserConfig().enable_profiling)                                                                         \
+        PAPI_hl_region_end(name);
+#else
+#define GEMM_PAPI_BEGIN(name)
+#define GEMM_PAPI_END(name)
 #endif
 
-#ifdef USE_PAPI
-#define INSTANTIATE_GEMM(VT)                                                                                           \
-    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,                           \
-                                          const DenseMatrix<VT> *rhs, bool transa, bool transb, int kId, DCTX(ctx)) {  \
+// Symbol names are the kernelFuncName entries in matmulKernel-root.json, which
+// kernel-gen.py writes from the same technique list: keep both in sync.
+#define GEMM_TECHNIQUES(X, VT)                                                                                         \
+    X(optimized, VT)                                                                                                   \
+    X(naive, VT)                                                                                                       \
+    X(naive_simd, VT)                                                                                                  \
+    X(unrolled, VT)                                                                                                    \
+    X(reordered, VT)                                                                                                   \
+    X(ktiled, VT)                                                                                                      \
+    X(tiled_omp, VT)                                                                                                   \
+    X(blis_lhs_per_thread, VT)                                                                                         \
+    X(blis_lhs_shared, VT)
+
+#define DEFINE_GEMM_KERNEL(TECH, VT)                                                                                   \
+    void gemm_##TECH##__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,                            \
+                                         const DenseMatrix<VT> *rhs, bool transa, bool transb, int kId, DCTX(ctx)) {   \
         try {                                                                                                          \
-            if (ctx->getUserConfig().enable_profiling)                                                                 \
-                PAPI_hl_region_begin("gemm_##VT##");                                                                   \
+            GEMM_PAPI_BEGIN("gemm_" #TECH "_" #VT)                                                                     \
             if (ctx->getUserConfig().enable_statistics)                                                                \
                 ctx->startKernelTimer(kId);                                                                            \
-            MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb,     \
-                                                                                    ctx);                              \
+            gemm_dispatch(gemm_baseline::TECH<VT>, res, lhs, rhs, transa, transb);                                     \
             if (ctx->getUserConfig().enable_statistics)                                                                \
                 ctx->stopKernelTimer(kId);                                                                             \
-            if (ctx->getUserConfig().enable_profiling)                                                                 \
-                PAPI_hl_region_end("gemm_##VT##");                                                                     \
+            GEMM_PAPI_END("gemm_" #TECH "_" #VT)                                                                       \
         } catch (std::exception & e) {                                                                                 \
             throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));                                  \
         }                                                                                                              \
     }
-#else
-#define INSTANTIATE_GEMM(VT)                                                                                           \
-    void gemm_optimized__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,                           \
-                                          const DenseMatrix<VT> *rhs, bool transa, bool transb, int kId, DCTX(ctx)) {  \
-        try {                                                                                                          \
-            if (ctx->getUserConfig().enable_statistics)                                                                \
-                ctx->startKernelTimer(kId);                                                                            \
-            MatMulGeneric<DenseMatrix<VT>, DenseMatrix<VT>, DenseMatrix<VT>>::apply(res, lhs, rhs, transa, transb,     \
-                                                                                    ctx);                              \
-            if (ctx->getUserConfig().enable_statistics)                                                                \
-                ctx->stopKernelTimer(kId);                                                                             \
-        } catch (std::exception & e) {                                                                                 \
-            throw ErrorHandler::runtimeError(kId, e.what(), &(ctx->dispatchMapping));                                  \
-        }                                                                                                              \
-    }
-#endif
+
+#define INSTANTIATE_GEMM(VT) GEMM_TECHNIQUES(DEFINE_GEMM_KERNEL, VT)
 
 extern "C" {
 INSTANTIATE_GEMM(uint8_t)

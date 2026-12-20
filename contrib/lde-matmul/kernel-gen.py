@@ -1,6 +1,23 @@
 import json
 import click
 
+# Must match GEMM_TECHNIQUES in gemm/baseline/gemm.cpp. "optimized" stays first:
+# with --kernel-ext ...:1 every entry shares one priority, and DAPHNE breaks ties
+# in favour of the first registered kernel, so this order decides what an
+# unhinted matMul runs. The docs call the tie-break unspecified; if it changes,
+# the default has to move to its own manifest.
+GEMM_TECHNIQUES = (
+    "optimized",
+    "naive",
+    "naive_simd",
+    "unrolled",
+    "reordered",
+    "ktiled",
+    "tiled_omp",
+    "blis_lhs_per_thread",
+    "blis_lhs_shared",
+)
+
 
 @click.command()
 @click.option(
@@ -69,16 +86,17 @@ def generate(
                 }
             )
         if "gemm" in operation:
-            manifest.append(
-                {
-                    "opMnemonic": "matMul",
-                    "kernelFuncName": f"gemm_optimized__DenseMatrix_{init_type}",
-                    "resTypes": [matrix],
-                    "argTypes": [matrix, matrix, "bool", "bool"],
-                    "backend": "CPP",
-                    "libPath": "../../build/contrib/lde-matmul/libgemm.so",
-                }
-            )
+            for technique in GEMM_TECHNIQUES:
+                manifest.append(
+                    {
+                        "opMnemonic": "matMul",
+                        "kernelFuncName": f"gemm_{technique}__DenseMatrix_{init_type}",
+                        "resTypes": [matrix],
+                        "argTypes": [matrix, matrix, "bool", "bool"],
+                        "backend": "CPP",
+                        "libPath": f"{path}/libgemm.so",
+                    }
+                )
 
     json.dump(manifest, manifest_output, indent=4, sort_keys=True)
     manifest_output.close()

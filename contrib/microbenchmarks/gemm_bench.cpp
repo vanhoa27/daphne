@@ -3,6 +3,7 @@
 #include <benchmark/benchmark.h>
 #include <cblas.h>
 #include <cstdlib>
+#include <format>
 #include <gemm.hpp>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
