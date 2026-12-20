@@ -8,7 +8,7 @@
 #include "gemm_blis_macro_kernel.hpp"
 
 template <class VT>
-inline void gemm_optimized_NT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_naive_simd_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
@@ -37,7 +37,7 @@ inline void gemm_optimized_NT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 // - [constraints and concepts](https://en.cppreference.com/w/cpp/language/constraints.html)
 // instead of using full specializations
 template <>
-inline void gemm_optimized_NT_1(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *lhs,
+inline void gemm_naive_simd_NT(DenseMatrix<int32_t> *&res, const DenseMatrix<int32_t> *lhs,
                                 const DenseMatrix<int32_t> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
@@ -85,7 +85,7 @@ inline void gemm_optimized_NT_1(DenseMatrix<int32_t> *&res, const DenseMatrix<in
 }
 
 template <>
-inline void gemm_optimized_NT_1(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint32_t> *lhs,
+inline void gemm_naive_simd_NT(DenseMatrix<uint32_t> *&res, const DenseMatrix<uint32_t> *lhs,
                                 const DenseMatrix<uint32_t> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
@@ -127,7 +127,7 @@ inline void gemm_optimized_NT_1(DenseMatrix<uint32_t> *&res, const DenseMatrix<u
 }
 
 template <>
-inline void gemm_optimized_NT_1(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
+inline void gemm_naive_simd_NT(DenseMatrix<float> *&res, const DenseMatrix<float> *lhs,
                                 const DenseMatrix<float> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
@@ -179,7 +179,7 @@ inline void gemm_optimized_NT_1(DenseMatrix<float> *&res, const DenseMatrix<floa
 }
 
 template <class VT>
-inline void gemm_optimized_NT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_tiled_omp_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
@@ -219,7 +219,7 @@ inline void gemm_optimized_NT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_NT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_blis_lhs_per_thread_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();
@@ -237,7 +237,7 @@ inline void gemm_optimized_NT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_NT_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_blis_lhs_shared_NT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumCols();

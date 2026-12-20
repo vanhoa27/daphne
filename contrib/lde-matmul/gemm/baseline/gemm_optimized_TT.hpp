@@ -6,7 +6,7 @@
 #include "gemm_blis_macro_kernel.hpp"
 
 template <typename VT>
-inline void gemm_optimized_TT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_naive_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(K, M), rhs(N, K), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
 
@@ -34,7 +34,7 @@ inline void gemm_optimized_TT_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_TT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_reordered_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(K, M), rhs(N, K), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
 
@@ -63,7 +63,7 @@ inline void gemm_optimized_TT_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_TT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_tiled_omp_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(K, M), rhs(N, K), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
 
@@ -107,7 +107,7 @@ inline void gemm_optimized_TT_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_TT_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_blis_lhs_per_thread_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumCols();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumRows();
@@ -123,7 +123,7 @@ inline void gemm_optimized_TT_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_TT_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_blis_lhs_shared_TT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumCols();
     const size_t N = rhs->getNumRows();
     const size_t K = lhs->getNumRows();

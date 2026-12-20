@@ -9,7 +9,7 @@
 
 // Naive approach using 1 acc register
 template <typename VT>
-inline void gemm_optimized_NN_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_naive_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -37,7 +37,7 @@ inline void gemm_optimized_NN_1(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 // manual loop unrolling
 // NOTE: acutally seems to be slower
 template <typename VT>
-inline void gemm_optimized_NN_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_unrolled_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -75,7 +75,7 @@ inline void gemm_optimized_NN_2(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
 // Loop ordering MKN for better cache-efficiency
 template <typename VT>
-inline void gemm_optimized_NN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_reordered_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     // phy.: lhs(M, K), rhs(K, N), res(M, N)
     // log.: lhs(M, K), rhs(K, N), res(M, N)
     const size_t M = lhs->getNumRows();
@@ -104,7 +104,7 @@ inline void gemm_optimized_NN_3(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
 // tiling w.o. MIMD
 template <typename VT>
-inline void gemm_optimized_NN_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_ktiled_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -136,7 +136,7 @@ inline void gemm_optimized_NN_4(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 
 // tiling with MIMD
 template <typename VT>
-inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_tiled_omp_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -200,7 +200,7 @@ inline void gemm_optimized_NN_5(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 // if one knows how to optimize the case C := AB + C, it is ez to extend to all lvl-3 BLAS functionality
 // for good performance we definitely need a well optimized (probably mutliple) micro-kernels
 template <typename VT>
-inline void gemm_optimized_NN_6(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_blis_lhs_per_thread_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();
@@ -218,7 +218,7 @@ inline void gemm_optimized_NN_6(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lh
 }
 
 template <typename VT>
-inline void gemm_optimized_NN_7(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
+inline void gemm_blis_lhs_shared_NN(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs) {
     const size_t M = lhs->getNumRows();
     const size_t N = rhs->getNumCols();
     const size_t K = lhs->getNumCols();

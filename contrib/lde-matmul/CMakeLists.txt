@@ -9,7 +9,7 @@ set(CMAKE_OPTIMIZE_DEPENDENCIES 1)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
-add_library(gemm SHARED gemm/gemm.cpp gemm/gemm.hpp)
+add_library(gemm SHARED gemm/baseline/gemm.cpp gemm/baseline/gemm.hpp)
 add_library(gemv SHARED gemv/gemv.cpp gemv/gemv.hpp)
 add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.hpp)
 
