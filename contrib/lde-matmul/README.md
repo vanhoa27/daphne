@@ -53,6 +53,3 @@ To regenerate the manifest:
 cd contrib/lde-matmul
 python3 kernel-gen.py --manifest-output matmulKernel-root.json
 ```
-
-`matmulKernel.json` is an older manifest for the standalone dev build and is
-not used by the `--contrib` workflow.

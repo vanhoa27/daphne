@@ -20,34 +20,22 @@ list(APPEND LIBS OpenMP::OpenMP_CXX)
 list(APPEND INCLUDES ${PROJECT_SOURCE_DIR}/shared)
 
 
-if(NOT DEFINED DAPHNE)
-    list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
+list(APPEND LIBS DataStructures IO MLIRParser LLVMSupport Util MLIRDaphneInference)
 
-    if(USE_PAPI)
-        find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
-        list(APPEND LIBS ${PAPI_LIB})
-    endif()
-
-    # blas level 2
-    target_link_libraries(gemv PUBLIC ${LIBS})
-    target_include_directories(gemv PUBLIC ${INCLUDES})
-
-    # blas level 3
-    target_link_libraries(gemm PUBLIC ${LIBS})
-    target_include_directories(gemm PUBLIC ${INCLUDES})
-    target_link_libraries(syrk PUBLIC ${LIBS})
-    target_include_directories(syrk PUBLIC ${INCLUDES})
-else()
-    # if daphne is defined -> standalone dev
-    list(APPEND LIBS ${DAPHNE}/src/ /usr/local/include/ ${INCLUDES})
-
-    # blas level 2
-    target_include_directories(gemv PUBLIC ${LIBS})
-
-    # blas level 3
-    target_include_directories(gemm PUBLIC ${LIBS})
-    target_include_directories(syrk PUBLIC ${LIBS})
+if(USE_PAPI)
+    find_library(PAPI_LIB NAMES libpapi.so HINTS ${PROJECT_BINARY_DIR}/installed/lib REQUIRED)
+    list(APPEND LIBS ${PAPI_LIB})
 endif()
+
+# blas level 2
+target_link_libraries(gemv PUBLIC ${LIBS})
+target_include_directories(gemv PUBLIC ${INCLUDES})
+
+# blas level 3
+target_link_libraries(gemm PUBLIC ${LIBS})
+target_include_directories(gemm PUBLIC ${INCLUDES})
+target_link_libraries(syrk PUBLIC ${LIBS})
+target_include_directories(syrk PUBLIC ${INCLUDES})
 
 
 target_compile_options(gemm PRIVATE -O3 -mavx2 -mfma)
