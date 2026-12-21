@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 
 add_library(gemm SHARED gemm/baseline/gemm.cpp gemm/baseline/gemm.hpp)
+add_library(gemm_tuned SHARED gemm/tuned/gemm.cpp gemm/tuned/gemm.hpp)
 add_library(gemv SHARED gemv/gemv.cpp gemv/gemv.hpp)
 add_library(syrk SHARED syrk/syrk.cpp syrk/syrk.hpp)
 
@@ -34,10 +35,14 @@ target_include_directories(gemv PUBLIC ${INCLUDES})
 # blas level 3
 target_link_libraries(gemm PUBLIC ${LIBS})
 target_include_directories(gemm PUBLIC ${INCLUDES})
+# No shared/ on the include path: the tuned kernel carries its own packing and
+# micro kernel so changing it cannot change the baseline it is measured against.
+target_link_libraries(gemm_tuned PUBLIC ${LIBS})
 target_link_libraries(syrk PUBLIC ${LIBS})
 target_include_directories(syrk PUBLIC ${INCLUDES})
 
 
 target_compile_options(gemm PRIVATE -O3 -mavx2 -mfma)
+target_compile_options(gemm_tuned PRIVATE -O3 -mavx2 -mfma)
 target_compile_options(gemv PRIVATE -O3 -mavx2 -mfma)
 target_compile_options(syrk PRIVATE -O3 -mavx2 -mfma)

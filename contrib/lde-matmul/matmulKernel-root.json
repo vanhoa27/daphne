@@ -162,6 +162,21 @@
     },
     {
         "argTypes": [
+            "DenseMatrix<uint8_t>",
+            "DenseMatrix<uint8_t>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_uint8_t",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<uint8_t>"
+        ]
+    },
+    {
+        "argTypes": [
             "DenseMatrix<uint32_t>",
             "bool"
         ],
@@ -316,6 +331,21 @@
         "backend": "CPP",
         "kernelFuncName": "gemm_blis_lhs_shared__DenseMatrix_uint32_t",
         "libPath": "../../build/contrib/lde-matmul/libgemm.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<uint32_t>"
+        ]
+    },
+    {
+        "argTypes": [
+            "DenseMatrix<uint32_t>",
+            "DenseMatrix<uint32_t>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_uint32_t",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
         "opMnemonic": "matMul",
         "resTypes": [
             "DenseMatrix<uint32_t>"
@@ -484,6 +514,21 @@
     },
     {
         "argTypes": [
+            "DenseMatrix<uint64_t>",
+            "DenseMatrix<uint64_t>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_uint64_t",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<uint64_t>"
+        ]
+    },
+    {
+        "argTypes": [
             "DenseMatrix<int8_t>",
             "bool"
         ],
@@ -638,6 +683,21 @@
         "backend": "CPP",
         "kernelFuncName": "gemm_blis_lhs_shared__DenseMatrix_int8_t",
         "libPath": "../../build/contrib/lde-matmul/libgemm.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<int8_t>"
+        ]
+    },
+    {
+        "argTypes": [
+            "DenseMatrix<int8_t>",
+            "DenseMatrix<int8_t>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_int8_t",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
         "opMnemonic": "matMul",
         "resTypes": [
             "DenseMatrix<int8_t>"
@@ -806,6 +866,21 @@
     },
     {
         "argTypes": [
+            "DenseMatrix<int32_t>",
+            "DenseMatrix<int32_t>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_int32_t",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<int32_t>"
+        ]
+    },
+    {
+        "argTypes": [
             "DenseMatrix<int64_t>",
             "bool"
         ],
@@ -960,6 +1035,21 @@
         "backend": "CPP",
         "kernelFuncName": "gemm_blis_lhs_shared__DenseMatrix_int64_t",
         "libPath": "../../build/contrib/lde-matmul/libgemm.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<int64_t>"
+        ]
+    },
+    {
+        "argTypes": [
+            "DenseMatrix<int64_t>",
+            "DenseMatrix<int64_t>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_int64_t",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
         "opMnemonic": "matMul",
         "resTypes": [
             "DenseMatrix<int64_t>"
@@ -1128,6 +1218,21 @@
     },
     {
         "argTypes": [
+            "DenseMatrix<float>",
+            "DenseMatrix<float>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_float",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<float>"
+        ]
+    },
+    {
+        "argTypes": [
             "DenseMatrix<double>",
             "bool"
         ],
@@ -1282,6 +1387,21 @@
         "backend": "CPP",
         "kernelFuncName": "gemm_blis_lhs_shared__DenseMatrix_double",
         "libPath": "../../build/contrib/lde-matmul/libgemm.so",
+        "opMnemonic": "matMul",
+        "resTypes": [
+            "DenseMatrix<double>"
+        ]
+    },
+    {
+        "argTypes": [
+            "DenseMatrix<double>",
+            "DenseMatrix<double>",
+            "bool",
+            "bool"
+        ],
+        "backend": "CPP",
+        "kernelFuncName": "gemm_tuned__DenseMatrix_double",
+        "libPath": "../../build/contrib/lde-matmul/libgemm_tuned.so",
         "opMnemonic": "matMul",
         "resTypes": [
             "DenseMatrix<double>"

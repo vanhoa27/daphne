@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <format>
 #include <gemm.hpp>
+#include <gemm/tuned/gemm.hpp>
 #include <runtime/local/datastructures/DenseMatrix.h>
 
 #define INSTANTIATE_BENCH_ALL_TYPES(FUNC)                                                                              \
@@ -44,6 +45,25 @@
         }                                                                                                              \
     }                                                                                                                  \
     BENCHMARK_REGISTER_F(GemmFixture, FUNC##_##TRANS##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
+
+#define INSTANTIATE_BENCH_TUNED_ALL_TYPES(TRANS, TA, TB)                                                               \
+    INSTANTIATE_BENCH_TUNED(int8_t, TRANS, TA, TB)                                                                     \
+    INSTANTIATE_BENCH_TUNED(int32_t, TRANS, TA, TB)                                                                    \
+    INSTANTIATE_BENCH_TUNED(int64_t, TRANS, TA, TB)                                                                    \
+    INSTANTIATE_BENCH_TUNED(uint8_t, TRANS, TA, TB)                                                                    \
+    INSTANTIATE_BENCH_TUNED(uint32_t, TRANS, TA, TB)                                                                   \
+    INSTANTIATE_BENCH_TUNED(uint64_t, TRANS, TA, TB)                                                                   \
+    INSTANTIATE_BENCH_TUNED(float, TRANS, TA, TB)                                                                      \
+    INSTANTIATE_BENCH_TUNED(double, TRANS, TA, TB)
+
+// Calls the entry point DAPHNE runs, so the row measures the exported kernel.
+#define INSTANTIATE_BENCH_TUNED(TYPE, TRANS, TA, TB)                                                                   \
+    BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, gemm_tuned_##TRANS##__##TYPE, TYPE)(benchmark::State & st) {              \
+        for (auto _ : st) {                                                                                            \
+            gemm_tuned::gemm<TYPE>(this->res, this->lhs, this->rhs, TA, TB);                                           \
+        }                                                                                                              \
+    }                                                                                                                  \
+    BENCHMARK_REGISTER_F(GemmFixture, gemm_tuned_##TRANS##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
 
 #ifndef LHS_ROWS
 #define LHS_ROWS 1024
@@ -204,6 +224,7 @@ INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_NN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NN)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NN, false, false)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NN, false, false)
+INSTANTIATE_BENCH_TUNED_ALL_TYPES(NN, false, false)
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_NT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_NT)
@@ -213,6 +234,7 @@ INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_NT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NT)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NT, false, true)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NT, false, true)
+INSTANTIATE_BENCH_TUNED_ALL_TYPES(NT, false, true)
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_TN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_TN)
@@ -222,6 +244,7 @@ INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_TN)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_TN)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, TN, true, false)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, TN, true, false)
+INSTANTIATE_BENCH_TUNED_ALL_TYPES(TN, true, false)
 
 INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_TT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_TT)
@@ -231,5 +254,6 @@ INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_TT)
 INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_TT)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, TT, true, true)
 INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, TT, true, true)
+INSTANTIATE_BENCH_TUNED_ALL_TYPES(TT, true, true)
 
 BENCHMARK_MAIN();

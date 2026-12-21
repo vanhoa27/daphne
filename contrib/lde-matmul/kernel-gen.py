@@ -18,6 +18,11 @@ GEMM_TECHNIQUES = (
     "blis_lhs_shared",
 )
 
+# The tuned kernel lives in its own library. It comes after the baseline so it
+# never becomes the unhinted default by registration order; switching the
+# default is a deliberate change.
+GEMM_TUNED_TECHNIQUES = ("tuned",)
+
 
 @click.command()
 @click.option(
@@ -95,6 +100,17 @@ def generate(
                         "argTypes": [matrix, matrix, "bool", "bool"],
                         "backend": "CPP",
                         "libPath": f"{path}/libgemm.so",
+                    }
+                )
+            for technique in GEMM_TUNED_TECHNIQUES:
+                manifest.append(
+                    {
+                        "opMnemonic": "matMul",
+                        "kernelFuncName": f"gemm_{technique}__DenseMatrix_{init_type}",
+                        "resTypes": [matrix],
+                        "argTypes": [matrix, matrix, "bool", "bool"],
+                        "backend": "CPP",
+                        "libPath": f"{path}/libgemm_tuned.so",
                     }
                 )
 
