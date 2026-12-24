@@ -123,6 +123,12 @@ struct StrassenScratch {
 
 // C = A * B, or += if add is set, for operands stored by rows. The table belongs
 // to a side x side grid of blocks.
+//
+// Every product is computed in strips of columns, whose packed sum of B stays in
+// L2. All blocks come out of L3 or memory, up to four for each sum, so nothing may
+// wait for them. While the kernel works on one strip, it prefetches rows of B for
+// the next one, and after every row of tiles a slice of that strip is formed in a
+// second buffer. Rows of A and C are prefetched one row of tiles ahead.
 template <typename T, size_t COUNT>
 void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, size_t ldb, T *C, size_t ldc, bool add,
               const std::array<StrassenProduct, COUNT> &products, size_t side) {
@@ -130,76 +136,109 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
     using Kernels = WinogradKernels<T>;
     constexpr size_t W = S::W, MR = Kernels::MR, NV = Kernels::NV, NR = NV * W;
     static thread_local StrassenScratch scratch;
-    static const size_t L2 = explore("GEMM_SL2", 576 << 10) / sizeof(T);
+    static const size_t STRIP = explore("GEMM_SL2", 288 << 10) / sizeof(T);
 
     const size_t m = divUp(M, side), n = roundUp(divUp(N, side), W), k = roundUp(divUp(K, side), 2);
     const Blocks<T> blocksOfA(A, lda, M, K, side, m, k, scratch.edgesOfA);
     const Blocks<T> blocksOfB(B, ldb, K, N, side, k, n, scratch.edgesOfB);
-    // The packed sum of B has to stay in L2, so a wide block is computed in
-    // strips.
-    const size_t strip = std::min(n, roundUp(divUp(n, divUp(n * k, L2)), NR));
+    const size_t strip = std::min(n, roundUp(divUp(n, divUp(n * k, STRIP)), NR)), strips = divUp(n, strip);
 
     const size_t rowA = rowSkipFor<T>(k), rowC = rowSkipFor<T>(strip), rowPanels = divUp(m, MR);
-    T *sumA = scratch.a.template get<T>(MR * rowA), *sumB = scratch.b.template get<T>(k * strip);
+    // The sum of A is formed row by row during the first strip and kept for others.
+    T *sumA = scratch.a.template get<T>((strips > 1 ? m : MR) * rowA);
+    T *current = scratch.b.template get<T>(2 * k * strip), *upcoming = current + k * strip;
     T *result = scratch.c.template get<T>(MR * rowC);
     T *columnTerms = scratch.terms.template get<T>(strip + NR + m), *rowTerms = columnTerms + strip + NR;
     bool written[4][4] = {};
     LineQueue &ahead = scratch.ahead;
     ahead.begin(SIZE_MAX, sumA, k);
 
-    for (const StrassenProduct &product : products) {
-        const SumTerms<T> termsOfA(blocksOfA, product.a), termsOfB(blocksOfB, product.b);
-        const FormSum<T> formA = chooseFormSum<T>(product.a), formB = chooseFormSum<T>(product.b);
-        for (size_t left = 0; left < n; left += strip) {
-            const size_t width = std::min(strip, n - left), whole = width / NR * NR, rest = width - whole;
-            formB(termsOfB, 0, left, k, whole, NR, NR * k, sumB, NR);
-            if (rest)
-                formB(termsOfB, 0, left + whole, k, rest, rest, 0, sumB + whole * k, rest);
-            for (size_t j = 0; j < width; j += NR)
-                panelTerms(sumB + j * k, k, std::min(NV, (width - j) / W), columnTerms + j);
+    struct Job {
+        const StrassenProduct &product;
+        size_t left, width;
+    };
+    const size_t jobs = COUNT * strips;
+    const auto jobAt = [&](size_t x) {
+        const size_t left = x % strips * strip;
+        return Job{products[x / strips], left, std::min(strip, n - left)};
+    };
+    const auto formRowsOfB = [&](const Job &job, size_t from, size_t to, T *dst) {
+        const SumTerms<T> terms(blocksOfB, job.product.b);
+        const FormSum<T> form = chooseFormSum<T>(job.product.b);
+        const size_t whole = job.width / NR * NR, rest = job.width - whole;
+        if (whole)
+            form(terms, from, job.left, to - from, whole, NR, NR * k, dst + from * NR, NR);
+        if (rest)
+            form(terms, from, job.left + whole, to - from, rest, rest, 0, dst + whole * k + from * rest, rest);
+    };
+    const size_t slice = divUp(k, rowPanels), linesA = k * sizeof(T) / CACHE_LINE + 2;
+    const size_t linesC = strip * sizeof(T) / CACHE_LINE + 2, queueLines = 4 * (MR * (linesA + linesC) + slice * linesC);
 
-            for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                const size_t mr = (m - i) / (rowPanels - r);
-                formA(termsOfA, i, 0, mr, k, k, 0, sumA, rowA);
-                if (left == 0)
-                    for (size_t x = 0; x < mr; ++x)
-                        rowTerms[i + x] = rowTerm(sumA + x * rowA, k);
+    formRowsOfB(jobAt(0), 0, k, current);
+    for (size_t x = 0; x < jobs; ++x, std::swap(current, upcoming)) {
+        const Job job = jobAt(x);
+        const SumTerms<T> termsOfA(blocksOfA, job.product.a);
+        const FormSum<T> formA = chooseFormSum<T>(job.product.a);
+        const bool lastJob = x + 1 == jobs;
+        const Job nextJob = jobAt(lastJob ? x : x + 1);
+        const SumTerms<T> nextTermsOfB(blocksOfB, nextJob.product.b);
 
-                ahead.restart(4 * MR * ((k + width) * sizeof(T) / CACHE_LINE + 2), k);
-                const size_t next = i + mr;
-                if (next < m) {
-                    for (size_t t = 0; t < product.a.count; ++t)
-                        ahead.addRows(termsOfA.first[t] + next * termsOfA.skip[t], termsOfA.skip[t] * sizeof(T),
-                                      std::min(MR, m - next), k * sizeof(T));
-                    for (size_t t = 0; t < product.c.count; ++t) {
-                        const StrassenTerm &term = product.c.terms[t];
-                        const size_t top = term.row * m + next;
-                        if (top < M)
-                            ahead.addRows(C + top * ldc + term.column * n + left, ldc * sizeof(T),
-                                          std::min(MR, M - top), width * sizeof(T));
-                    }
-                }
-                ahead.finish(k);
-                for (size_t j = 0; j < width; j += NR) {
-                    const size_t vectors = std::min(NV, (width - j) / W);
-                    Kernels::table[vectors - 1][mr - 1](k, sumA, rowA, sumB + j * k, rowTerms + i, columnTerms + j,
-                                                        result + j, rowC, S::firstLanes(W), false, ahead.take(k));
-                }
-                for (size_t t = 0; t < product.c.count; ++t) {
-                    const StrassenTerm &term = product.c.terms[t];
-                    const size_t top = term.row * m + i, start = term.column * n + left;
-                    if (top >= M || start >= N)
-                        continue;
-                    const size_t rows = std::min(mr, M - top), columns = std::min(width, N - start);
-                    for (size_t x = 0; x < rows; ++x)
-                        moveRow(C + (top + x) * ldc + start, result + x * rowC, columns, term.minus,
-                                add || written[term.row][term.column]);
-                }
-                i += mr;
+        for (size_t j = 0; j < job.width; j += NR)
+            panelTerms(current + j * k, k, std::min(NV, (job.width - j) / W), columnTerms + j);
+        for (size_t r = 0, i = 0; r < rowPanels; ++r) {
+            const size_t mr = (m - i) / (rowPanels - r);
+            T *rowsOfA = sumA + (strips > 1 ? i * rowA : 0);
+            if (job.left == 0) {
+                formA(termsOfA, i, 0, mr, k, k, 0, rowsOfA, rowA);
+                for (size_t y = 0; y < mr; ++y)
+                    rowTerms[i + y] = rowTerm(rowsOfA + y * rowA, k);
             }
+
+            ahead.restart(queueLines, k);
+            const size_t next = i + mr, from = std::min(k, r * slice), to = std::min(k, from + slice);
+            if (!lastJob)
+                for (size_t t = 0; t < nextJob.product.b.count; ++t)
+                    ahead.addRows(nextTermsOfB.first[t] + from * nextTermsOfB.skip[t] + nextJob.left,
+                                  nextTermsOfB.skip[t] * sizeof(T), to - from, nextJob.width * sizeof(T));
+            if (next < m) {
+                const size_t rows = std::min(MR, m - next);
+                if (job.left == 0)
+                    for (size_t t = 0; t < job.product.a.count; ++t)
+                        ahead.addRows(termsOfA.first[t] + next * termsOfA.skip[t], termsOfA.skip[t] * sizeof(T), rows,
+                                      k * sizeof(T));
+                else
+                    ahead.addRows(sumA + next * rowA, rowA * sizeof(T), rows, k * sizeof(T));
+                for (size_t t = 0; t < job.product.c.count; ++t) {
+                    const StrassenTerm &term = job.product.c.terms[t];
+                    const size_t top = term.row * m + next;
+                    if (top < M)
+                        ahead.addRows(C + top * ldc + term.column * n + job.left, ldc * sizeof(T), std::min(MR, M - top),
+                                      job.width * sizeof(T));
+                }
+            }
+            ahead.finish(k);
+            for (size_t j = 0; j < job.width; j += NR) {
+                const size_t vectors = std::min(NV, (job.width - j) / W);
+                Kernels::table[vectors - 1][mr - 1](k, rowsOfA, rowA, current + j * k, rowTerms + i, columnTerms + j,
+                                                    result + j, rowC, S::firstLanes(W), false, ahead.take(k));
+            }
+            for (size_t t = 0; t < job.product.c.count; ++t) {
+                const StrassenTerm &term = job.product.c.terms[t];
+                const size_t top = term.row * m + i, start = term.column * n + job.left;
+                if (top >= M || start >= N)
+                    continue;
+                const size_t rows = std::min(mr, M - top), columns = std::min(job.width, N - start);
+                for (size_t y = 0; y < rows; ++y)
+                    moveRow(C + (top + y) * ldc + start, result + y * rowC, columns, term.minus,
+                            add || written[term.row][term.column]);
+            }
+            if (!lastJob && from < to)
+                formRowsOfB(nextJob, from, to, upcoming);
+            i += mr;
         }
-        for (size_t t = 0; t < product.c.count; ++t)
-            written[product.c.terms[t].row][product.c.terms[t].column] = true;
+        if (job.left + job.width == n)
+            for (size_t t = 0; t < job.product.c.count; ++t)
+                written[job.product.c.terms[t].row][job.product.c.terms[t].column] = true;
     }
 }
 
