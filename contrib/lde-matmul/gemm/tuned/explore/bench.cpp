@@ -3,10 +3,10 @@
 //   type trans MxNxK threads seconds GHz products/cycle G/s
 //
 //   ./run.sh bench --shapes=256,1000,64x2048x2048 --types=f32,i64 --trans=NN,TT
-//       --threads=1,24 --reps=3 --time=0.05 --full-range
+//       --threads=1,24 --reps=3 --time=0.05 --small
 //
-// Operands are allocated and filled like those of gemm_bench. --full-range
-// draws integers from the whole value range instead of 0..100.
+// Operands are allocated and filled like those of gemm_bench. --small draws
+// integers from 0..100 instead of the whole value range.
 // GEMM_TUNED_ISA=avx2 times the AVX2 path.
 
 #include <algorithm>
@@ -33,7 +33,7 @@ struct Options {
     std::vector<std::string> shapes{"1000"}, types{"f32", "f64", "i8", "i32", "i64"}, trans{"NN"}, threads{"1"};
     int reps = 3;
     double time = 0.05;
-    bool fullRange = false;
+    bool fullRange = true;
 };
 
 std::vector<std::string> split(const std::string &s, char sep) {
@@ -135,8 +135,8 @@ int main(int argc, char **argv) {
             opt.reps = std::stoi(value);
         else if (key == "--time")
             opt.time = std::stod(value);
-        else if (key == "--full-range")
-            opt.fullRange = true;
+        else if (key == "--small")
+            opt.fullRange = false;
         else {
             std::fprintf(stderr, "unknown option %s\n", arg.c_str());
             return 1;

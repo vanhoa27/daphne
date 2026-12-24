@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Times two versions of the kernel in turns, so that drift of the machine hits
-# both alike. A version is a commit, or "." for the working tree.
+# both alike. A version is a commit, "." for the working tree, or the path of a
+# copy of gemm/tuned, which must contain a slash.
 #
 #   ./ab.sh HEAD . --types=i8 --shapes=1000 [other options of bench]
 #
 # ROUNDS (default 3) sets how often they alternate, PIN the cores (default 11).
 # Each run repeats a case three times, because the first call of a large case also
-# pays for the page faults of the scratch memory. Prints the best products per cycle of each case for both, and the ratio.
+# pays for the page faults of the scratch memory. Prints the best products per
+# cycle of each case for both, and the ratio. Integers have full-range values,
+# unless --small is given.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(git -C "$here" rev-parse --show-toplevel)
+root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)
 out=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}/ab
 versions=("$1" "$2")
 shift 2
@@ -18,6 +21,9 @@ for version in "${versions[@]}"; do
     if [[ $version == . ]]; then
         source=$here/..
         name=worktree
+    elif [[ $version == */* ]]; then
+        source=$version
+        name=copy-$(basename "$version")
     else
         name=$(git -C "$root" rev-parse --short "$version")
         source=$out/src-$name/contrib/lde-matmul/gemm/tuned

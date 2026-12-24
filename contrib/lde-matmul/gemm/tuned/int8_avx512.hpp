@@ -3,17 +3,19 @@
 //
 // vpmaddubsw multiplies 64 pairs of bytes and adds neighbours to 16 bits. That
 // is twice what 16-bit multiplication gets done, but the sum of two products
-// saturates once it leaves the 16-bit range, which full-range operands do. The
-// low 8 bits are then wrong. So B is split where needed:
+// saturates once it leaves the 16-bit range, and then its low 8 bits are wrong.
+// So B is split while it is packed:
 //
 //   b = b' + 128 f   with b' in [-64, 63] and f in {0, 1}   (modulo 256)
 //
 // a * b' never saturates for a in [0, 255], and since only the low 8 bits
 // matter, a * 128 f is 128 if both f and the lowest bit of a are set, else 0.
-// What is left to add is 128 * parity(lowBits(A) * F), a product of bit
-// matrices, which costs a few percent of the byte product.
+// What is left to add is 128 * parity(lowBits(A) * F): a product of two matrices
+// of bits, which costs 3% of the product of bytes. Its result is called flips.
 
 constexpr size_t I8_MR = 6, I8_NR = 64;
+// Flips are computed for so many rows at a time.
+constexpr size_t FLIP_ROWS = 64;
 constexpr __mmask64 ODD_BYTES = 0xAAAAAAAAAAAAAAAA;
 constexpr __mmask32 ODD_WORDS = 0xAAAAAAAA;
 
@@ -47,6 +49,41 @@ inline void transposeBytesInLanes(__m512i (&r)[4]) {
     return _mm512_mask_blend_epi16(ODD_WORDS, low, _mm512_slli_epi32(high, 16));
 }
 
+// Vectors of 64 equal bytes with one bit set.
+struct SingleBits {
+    alignas(64) uint8_t of[8][64];
+};
+inline constexpr SingleBits SINGLE_BITS = [] {
+    SingleBits bits{};
+    for (size_t b = 0; b < 8; ++b)
+        for (uint8_t &byte : bits.of[b])
+            byte = uint8_t(1 << b);
+    return bits;
+}();
+
+// The flips of one row of C: one bit of every byte, with a byte per column.
+struct RowFlips {
+    const uint8_t *bytes, *bit;
+
+    [[gnu::always_inline]] __mmask64 of(size_t panel) const {
+        return _mm512_test_epi8_mask(_mm512_load_si512(bit), _mm512_load_si512(bytes + panel * 64));
+    }
+};
+
+// The flips of the last 2 FLIP_ROWS rows. A byte belongs to 8 rows and a column.
+struct Flips {
+    uint8_t *bytes;
+    size_t skip;
+
+    uint8_t *eightRows(size_t firstRow) const { return bytes + firstRow / 8 % (2 * FLIP_ROWS / 8) * skip; }
+    RowFlips row(size_t i) const { return {eightRows(i), SINGLE_BITS.of[i % 8]}; }
+};
+
+constexpr uint64_t firstBytes(size_t n) { return ~uint64_t(0) >> (64 - n); }
+
+// Vectors of 16 columns in a panel. More than 48 columns take a whole one.
+constexpr size_t int8Vectors(size_t cols) { return cols > 48 ? 4 : divUp(cols, 16); }
+
 // acc += x * y for four consecutive inner indices, x being one row of A.
 template <size_t NV>
 [[gnu::always_inline]] inline void int8Row(__m512i x, const __m512i (&y)[NV], __m512i (&acc)[NV]) {
@@ -58,11 +95,11 @@ template <size_t NV>
 // C[MR x 16 NV] = A[MR x kc] * B[kc x 16 NV], or += if add is set. A is read in
 // place. Panels of four vectors have their columns interleaved as described for
 // transposeBytesInLanes; in narrower ones, vector v holds columns 16 v to 16 v + 15.
-// Bit j of flips[i] tells whether column j of row i needs 128 added. Fetches
-// kc / 4 lines of ahead.
+// Fetches kc / 4 lines of ahead.
 template <size_t MR, size_t NV>
-[[gnu::always_inline]] inline void int8TileKernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8_t *c, size_t ldc, __mmask64 columns,
-                const uint64_t *flips, size_t flipStride, bool add, const char *const *ahead) {
+[[gnu::always_inline]] inline void int8TileKernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8_t *c,
+                                                  size_t ldc, __mmask64 columns, const RowFlips (&flips)[MR],
+                                                  size_t panel, bool add, const char *const *ahead) {
     __m512i acc[MR][NV];
 #pragma GCC unroll 8
     for (size_t i = 0; i < MR; ++i)
@@ -101,7 +138,7 @@ template <size_t MR, size_t NV>
     // and the loop above would store them in every step.
 #pragma GCC unroll 8
     for (size_t i = 0; i < MR; ++i, c += ldc) {
-        const uint64_t flip = flips ? flips[i * flipStride] : 0;
+        const __mmask64 flip = flips[i].of(panel);
         if constexpr (NV == 4) {
             __m512i r = mergeSums(acc[i]);
             r = _mm512_mask_add_epi8(r, flip, r, _mm512_set1_epi8(-128));
@@ -122,34 +159,31 @@ template <size_t MR, size_t NV>
     }
 }
 
-constexpr uint64_t firstBytes(size_t n) { return ~uint64_t(0) >> (64 - n); }
-
-constexpr size_t int8Vectors(size_t cols) { return cols > 48 ? 4 : divUp(cols, 16); }
-
 // A row of tiles, as wide as the block of B, whose panels are panelStep apart.
-// flips has a word per tile, or is null.
 template <size_t MR>
 void int8Kernel(size_t kc, size_t nc, const uint8_t *a, size_t lda, const uint8_t *packedB, size_t panelStep,
-                uint8_t *c, size_t ldc, const uint64_t *flips, size_t flipStride, bool add, LineQueue &ahead) {
+                uint8_t *c, size_t ldc, const Flips &flips, size_t firstRow, bool add, LineQueue &ahead) {
+    RowFlips rowFlips[MR];
+    for (size_t i = 0; i < MR; ++i)
+        rowFlips[i] = flips.row(firstRow + i);
     size_t j = 0, w = 0;
     for (; j + I8_NR <= nc; j += I8_NR, ++w)
-        int8TileKernel<MR, 4>(kc, a, lda, packedB + w * panelStep, c + j, ldc, ~uint64_t(0),
-                              flips ? flips + w : nullptr, flipStride, add, ahead.take(kc / 4));
+        int8TileKernel<MR, 4>(kc, a, lda, packedB + w * panelStep, c + j, ldc, ~uint64_t(0), rowFlips, w, add,
+                              ahead.take(kc / 4));
     if (j == nc)
         return;
     withConstant<4>(int8Vectors(nc - j), [&]<size_t NV>(Constant<NV>) __attribute__((target(TARGET_ISA))) {
-        int8TileKernel<MR, NV>(kc, a, lda, packedB + w * panelStep, c + j, ldc, firstBytes(nc - j),
-                               flips ? flips + w : nullptr, flipStride, add, ahead.take(kc / 4));
+        int8TileKernel<MR, NV>(kc, a, lda, packedB + w * panelStep, c + j, ldc, firstBytes(nc - j), rowFlips, w, add,
+                               ahead.take(kc / 4));
     });
 }
 
 using Int8Kernel = void (*)(size_t, size_t, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t,
-                            const uint64_t *, size_t, bool, LineQueue &);
+                            const Flips &, size_t, bool, LineQueue &);
 template <size_t... I> constexpr std::array<Int8Kernel, I8_MR> int8KernelTable(std::index_sequence<I...>) {
     return {int8Kernel<I + 1>...};
 }
 inline constexpr auto INT8_KERNELS = int8KernelTable(std::make_index_sequence<I8_MR>{});
-
 
 // Transposes up to 16 x 16 bytes. Masks keep it inside source and destination.
 inline void transposeBytes16(const uint8_t *src, size_t stride, size_t rows, size_t cols, uint8_t *dst,
@@ -204,185 +238,159 @@ inline __m512i interleaveLane(const __m512i (&r)[4], int v) {
     return _mm512_inserti32x4(y, _mm_unpackhi_epi16(b, d), 3);
 }
 
-// The smallest and largest signed byte seen, per lane.
-struct ByteRange {
-    __m512i low, high;
+// The bits of x where mask is set, else those of y.
+[[gnu::always_inline]] inline __m512i choose(__m512i mask, __m512i x, __m512i y) {
+    return _mm512_ternarylogic_epi32(mask, x, y, 0xCA);
+}
 
-    // Written out, because an implicit one is not compiled for AVX-512.
-    ByteRange() : low(_mm512_setzero_si512()), high(_mm512_setzero_si512()) {}
+// Splits 8 rows of B in place. Returns the flags: bit q of a byte is that of row q.
+[[gnu::always_inline]] inline __m512i splitRows(__m512i (&r)[8]) {
+    const __m512i top1 = _mm512_set1_epi8(-128), top2 = _mm512_set1_epi8(-64), top4 = _mm512_set1_epi8(-16);
+    __m512i f[8];
+#pragma GCC unroll 8
+    for (size_t q = 0; q < 8; ++q) {
+        // Bit 7 of b' repeats its bit 6. So f is the difference of the two.
+        const __m512i twice = _mm512_add_epi8(r[q], r[q]);
+        f[q] = _mm512_xor_si512(r[q], twice);
+        r[q] = choose(top1, twice, r[q]);
+    }
+#pragma GCC unroll 4
+    for (size_t q = 0; q < 8; q += 2)
+        f[q + 1] = choose(top1, f[q + 1], _mm512_srli_epi16(f[q], 1));
+#pragma GCC unroll 2
+    for (size_t q = 1; q < 8; q += 4)
+        f[q + 2] = choose(top2, f[q + 2], _mm512_srli_epi16(f[q], 2));
+    return choose(top4, f[7], _mm512_srli_epi16(f[3], 4));
+}
 
-    [[gnu::always_inline]] void include(__m512i x) {
-        low = _mm512_min_epi8(low, x);
-        high = _mm512_max_epi8(high, x);
-    }
-    // -128 stays 128 when read as unsigned.
-    unsigned largestMagnitude() const {
-        return _mm512_reduce_max_epu32(_mm512_cvtepu8_epi32(maxOfQuarters(
-            _mm512_max_epu8(_mm512_sub_epi8(_mm512_setzero_si512(), low), high))));
-    }
-    static __m128i maxOfQuarters(__m512i x) {
-        const __m256i half = _mm256_max_epu8(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64(x, 1));
-        return _mm_max_epu8(_mm256_castsi256_si128(half), _mm256_extracti128_si256(half, 1));
-    }
-};
-
-// Packs kc x cols of op(B) into one panel, without splitting anything yet.
-inline void packInt8Panel(const Problem<uint8_t> &pr, size_t p0, size_t kc, size_t j, size_t cols, uint8_t *dst,
-                          ByteRange &range) {
-    const __mmask64 columns = firstBytes(cols);
-    const size_t vectors = int8Vectors(cols);
-    alignas(64) uint8_t transposed[16][64];
-    for (size_t p = 0; p < kc; p += 4, dst += 64 * vectors) {
-        __m512i r[4];
-        if (!pr.transB) {
-            for (size_t q = 0; q < 4; ++q)
-                r[q] = p + q < kc ? _mm512_maskz_loadu_epi8(columns, pr.b(p0 + p + q, j)) : _mm512_setzero_si512();
-        } else {
-            // Sixteen rows at a time, which is what the transpose works in.
-            if (p % 16 == 0)
-                transposeBytes(pr.b(p0 + p, j), pr.ldb, cols, std::min<size_t>(16, kc - p), transposed[0], 64);
-            for (size_t q = 0; q < 4; ++q)
-                r[q] = p + q < kc ? _mm512_maskz_loadu_epi8(columns, transposed[(p + q) % 16])
-                                  : _mm512_setzero_si512();
-        }
-        for (size_t q = 0; q < 4; ++q)
-            range.include(r[q]);
+// Stores depth <= 8 split rows of a panel, the first of which is row p.
+[[gnu::always_inline]] inline void storeSplit(__m512i (&r)[8], size_t p, size_t depth, size_t vectors, uint8_t *panel,
+                                              uint8_t *flags) {
+    _mm512_store_si512(flags + p / 8 * 64, splitRows(r));
+    uint8_t *out = panel + p * 16 * vectors;
+    for (size_t q = 0; q < depth; q += 4, out += 64 * vectors) {
+        __m512i four[4] = {r[q], r[q + 1], r[q + 2], r[q + 3]};
         if (vectors == 4) {
-            transposeBytesInLanes(r);
+            transposeBytesInLanes(four);
+#pragma GCC unroll 4
             for (size_t v = 0; v < 4; ++v)
-                _mm512_store_si512(dst + v * 64, r[v]);
+                _mm512_store_si512(out + v * 64, four[v]);
         } else {
             for (size_t v = 0; v < vectors; ++v)
-                _mm512_store_si512(dst + v * 64, interleaveLane(r, int(v)));
+                _mm512_store_si512(out + v * 64, interleaveLane(four, int(v)));
         }
     }
 }
 
-// The largest of rows x cols unsigned bytes.
-inline unsigned largestByte(const uint8_t *x, size_t stride, size_t rows, size_t cols) {
-    __m512i top = _mm512_setzero_si512();
-    for (size_t i = 0; i < rows; ++i, x += stride) {
-        size_t p = 0;
-        for (; p + 64 <= cols; p += 64)
-            top = _mm512_max_epu8(top, _mm512_loadu_si512(x + p));
-        if (p < cols)
-            top = _mm512_max_epu8(top, _mm512_maskz_loadu_epi8(firstBytes(cols - p), x + p));
-    }
-    return _mm512_reduce_max_epu32(_mm512_cvtepu8_epi32(ByteRange::maxOfQuarters(top)));
-}
-
-// Splits a packed panel in place and returns the flags by row and column.
-inline void splitPanel(uint8_t *b, size_t kc, size_t vectors, uint64_t *flags, size_t flagStride) {
-    for (size_t p = 0; p < kc; p += 4, b += 64 * vectors) {
-        __m512i flagBytes[4];
-        for (size_t v = 0; v < vectors; ++v) {
-            const __m512i x = _mm512_load_si512(b + v * 64);
-            // Bit 7 of b' repeats its bit 6, so f is the difference of the two.
-            flagBytes[v] = _mm512_xor_si512(x, _mm512_add_epi8(x, x));
-            const __m512i low = _mm512_and_si512(x, _mm512_set1_epi8(0x7F)), sign = _mm512_set1_epi8(0x40);
-            _mm512_store_si512(b + v * 64, _mm512_sub_epi8(_mm512_xor_si512(low, sign), sign));
-        }
-        if (vectors == 4) {
-            transposeBytesInLanes(flagBytes);
-            for (size_t q = 0; q < 4; ++q)
-                flags[(p + q) * flagStride] = _mm512_movepi8_mask(flagBytes[q]);
-        } else {
-            uint64_t words[4] = {};
-            for (size_t v = 0; v < vectors; ++v) {
-                const uint64_t bits = _mm512_movepi8_mask(flagBytes[v]);
-                for (size_t q = 0; q < 4; ++q)
-                    words[q] |= _pext_u64(bits, 0x1111111111111111u << q) << (16 * v);
+// Packs kc x nc of op(B) into panels of 64 columns, panelStep apart, and the
+// flags into panels flagStep apart. Rows are padded with zeros to a multiple of 4.
+inline void packInt8Block(const Problem<uint8_t> &pr, size_t p0, size_t kc, size_t jc, size_t nc, uint8_t *packedB,
+                          size_t panelStep, uint8_t *flags, size_t flagStep) {
+    __m512i r[8];
+    if (!pr.transB) {
+        // Along the rows of B, see packBlock.
+        for (size_t p = 0; p < kc; p += 8) {
+            const size_t depth = std::min<size_t>(8, kc - p);
+            for (size_t j = 0, w = 0; j < nc; j += I8_NR, ++w) {
+                const size_t cols = std::min(I8_NR, nc - j);
+                const __mmask64 columns = firstBytes(cols);
+#pragma GCC unroll 8
+                for (size_t q = 0; q < 8; ++q) {
+                    const uint8_t *row = pr.b(p0 + p + q, jc + j);
+                    r[q] = q < depth ? _mm512_maskz_loadu_epi8(columns, row) : _mm512_setzero_si512();
+                    _mm_prefetch(reinterpret_cast<const char *>(row + 8 * pr.ldb), _MM_HINT_T0);
+                }
+                storeSplit(r, p, depth, int8Vectors(cols), packedB + w * panelStep, flags + w * flagStep);
             }
-            for (size_t q = 0; q < 4; ++q)
-                flags[(p + q) * flagStride] = words[q];
+        }
+        return;
+    }
+    alignas(64) uint8_t rows[16][64];
+    for (size_t j = 0, w = 0; j < nc; j += I8_NR, ++w) {
+        const size_t cols = std::min(I8_NR, nc - j);
+        for (size_t p = 0; p < kc; p += 16) {
+            // Rows of zeros beyond the end, but whatever was there before in
+            // columns beyond the end.
+            transposeBytes(pr.b(p0 + p, jc + j), pr.ldb, cols, std::min<size_t>(16, kc - p), rows[0], 64);
+            for (size_t half = 0; half < 16 && p + half < kc; half += 8) {
+                const size_t depth = std::min<size_t>(8, kc - p - half);
+#pragma GCC unroll 8
+                for (size_t q = 0; q < 8; ++q)
+                    r[q] = q < depth ? _mm512_maskz_loadu_epi8(firstBytes(cols), rows[half + q])
+                                     : _mm512_setzero_si512();
+                storeSplit(r, p + half, depth, int8Vectors(cols), packedB + w * panelStep, flags + w * flagStep);
+            }
         }
     }
 }
 
-// Transposes the 16 x 16 bytes in every 128-bit lane.
-inline void transposeBytesInWideLanes(__m512i (&r)[16]) {
-    __m512i t[16];
-#pragma GCC unroll 2
-    for (int round = 0; round < 2; ++round) {
-#pragma GCC unroll 8
-        for (int i = 0; i < 8; ++i) {
-            t[2 * i] = _mm512_unpacklo_epi8(r[i], r[i + 8]);
-            t[2 * i + 1] = _mm512_unpackhi_epi8(r[i], r[i + 8]);
-        }
-#pragma GCC unroll 8
-        for (int i = 0; i < 8; ++i) {
-            r[2 * i] = _mm512_unpacklo_epi8(t[i], t[i + 8]);
-            r[2 * i + 1] = _mm512_unpackhi_epi8(t[i], t[i + 8]);
-        }
-    }
-}
-
-// flips = lowBits * flags modulo 2: rows x (64 words) bits from rows x kc and
-// kc x (64 words) bits. lowBits comes transposed: byte q * rowSkip + i holds the
-// bits of row i for the inner indices 8q to 8q + 7. flags has a row of words per
-// inner index, and zero rows up to a multiple of 4.
+// Prepares the low bits of up to FLIP_ROWS rows of A for the product with the
+// flags. For 4 inner indices and 8 rows, a column of B has only 16 possible
+// results. This tabulates them, a byte each: entry x is the sum, modulo 2, of the
+// inner indices given by the bits of x. Such a table fits a byte shuffle, which
+// looks up 64 columns at once.
 //
-// For four inner indices and eight columns, a row of A has only 16 possible
-// results. They fit one byte shuffle, which looks them up for 64 rows at once.
-inline void multiplyBits(const uint8_t *lowBits, size_t rowSkip, size_t rows, size_t kc, const uint64_t *flags,
-                         size_t words, uint64_t *flips, Scratch &scratch) {
-    // As many groups of four at a time as leave their tables in L1. Then results
-    // go to memory only once per batch.
-    constexpr size_t BATCH = 16;
-    const size_t bytes = 8 * words, wide = roundUp(bytes, 64), groups = divUp(kc, 4);
-    uint8_t *tables = scratch.get<uint8_t>(BATCH * 16 * wide + wide * rowSkip + 64);
-    uint8_t *results = tables + BATCH * 16 * wide;
-    std::fill_n(results, bytes * rowSkip, 0);
-
-    for (size_t first = 0; first < groups; first += BATCH) {
-        const size_t batch = std::min(BATCH, groups - first);
-        for (size_t g = 0; g < batch; ++g)
-            for (size_t c = 0; c < wide; c += 64) {
-                const __mmask64 valid = firstBytes(std::min<size_t>(64, bytes - c));
-                __m512i sums[16];
-                sums[0] = _mm512_setzero_si512();
-                for (size_t bit = 0; bit < 4; ++bit) {
-                    const __m512i row = _mm512_maskz_loadu_epi8(
-                        valid, reinterpret_cast<const uint8_t *>(flags + (4 * (first + g) + bit) * words) + c);
-                    for (size_t x = 0; x < size_t(1) << bit; ++x)
-                        sums[x | size_t(1) << bit] = _mm512_xor_si512(sums[x], row);
-                }
-                transposeBytesInWideLanes(sums);
-                // The table of byte column c + 16 l + x is now lane l of vector x.
-                for (size_t x = 0; x < 16; ++x)
-                    _mm512_store_si512(tables + (g * wide + c) * 16 + x * 64, sums[x]);
-            }
-        for (size_t c = 0; c < bytes; ++c) {
-            const uint8_t *table = tables + c / 64 * 64 * 16 + c % 16 * 64 + c % 64 / 16 * 16;
-            for (size_t i = 0; i < rows; i += 64) {
-                __m512i sum = _mm512_load_si512(results + c * rowSkip + i);
-                for (size_t g = 0; g < batch; ++g) {
-                    const __m512i pair = _mm512_load_si512(lowBits + (first + g) / 2 * rowSkip + i);
-                    const __m512i index = _mm512_and_si512((first + g) % 2 ? _mm512_srli_epi16(pair, 4) : pair,
-                                                           _mm512_set1_epi8(15));
-                    const __m512i lookup = _mm512_broadcast_i32x4(
-                        _mm_load_si128(reinterpret_cast<const __m128i *>(table + g * wide * 16)));
-                    sum = _mm512_xor_si512(sum, _mm512_shuffle_epi8(lookup, index));
-                }
-                _mm512_store_si512(results + c * rowSkip + i, sum);
+// Tables are ordered by group of 8 inner indices, then 8 rows, then half a group.
+// Writes groups up to a multiple of 8.
+inline void tabulateLowBits(const uint8_t *a, size_t lda, size_t rows, size_t kc, uint8_t *tables) {
+    const __m512i one = _mm512_set1_epi8(1);
+    const __m512i spread = _mm512_setr_epi32(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3);
+    // Where a lane holds the values of its 4 indices in bytes 0 to 3, and the sums
+    // of the first two and the last two in bytes 4 and 6.
+    const __m512i firstTwo = _mm512_broadcast_i32x4(
+        _mm_setr_epi8(-1, 0, 1, 4, -1, 0, 1, 4, -1, 0, 1, 4, -1, 0, 1, 4));
+    const __m512i lastTwo = _mm512_broadcast_i32x4(
+        _mm_setr_epi8(-1, -1, -1, -1, 2, 2, 2, 2, 3, 3, 3, 3, 6, 6, 6, 6));
+    for (size_t i = 0; i < rows; i += 8)
+        for (size_t p = 0; p < kc; p += 64) {
+            const size_t depth = std::min<size_t>(64, kc - p);
+            const __mmask64 valid = firstBytes(depth);
+            // Byte q: the low bits of 8 rows at inner index p + q.
+            __m512i bits = _mm512_setzero_si512();
+            for (size_t x = std::min<size_t>(8, rows - i); x-- > 0;)
+                bits = _mm512_ternarylogic_epi32(_mm512_add_epi8(bits, bits),
+                                                 _mm512_maskz_loadu_epi8(valid, a + (i + x) * lda + p), one, 0xF8);
+            for (size_t q = 0; q < depth; q += 16) {
+                const __m512i which = _mm512_add_epi32(spread, _mm512_set1_epi32(int(q / 4)));
+                const __m512i four = _mm512_permutexvar_epi32(which, bits);
+                const __m512i sums = _mm512_mask_xor_epi32(four, 0x2222, four, _mm512_srli_epi16(four, 8));
+                const __m512i t = _mm512_xor_si512(_mm512_shuffle_epi8(sums, firstTwo),
+                                                   _mm512_shuffle_epi8(sums, lastTwo));
+                uint8_t *out = tables + (p + q) / 8 * (FLIP_ROWS / 8 * 32) + i / 8 * 32;
+                _mm256_store_si256(reinterpret_cast<__m256i *>(out), _mm512_castsi512_si256(t));
+                _mm256_store_si256(reinterpret_cast<__m256i *>(out + FLIP_ROWS / 8 * 32),
+                                   _mm512_extracti64x4_epi64(t, 1));
             }
         }
-    }
-    transposeBytes(results, rowSkip, bytes, rows, reinterpret_cast<uint8_t *>(flips), bytes);
 }
 
-// The lowest bit of every byte, 64 to a word.
-inline void collectLowBits(const uint8_t *a, size_t lda, size_t rows, size_t kc, uint8_t *bits, size_t skip) {
-    for (size_t i = 0; i < rows; ++i)
-        for (size_t p = 0; p < kc; p += 64) {
-            const __m512i x = _mm512_maskz_loadu_epi8(firstBytes(std::min<size_t>(64, kc - p)), a + i * lda + p);
-            const uint64_t word = _mm512_movepi8_mask(_mm512_slli_epi16(x, 7));
-            std::memcpy(bits + i * skip + p / 8, &word, 8);
+// The flips of EIGHTS times 8 rows and one panel, from the tables of those rows
+// and the flags of the panel.
+template <size_t EIGHTS>
+void lookUpFlips(size_t groups, const uint8_t *tables, const uint8_t *flags, uint8_t *flips, size_t skip) {
+    const __m512i low = _mm512_set1_epi8(15);
+    __m512i sums[EIGHTS];
+#pragma GCC unroll 8
+    for (size_t e = 0; e < EIGHTS; ++e)
+        sums[e] = _mm512_setzero_si512();
+    for (; groups; --groups, flags += 64, tables += FLIP_ROWS / 8 * 32) {
+        const __m512i both = _mm512_load_si512(flags);
+        const __m512i first = _mm512_and_si512(both, low), second = _mm512_and_si512(_mm512_srli_epi16(both, 4), low);
+#pragma GCC unroll 8
+        for (size_t e = 0; e < EIGHTS; ++e) {
+            const __m128i *table = reinterpret_cast<const __m128i *>(tables + e * 32);
+            const __m512i x = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_load_si128(table)), first);
+            const __m512i y = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_load_si128(table + 1)), second);
+            sums[e] = _mm512_ternarylogic_epi32(sums[e], x, y, 0x96);
         }
+    }
+#pragma GCC unroll 8
+    for (size_t e = 0; e < EIGHTS; ++e)
+        _mm512_store_si512(flips + e * skip, sums[e]);
 }
 
 struct Int8Scratch {
-    Scratch a, b, lowBits, flags, flips, table;
+    Scratch a, b, flags, tables, flips;
     LineQueue ahead;
 };
 
@@ -398,12 +406,14 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
     const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, few ? KCF : KC)), 8);
     const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, few ? NCF : NC)), I8_NR);
-    uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * roundUp(kcMax, 4));
+    uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * kcMax), *flags = scratch.flags.get<uint8_t>(ncMax * kcMax / 8);
+    uint8_t *tables = scratch.tables.get<uint8_t>(roundUp(kcMax, 64) / 8 * (FLIP_ROWS / 8 * 32));
+    const Flips flips{scratch.flips.get<uint8_t>(2 * FLIP_ROWS / 8 * ncMax), ncMax};
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, I8_MR);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
-            const size_t kc = std::min(kcMax, pr.K - p0);
+            const size_t kc = std::min(kcMax, pr.K - p0), groups = divUp(kc, 8), panelStep = I8_NR * roundUp(kc, 4);
             const uint8_t *a = pr.a(ic, p0);
             size_t lda = pr.lda;
             if (pr.transA) {
@@ -412,33 +422,22 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                 transposeBytes(a, pr.lda, kc, mc, rows, lda);
                 a = rows;
             }
-            const size_t lowBitSkip = roundUp(mcMax, 64);
 
             for (size_t jc = j0; jc < j1; jc += ncMax) {
-                const size_t nc = std::min(ncMax, j1 - jc), words = divUp(nc, I8_NR), padded = roundUp(kc, 4);
-                const auto vectorsOf = [nc](size_t w) { return int8Vectors(std::min(I8_NR, nc - w * I8_NR)); };
-                ByteRange range;
-                for (size_t w = 0; w < words; ++w)
-                    packInt8Panel(pr, p0, kc, jc + w * I8_NR, std::min(I8_NR, nc - w * I8_NR),
-                                  packedB + w * I8_NR * padded, range);
-                const unsigned largestB = range.largestMagnitude();
+                const size_t nc = std::min(ncMax, j1 - jc), panels = divUp(nc, I8_NR);
+                packInt8Block(pr, p0, kc, jc, nc, packedB, panelStep, flags, 64 * groups);
 
-                // Splits B and computes the flips for the rows from first on.
-                uint64_t *flips = nullptr;
-                size_t firstFlipped = 0;
-                const auto startSplitting = [&](size_t first) {
-                    const size_t rows = mc - first, skip = divUp(kcMax, 64) * 8, bytes = divUp(kc, 8);
-                    uint8_t *lowBits = scratch.lowBits.get<uint8_t>(roundUp(bytes, 16) * lowBitSkip + mcMax * skip);
-                    uint8_t *byRow = lowBits + roundUp(bytes, 16) * lowBitSkip;
-                    collectLowBits(a + first * lda, lda, rows, kc, byRow, skip);
-                    transposeBytes(byRow, skip, rows, bytes, lowBits, lowBitSkip);
-
-                    uint64_t *flags = scratch.flags.get<uint64_t>(padded * words);
-                    for (size_t w = 0; w < words; ++w)
-                        splitPanel(packedB + w * I8_NR * padded, kc, vectorsOf(w), flags + w, words);
-                    flips = scratch.flips.get<uint64_t>(mcMax * words);
-                    multiplyBits(lowBits, lowBitSkip, rows, kc, flags, words, flips, scratch.table);
-                    firstFlipped = first;
+                // Adds the flips of the next rows.
+                size_t flipped = 0;
+                const auto flipMore = [&]() __attribute__((target(TARGET_ISA))) {
+                    const size_t rows = std::min(FLIP_ROWS, mc - flipped);
+                    tabulateLowBits(a + flipped * lda, lda, rows, kc, tables);
+                    withConstant<FLIP_ROWS / 8>(divUp(rows, 8), [&]<size_t E>(Constant<E>) __attribute__((target(TARGET_ISA))) {
+                        for (size_t w = 0; w < panels; ++w)
+                            lookUpFlips<E>(groups, tables, flags + w * 64 * groups, flips.eightRows(flipped) + w * 64,
+                                           flips.skip);
+                    });
+                    flipped += rows;
                 };
 
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
@@ -446,25 +445,26 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                     LineQueue &ahead = scratch.ahead;
                     const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
                     ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
-                    const bool lastPanel = r + 1 == rowPanels;
-                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(I8_MR, mc - next);
-                    if (AHEAD & 1)
-                        ahead.addRows(a + next * lda, lda, rows, kc);
-                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc, rows, nc);
+                    const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
+                    // The flips need rows of A earlier than the kernel does.
+                    const size_t early = i + FLIP_ROWS;
+                    if ((AHEAD & 1) && early < mc)
+                        ahead.addRows(a + early * lda, lda, std::min(mr, mc - early), kc);
+                    else if ((AHEAD & 1) && mc > FLIP_ROWS && !lastBlock)
+                        ahead.addRows(a + (early - mc) * lda, lda, std::min(mr, 2 * mc - early), kc);
+                    const size_t next = lastPanel ? 0 : i + mr;
+                    if ((AHEAD & 2) && !(lastPanel && lastBlock))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc, std::min(I8_MR, mc - next), nc);
                     if (nextRows) {
-                        const bool sameDepth = jc + ncMax < j1;
-                        const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
+                        const size_t p = (lastBlock ? p0 + kcMax : p0) + r * nextRows;
                         if (p < pr.K)
-                            ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb, nextRows, ncMax);
+                            ahead.addRows(pr.b(p, lastBlock ? j0 : jc + ncMax), pr.ldb, nextRows, ncMax);
                     }
                     ahead.finish(a, kc / 4);
-                    // Two products of 255 and 64 still fit 16 bits. With larger
-                    // values in B, it depends on these rows of A.
-                    if (!flips && largestB > 64 && 2 * largestB * largestByte(a + i * lda, lda, mr, kc) > 32767)
-                        startSplitting(i);
-                    INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, I8_NR * padded, pr.c(ic + i, jc), pr.ldc,
-                                         flips ? flips + (i - firstFlipped) * words : nullptr, words, p0 != 0, ahead);
+                    if (i + mr > flipped)
+                        flipMore();
+                    INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, panelStep, pr.c(ic + i, jc), pr.ldc, flips,
+                                         i, p0 != 0, ahead);
                     i += mr;
                 }
             }
