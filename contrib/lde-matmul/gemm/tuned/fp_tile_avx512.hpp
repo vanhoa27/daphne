@@ -12,11 +12,11 @@ constexpr size_t FP_AHEAD_BYTES = 1024;
 // in the last vector of C. Fetches kc / 2 lines of ahead.
 //
 // Registers: from 0 on the sums, 24 to 27 a row of B, 28 an element of A.
-template <typename T, size_t MR, size_t NV>
+template <typename T, size_t MR, size_t NV, bool BY_COLUMNS>
 [[gnu::always_inline]] inline void fpTile(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc,
                                           typename Simd<T>::Mask last, bool accumulate, Lines ahead) {
     static_assert(MR <= 6 && NV <= 4);
-    const T *a3 = a + 3 * lda;
+    const T *a3 = a + (BY_COLUMNS ? 1 : 3) * lda;
     T *c3 = c + 3 * ldc;
     ptrdiff_t line;
     size_t rounds = kc / 2;
@@ -71,9 +71,22 @@ template <typename T, size_t MR, size_t NV>
                 LOAD_VECTOR %%((\p * %c[nv] + v) * 64), <%[b]>, %%(24 + v)
                 .set v, v + 1
             .endr
+            .if %c[by_columns]
+                .if \p == 0
+                    prefetcht0 %c[size] * (%c[mr] - 1)(%[a], %[lda], 8)
+                .else
+                    prefetcht0 %c[size] * (%c[mr] - 1)(%[a3], %[lda], 8)
+                .endif
+            .endif
             .set i, 0
             .rept %c[mr]
-                FOR_ROW BROADCAST, %%(i), %%(\p * %c[size]), <%[a]>, <%[a3]>, <%[lda]>, 28
+                .if %c[by_columns] == 0
+                    FOR_ROW BROADCAST, %%(i), %%(\p * %c[size]), <%[a]>, <%[a3]>, <%[lda]>, 28
+                .elseif \p == 0
+                    BROADCAST %%(i * %c[size]), <%[a]>, 28
+                .else
+                    BROADCAST %%(i * %c[size]), <%[a3]>, 28
+                .endif
                 .set v, 0
                 .rept %c[nv]
                     MULTIPLY_ADD 28, %%(24 + v), %%(i * %c[nv] + v)
@@ -115,8 +128,13 @@ template <typename T, size_t MR, size_t NV>
         prefetcht1 (%[base], %[line])
         STEP 0
         STEP 1
-        add $2 * %c[size], %[a]
-        add $2 * %c[size], %[a3]
+        .if %c[by_columns]
+            lea (%[a], %[lda], 2), %[a]
+            lea (%[a3], %[lda], 2), %[a3]
+        .else
+            add $2 * %c[size], %[a]
+            add $2 * %c[size], %[a3]
+        .endif
         add $2 * %c[nv] * 64, %[b]
         add $8, %[ahead]
         dec %[rounds]
@@ -140,6 +158,7 @@ template <typename T, size_t MR, size_t NV>
                    [line] "=&r"(line)
                  : [kc] "r"(kc), [base] "r"(ahead.base), [lda] "r"(lda * sizeof(T)), [c] "r"(c), [c3] "r"(c3), [ldc] "r"(ldc * sizeof(T)),
                    [accumulate] "r"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)),
+                   [by_columns] "i"(int(BY_COLUMNS)),
                    [distance] "i"(FP_AHEAD_BYTES)
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
