@@ -8,7 +8,6 @@
 #include <dlfcn.h>
 #include <format>
 #include <functional>
-#include <gemm.hpp>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -16,6 +15,7 @@
 #include <optional>
 #include <random>
 #include <runtime/local/context/DaphneContext.h>
+#include <runtime/local/datastructures/DataObjectFactory.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
 #include <stdexcept>
 #include <string>
@@ -48,17 +48,34 @@
     X(float)                                                                                                           \
     X(double)
 
-// The tuned kernel is timed through the library DAPHNE loads and the tests
-// check, not through its headers: a copy compiled into this file could differ
-// from it, and would tie the baseline to the tuned kernel's compile flags.
-#define DECLARE_TUNED(VT)                                                                                              \
-    void gemm_tuned__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,   \
-                                      bool transa, bool transb, int kId, DaphneContext *ctx);
+// Every kernel under contrib/lde-matmul, in the order they are run. The tuned
+// one directly follows the variant it started from, so that slow drift of the
+// machine hits both alike.
+#define GEMM_FOR_ALL_KERNELS(X, VT)                                                                                    \
+    X(naive, VT)                                                                                                       \
+    X(naive_simd, VT)                                                                                                  \
+    X(unrolled, VT)                                                                                                    \
+    X(reordered, VT)                                                                                                   \
+    X(ktiled, VT)                                                                                                      \
+    X(tiled_omp, VT)                                                                                                   \
+    X(blis_lhs_shared, VT)                                                                                             \
+    X(blis_lhs_per_thread, VT)                                                                                         \
+    X(tuned, VT)
+
+// They are timed through the libraries DAPHNE loads and the tests check, never
+// through their headers. Compiled into this file, the machine code of a kernel
+// changes with unrelated edits here: that alone made the baseline's float
+// kernel 18% faster once.
+#define DECLARE_KERNEL(KERNEL, VT)                                                                                     \
+    void gemm_##KERNEL##__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs,                          \
+                                           const DenseMatrix<VT> *rhs, bool transa, bool transb, int kId,              \
+                                           DaphneContext *ctx);
+#define DECLARE_KERNELS(VT) GEMM_FOR_ALL_KERNELS(DECLARE_KERNEL, VT)
 #define DECLARE_EIGEN_AVX512(VT)                                                                                       \
     void eigen_avx512_gemm_##VT(size_t M, size_t N, size_t K, VT *a, size_t lda, bool transA, VT *b, size_t ldb,       \
                                 bool transB, VT *c, size_t ldc);
 extern "C" {
-GEMM_FOR_ALL_TYPES(DECLARE_TUNED)
+GEMM_FOR_ALL_TYPES(DECLARE_KERNELS)
 GEMM_FOR_INTEGER_TYPES(DECLARE_EIGEN_AVX512)
 }
 
@@ -85,14 +102,17 @@ DaphneContext *daphneContext() {
     return &ctx;
 }
 
-template <typename VT> KernelFn<VT> tunedKernel(Trans trans);
-#define DEFINE_TUNED(VT)                                                                                               \
-    template <> KernelFn<VT> tunedKernel<VT>(Trans trans) {                                                            \
-        return [trans](auto *&res, auto *lhs, auto *rhs) {                                                             \
-            gemm_tuned__DenseMatrix_##VT(res, lhs, rhs, trans.a, trans.b, 0, daphneContext());                         \
-        };                                                                                                             \
-    }
-GEMM_FOR_ALL_TYPES(DEFINE_TUNED)
+template <typename VT> struct DaphneKernel {
+    const char *series;
+    void (*fn)(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, bool transa, bool transb,
+               int kId, DaphneContext *ctx);
+};
+
+template <typename VT> std::vector<DaphneKernel<VT>> daphneKernels();
+#define KERNEL_ENTRY(KERNEL, VT) {"gemm_" #KERNEL, gemm_##KERNEL##__DenseMatrix_##VT},
+#define DEFINE_KERNEL_LIST(VT)                                                                                         \
+    template <> std::vector<DaphneKernel<VT>> daphneKernels<VT>() { return {GEMM_FOR_ALL_KERNELS(KERNEL_ENTRY, VT)}; }
+GEMM_FOR_ALL_TYPES(DEFINE_KERNEL_LIST)
 
 template <typename VT> KernelFn<VT> openblasKernel(Trans trans) {
     return [trans](DenseMatrix<VT> *&res, DenseMatrix<VT> *lhs, DenseMatrix<VT> *rhs) {
@@ -299,11 +319,6 @@ void runGemm(benchmark::State &state, const KernelFn<VT> &kernel, Shape shape, T
 
 template <typename VT>
 void registerType(const char *typeName, const std::vector<Shape> &shapes, const std::vector<int> &threadCounts) {
-    using namespace gemm_baseline;
-    static const GemmTechnique<VT> techniques[] = {
-        naive<VT>,  naive_simd<VT>, unrolled<VT>,        reordered<VT>,
-        ktiled<VT>, tiled_omp<VT>,  blis_lhs_shared<VT>, blis_lhs_per_thread<VT>};
-
     for (const Shape &shape : shapes)
         for (const Trans &trans : TRANS_CASES)
             for (int threads : threadCounts) {
@@ -331,15 +346,10 @@ void registerType(const char *typeName, const std::vector<Shape> &shapes, const 
                         __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl"))
                         add("eigen_avx512_gemm", eigenKernel<VT>(trans, eigenAvx512Gemm<VT>()));
                 }
-                for (const auto &t : techniques) {
-                    const auto fn = trans.a ? (trans.b ? t.tt : t.tn) : (trans.b ? t.nt : t.nn);
-                    if (fn)
-                        add(std::string("gemm_") + t.name,
-                            [fn](auto *&res, auto *lhs, auto *rhs) { fn(res, lhs, rhs); });
-                }
-                // Right after blis_lhs_per_thread, the variant it started from,
-                // so slow drift of the machine hits both alike.
-                add("gemm_tuned", tunedKernel<VT>(trans));
+                for (const auto &kernel : daphneKernels<VT>())
+                    add(kernel.series, [fn = kernel.fn, trans](auto *&res, auto *lhs, auto *rhs) {
+                        fn(res, lhs, rhs, trans.a, trans.b, 0, daphneContext());
+                    });
             }
 }
 

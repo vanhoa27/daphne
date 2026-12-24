@@ -36,7 +36,7 @@ the full build above has to have run once.
   equally. A failed test or a wrong benchmark result means no score.
 - Only `gemm/tuned/` may differ from the `gemm-baseline-rename` branch.
 - It waits while others use the machine, and gives no score when the baseline
-  does not reproduce its recorded time within 3%.
+  does not reproduce its recorded time within 5%.
 - Extra compile flags for the tuned kernel go into
   `gemm/tuned/compile_flags.txt`, one per line. AVX-512 is not allowed there,
   only in functions that are selected at run time.

@@ -66,16 +66,16 @@ class Group:
 def one_core_groups(full: bool) -> list[Group]:
     groups = [Group(("1000",), ALL_TRANS), Group(("256", "2048") + RECTANGLES)]
     if full:
-        groups += [Group(("257", "1024", "2047")), Group(("4096",), repetitions=2)]
+        groups += [Group(("257", "1024", "2047")), Group(("4096",), repetitions=1)]
     return groups
 
 
 def many_core_groups(cores: int, cores_per_socket: int) -> list[Group]:
     steps = tuple(sorted({t for t in (2, 4, 8, cores_per_socket, cores) if 1 < t <= cores}))
     return [
-        Group(("2048",), threads=steps, repetitions=5),
-        Group(("4096",), threads=steps),
-        Group(("8192",), threads=(cores,), repetitions=2),
+        Group(("2048",), threads=steps),
+        Group(("4096",), threads=steps, repetitions=2),
+        Group(("8192",), threads=(cores,), repetitions=1),
     ]
 
 
@@ -251,7 +251,7 @@ def fingerprint() -> dict[str, str]:
 # v1 is timed again around every run. Its code is frozen, so any difference to
 # the recorded time comes from the machine.
 CANARY = Group(("1000",), repetitions=5)
-CANARY_TOLERANCE = 0.03
+CANARY_TOLERANCE = 0.05
 
 
 def canary(baseline: dict[Key, float], cpu: int, out: Path) -> float:

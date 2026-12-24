@@ -118,8 +118,9 @@ compare filters ./build/contrib/microbenchmarks/bench generic_optimized__int8_t 
   export GEMM_MKL_LIB=build/mkl/lib/libmkl_rt.so
   export GEMM_OPENBLAS_AVX512_LIB=build/openblas-avx512/lib/libopenblas.so
   ```
-- The tuned kernel is called through `libgemm_tuned.so`, the library DAPHNE
-  loads. After changing it, only that target needs a rebuild.
+- Our kernels are called through `libgemm.so` and `libgemm_tuned.so`, the
+  libraries DAPHNE loads. After changing a kernel, only its library needs a
+  rebuild.
 - Thread placement is up to the caller, e.g.
   `OMP_PROC_BIND=close OMP_PLACES=cores taskset -c 0-23`.
 

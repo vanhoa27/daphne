@@ -66,7 +66,5 @@ target_link_libraries(gemm_eigen_avx512 PRIVATE Eigen3::Eigen OpenMP::OpenMP_CXX
 target_compile_options(gemm_eigen_avx512 PRIVATE -O3 -mavx2 -mfma -mavx512f -mavx512dq -mavx512bw -mavx512vl)
 set_target_properties(gemm_eigen_avx512 PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
-target_link_libraries(gemm_bench PUBLIC ${LIBS} gemm_tuned gemm_eigen_avx512 ${CMAKE_DL_LIBS})
-target_include_directories(gemm_bench PUBLIC ${PROJECT_SOURCE_DIR}/contrib/lde-matmul/gemm/baseline
-                                             ${PROJECT_SOURCE_DIR}/contrib/lde-matmul ${INCLUDES})
+target_link_libraries(gemm_bench PUBLIC ${LIBS} gemm gemm_tuned gemm_eigen_avx512 ${CMAKE_DL_LIBS})
 target_compile_options(gemm_bench PRIVATE -O3 -mavx2 -mfma)
