@@ -18,6 +18,9 @@ namespace gemm_tuned::avx2 {
 constexpr size_t FP_MR = 6, FP_NV = 2;
 constexpr size_t FP_L2_BYTES = 256 << 10, FP_KC = 256;
 
+// Rows of B the kernels for few rows hold in registers, and how far ahead of
+// them the rows are prefetched.
+constexpr size_t FP_STREAM_DEPTH = 8, INT_STREAM_DEPTH = 8, STREAM_AHEAD_BYTES = 512;
 constexpr size_t INT_MR = 4, INT_NV = 2;
 template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
@@ -25,17 +28,13 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "copy.hpp"
 
+#include "few_rows.hpp"
+
 #include "blocked_fp.hpp"
 
 #include "winograd.hpp"
 
-#define TILE1 4, 2
-#define TILE2 4, 2
-#include "strassen_tiles.hpp"
-
 #include "strassen.hpp"
-#undef TILE1
-#undef TILE2
 
 #include "int8_avx2.hpp"
 

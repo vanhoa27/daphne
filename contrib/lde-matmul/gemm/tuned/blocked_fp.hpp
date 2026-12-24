@@ -103,6 +103,9 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
     static const size_t MC = explore("GEMM_MC", 1024), AHEAD = explore("GEMM_AHEAD", 3);
 
     const size_t M = i1 - i0, N = j1 - j0;
+    static const size_t FEW = explore("GEMM_FEW", 16);
+    if (M <= FEW)
+        return fewRows<FpStreamKernels<T>>(pr, i0, i1, j0, j1);
     const size_t mcMax = pr.transA ? divUp(M, divUp(M, MC)) : M;
     const size_t ncTarget = std::min(N, std::max(NR, L2 / std::min(pr.K, KC)));
     const size_t ncMax = roundUp(divUp(N, divUp(N, ncTarget)), NR);
