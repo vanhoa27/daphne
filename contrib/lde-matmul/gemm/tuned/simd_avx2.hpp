@@ -1,0 +1,104 @@
+// AVX2 vector types for the shared kernel sources. Included by avx2.hpp inside
+// its namespace, never on its own.
+
+template <typename ElementT> struct Simd;
+
+// maskload and maskstore take one sign bit per lane.
+alignas(64) inline constexpr int32_t LANES32[16] = {-1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0};
+alignas(64) inline constexpr int64_t LANES64[8] = {-1, -1, -1, -1, 0, 0, 0, 0};
+
+inline __m256i firstLanes32(size_t n) {
+    return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(LANES32 + 8 - n));
+}
+inline __m256i firstLanes64(size_t n) {
+    return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(LANES64 + 4 - n));
+}
+
+template <> struct Simd<float> {
+    using T = float;
+    using V = __m256;
+    using Mask = __m256i;
+    static constexpr size_t W = 8;
+
+    // Lanes 0..n-1, for 1 <= n <= W.
+    static Mask firstLanes(size_t n) { return firstLanes32(n); }
+    static V zero() { return _mm256_setzero_ps(); }
+    static V load(const T *p) { return _mm256_loadu_ps(p); }
+    static V load(const T *p, Mask m) { return _mm256_maskload_ps(p, m); }
+    static V broadcast(const T *p) { return _mm256_broadcast_ss(p); }
+    static void store(T *p, V v) { _mm256_storeu_ps(p, v); }
+    static void store(T *p, V v, Mask m) { _mm256_maskstore_ps(p, m, v); }
+    static V add(V a, V b) { return _mm256_add_ps(a, b); }
+    static V fma(V a, V b, V c) { return _mm256_fmadd_ps(a, b, c); }
+};
+
+template <> struct Simd<double> {
+    using T = double;
+    using V = __m256d;
+    using Mask = __m256i;
+    static constexpr size_t W = 4;
+
+    static Mask firstLanes(size_t n) { return firstLanes64(n); }
+    static V zero() { return _mm256_setzero_pd(); }
+    static V load(const T *p) { return _mm256_loadu_pd(p); }
+    static V load(const T *p, Mask m) { return _mm256_maskload_pd(p, m); }
+    static V broadcast(const T *p) { return _mm256_broadcast_sd(p); }
+    static void store(T *p, V v) { _mm256_storeu_pd(p, v); }
+    static void store(T *p, V v, Mask m) { _mm256_maskstore_pd(p, m, v); }
+    static V add(V a, V b) { return _mm256_add_pd(a, b); }
+    static V fma(V a, V b, V c) { return _mm256_fmadd_pd(a, b, c); }
+};
+
+template <size_t BYTES> struct Lanes;
+
+template <> struct Lanes<4> {
+    using V = __m256i;
+    static V zero() { return _mm256_setzero_si256(); }
+    static V load(const void *p, __m256i m) { return _mm256_maskload_epi32(static_cast<const int *>(p), m); }
+    static void store(void *p, V v) { _mm256_storeu_si256(static_cast<__m256i *>(p), v); }
+};
+
+template <> struct Lanes<8> {
+    using V = __m256i;
+    static V zero() { return _mm256_setzero_si256(); }
+    static V load(const void *p, __m256i m) { return _mm256_maskload_epi64(static_cast<const long long *>(p), m); }
+    static void store(void *p, V v) { _mm256_storeu_si256(static_cast<__m256i *>(p), v); }
+};
+
+// No PREFETCHW: not every CPU with AVX2 has it.
+inline void prefetchWrite(const void *p) { _mm_prefetch(static_cast<const char *>(p), _MM_HINT_T0); }
+
+// Transposes a full tile in registers. In: rows of 4-byte elements. Out: columns.
+inline void transposeTile(__m256i (&r)[8]) {
+    __m256i t[8];
+#pragma GCC unroll 4
+    for (int i = 0; i < 8; i += 2) {
+        t[i] = _mm256_unpacklo_epi32(r[i], r[i + 1]);
+        t[i + 1] = _mm256_unpackhi_epi32(r[i], r[i + 1]);
+    }
+#pragma GCC unroll 2
+    for (int i = 0; i < 8; i += 4) {
+        r[i] = _mm256_unpacklo_epi64(t[i], t[i + 2]);
+        r[i + 1] = _mm256_unpackhi_epi64(t[i], t[i + 2]);
+        r[i + 2] = _mm256_unpacklo_epi64(t[i + 1], t[i + 3]);
+        r[i + 3] = _mm256_unpackhi_epi64(t[i + 1], t[i + 3]);
+    }
+#pragma GCC unroll 4
+    for (int i = 0; i < 4; ++i) {
+        t[i] = _mm256_permute2x128_si256(r[i], r[i + 4], 0x20);
+        t[i + 4] = _mm256_permute2x128_si256(r[i], r[i + 4], 0x31);
+    }
+#pragma GCC unroll 8
+    for (int i = 0; i < 8; ++i)
+        r[i] = t[i];
+}
+
+// The same for 8-byte elements.
+inline void transposeTile(__m256i (&r)[4]) {
+    const __m256i t0 = _mm256_unpacklo_epi64(r[0], r[1]), t1 = _mm256_unpackhi_epi64(r[0], r[1]);
+    const __m256i t2 = _mm256_unpacklo_epi64(r[2], r[3]), t3 = _mm256_unpackhi_epi64(r[2], r[3]);
+    r[0] = _mm256_permute2x128_si256(t0, t2, 0x20);
+    r[1] = _mm256_permute2x128_si256(t1, t3, 0x20);
+    r[2] = _mm256_permute2x128_si256(t0, t2, 0x31);
+    r[3] = _mm256_permute2x128_si256(t1, t3, 0x31);
+}
