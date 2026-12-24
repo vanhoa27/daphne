@@ -16,20 +16,41 @@
 
 namespace gemm_tuned {
 
-// Splits C into rows x cols tiles, one per thread. A thread copies its rows of
-// A and its columns of B for itself, so the best grid has the least of both.
+// How threads share the work: C is cut into rows x cols tiles, one per thread.
 struct ThreadGrid {
     size_t rows, cols;
 };
 
-inline ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) {
+// Columns are cut between whole vectors, and for int8 between whole tiles, which
+// always compute 64 columns. Cutting at cache-line borders of C instead, to rule
+// out false sharing, is slower: those are off by a few columns, and the extra
+// vector one thread gets is worth more than the shared lines.
+template <typename T> constexpr size_t COLUMN_UNIT = CACHE_LINE / sizeof(T);
+
+template <typename T> size_t columnCut(size_t N, size_t part, size_t parts) {
+    return std::min(N, divUp(N, COLUMN_UNIT<T>) * part / parts * COLUMN_UNIT<T>);
+}
+
+// A thread reads its rows of A in place while it computes, but has to wait for
+// its columns of B to be packed. So the estimate, in cycles per inner index, has
+// the tile itself and both copies, with those of B weighing more.
+template <typename T> ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) {
+    if (const size_t rows = explore("GEMM_ROWS", 0))
+        return {rows, threads / rows};
+    constexpr double PRODUCTS = std::is_same_v<T, float>    ? 26
+                                : std::is_same_v<T, double> ? 13
+                                : sizeof(T) == 1            ? 58
+                                : sizeof(T) == 4            ? 12
+                                                            : 4.7;
+    constexpr double PER_B = sizeof(T) / 1.3, PER_A = PER_B / 3;
     ThreadGrid best{threads, 1};
     double bestCost = 1e300;
     for (size_t r = 1; r <= threads; ++r) {
         if (threads % r)
             continue;
         const size_t c = threads / r;
-        const double cost = double(divUp(M, r)) + double(divUp(N, c));
+        const double rows = divUp(M, r), cols = divUp(divUp(N, COLUMN_UNIT<T>), c) * COLUMN_UNIT<T>;
+        const double cost = rows * cols / PRODUCTS + cols * PER_B + rows * PER_A;
         if (cost < bestCost) {
             bestCost = cost;
             best = {r, c};
@@ -47,7 +68,12 @@ template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size
         useAvx512() ? avx512::int8Tile(pr, i0, i1, j0, j1) : avx2::int8Tile(pr, i0, i1, j0, j1);
 }
 
-template <typename T> void runThreads(const Problem<T> &pr) {
+struct NoProbe {
+    void operator()(int, bool) const {}
+};
+
+// probe(thread, done) is called around the work of each thread, for explore/.
+template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &pr, Probe probe = {}) {
     if (pr.M == 0 || pr.N == 0)
         return;
     if (pr.K == 0) {
@@ -63,14 +89,16 @@ template <typename T> void runThreads(const Problem<T> &pr) {
         tile(pr, 0, pr.M, 0, pr.N);
         return;
     }
-    const ThreadGrid grid = chooseGrid(threads, pr.M, pr.N);
+    const ThreadGrid grid = chooseGrid<T>(threads, pr.M, pr.N);
 #pragma omp parallel num_threads(int(threads))
     {
         const size_t t = omp_get_thread_num(), r = t % grid.rows, c = t / grid.rows;
         const size_t i0 = pr.M * r / grid.rows, i1 = pr.M * (r + 1) / grid.rows;
-        const size_t j0 = pr.N * c / grid.cols, j1 = pr.N * (c + 1) / grid.cols;
+        const size_t j0 = columnCut<T>(pr.N, c, grid.cols), j1 = columnCut<T>(pr.N, c + 1, grid.cols);
+        probe(int(t), false);
         if (i0 < i1 && j0 < j1)
             tile(pr, i0, i1, j0, j1);
+        probe(int(t), true);
     }
 }
 
