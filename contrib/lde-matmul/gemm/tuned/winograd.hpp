@@ -35,12 +35,8 @@ void winogradKernel(size_t kc, const T *a, size_t lda, const T *b, const T *rowT
             odd[v] = S::load(b + (NV + v) * W);
         }
 #pragma GCC unroll 32
-        for (size_t i = 0; i < MR; ++i) {
-            const V x = S::broadcast(a + i * lda), y = S::broadcast(a + i * lda + 1);
-#pragma GCC unroll 8
-            for (size_t v = 0; v < NV; ++v)
-                acc[i][v] = S::add(acc[i][v], S::mul(S::add(odd[v], x), S::add(even[v], y)));
-        }
+        for (size_t i = 0; i < MR; ++i)
+            winogradRow(a + i * lda, acc[i], even, odd);
     }
     if (kc) {
 #pragma GCC unroll 32
@@ -107,25 +103,6 @@ template <typename T> void panelTerms(const T *b, size_t kc, size_t vectors, T *
     }
 }
 
-// Copies rows x cols of a matrix stored the other way round.
-template <typename T>
-void transposeInto(const T *src, size_t stride, size_t rows, size_t cols, T *dst, size_t dstStride) {
-    constexpr size_t W = Simd<T>::W;
-    for (size_t i = 0; i < rows; i += W) {
-        const size_t height = std::min(W, rows - i);
-        for (size_t j = 0; j < cols; j += W) {
-            const size_t width = std::min(W, cols - j);
-            const auto mask = Simd<T>::firstLanes(height);
-            typename Lanes<sizeof(T)>::V r[W];
-            for (size_t x = 0; x < W; ++x)
-                r[x] = x < width ? Lanes<sizeof(T)>::load(src + (j + x) * stride + i, mask) : Lanes<sizeof(T)>::zero();
-            transposeTile(r);
-            for (size_t x = 0; x < height; ++x)
-                Lanes<sizeof(T)>::store(dst + (i + x) * dstStride + j, r[x]);
-        }
-    }
-}
-
 struct WinogradScratch {
     Scratch a, b, terms;
 };
@@ -152,7 +129,7 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
             const T *a = pr.a(ic, p0);
             size_t lda = pr.lda;
             if (pr.transA) {
-                lda = roundUp(kcMax, W) + W;
+                lda = rowSkipFor<T>(kcMax);
                 T *rows = scratch.a.template get<T>((mcMax + W) * lda);
                 transposeInto(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
@@ -162,13 +139,9 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
 
             for (size_t jc = j0; jc < j1; jc += ncMax) {
                 const size_t nc = std::min(ncMax, j1 - jc);
-                for (size_t j = 0; j < nc; j += NR) {
-                    const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
-                    T *panel = packedB + j * kc;
-                    for (size_t v = 0; v < vectors; ++v)
-                        packColumns(pr, p0, kc, jc + j + v * W, std::min(W, cols - v * W), panel + v * W, vectors * W);
-                    panelTerms(panel, kc, vectors, columnTerms + j);
-                }
+                packBlock(pr, p0, kc, jc, nc, Kernels::NV, packedB);
+                for (size_t j = 0; j < nc; j += NR)
+                    panelTerms(packedB + j * kc, kc, divUp(std::min(NR, nc - j), W), columnTerms + j);
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
                     for (size_t j = 0; j < nc; j += NR) {

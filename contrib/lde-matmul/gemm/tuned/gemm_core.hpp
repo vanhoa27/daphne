@@ -38,23 +38,13 @@ inline Grid chooseGrid(size_t threads, size_t M, size_t N) {
     return best;
 }
 
-// 8-bit integers without AVX-512, until they get a kernel.
-template <typename T> void naiveTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    for (size_t i = i0; i < i1; ++i) {
-        std::fill(pr.c(i, j0), pr.c(i, j1), T(0));
-        for (size_t p = 0; p < pr.K; ++p)
-            for (size_t j = j0; j < j1; ++j)
-                *pr.c(i, j) = T(*pr.c(i, j) + *pr.a(i, p) * *pr.b(p, j));
-    }
-}
-
 template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     if constexpr (std::is_floating_point_v<T>)
         useAvx512() ? avx512::fpTile(pr, i0, i1, j0, j1) : avx2::fpTile(pr, i0, i1, j0, j1);
     else if constexpr (sizeof(T) >= 4)
         useAvx512() ? avx512::winogradTile(pr, i0, i1, j0, j1) : avx2::winogradTile(pr, i0, i1, j0, j1);
     else
-        useAvx512() ? avx512::int8Tile(pr, i0, i1, j0, j1) : naiveTile(pr, i0, i1, j0, j1);
+        useAvx512() ? avx512::int8Tile(pr, i0, i1, j0, j1) : avx2::int8Tile(pr, i0, i1, j0, j1);
 }
 
 template <typename T> void runThreads(const Problem<T> &pr) {

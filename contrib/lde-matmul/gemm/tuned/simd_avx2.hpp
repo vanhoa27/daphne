@@ -99,6 +99,7 @@ template <> struct Lanes<4> {
     static V zero() { return _mm256_setzero_si256(); }
     static V load(const void *p, __m256i m) { return _mm256_maskload_epi32(static_cast<const int *>(p), m); }
     static void store(void *p, V v) { _mm256_storeu_si256(static_cast<__m256i *>(p), v); }
+    static void store(void *p, V v, __m256i m) { _mm256_maskstore_epi32(static_cast<int *>(p), m, v); }
 };
 
 template <> struct Lanes<8> {
@@ -106,6 +107,7 @@ template <> struct Lanes<8> {
     static V zero() { return _mm256_setzero_si256(); }
     static V load(const void *p, __m256i m) { return _mm256_maskload_epi64(static_cast<const long long *>(p), m); }
     static void store(void *p, V v) { _mm256_storeu_si256(static_cast<__m256i *>(p), v); }
+    static void store(void *p, V v, __m256i m) { _mm256_maskstore_epi64(static_cast<long long *>(p), m, v); }
 };
 
 // No PREFETCHW: not every CPU with AVX2 has it.
@@ -144,4 +146,15 @@ inline void transposeTile(__m256i (&r)[4]) {
     r[1] = _mm256_permute2x128_si256(t1, t3, 0x20);
     r[2] = _mm256_permute2x128_si256(t0, t2, 0x31);
     r[3] = _mm256_permute2x128_si256(t1, t3, 0x31);
+}
+
+// acc[v] += (odd[v] + a[0]) * (even[v] + a[1]) for NV vectors.
+template <typename T, size_t NV>
+[[gnu::always_inline]] inline void winogradRow(const T *a, __m256i (&acc)[NV], const __m256i (&even)[NV],
+                                               const __m256i (&odd)[NV]) {
+    using S = Simd<T>;
+    const __m256i x = S::broadcast(a), y = S::broadcast(a + 1);
+#pragma GCC unroll 8
+    for (size_t v = 0; v < NV; ++v)
+        acc[v] = S::add(acc[v], S::mul(S::add(odd[v], x), S::add(even[v], y)));
 }

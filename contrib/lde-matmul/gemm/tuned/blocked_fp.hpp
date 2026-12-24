@@ -1,42 +1,53 @@
 // Blocked GEMM for float and double. Included once per instruction set, inside
 // its namespace and target region.
 //
-// C is stored by rows, so the kernel keeps MR x NR elements of C in registers,
-// loads rows of B as vectors and broadcasts elements of A. Loops, outside in:
+// C is stored by rows, so the kernel keeps a tile of C in registers, loads rows
+// of B as vectors and broadcasts elements of A. Loops, outside in:
 //
 //   pc: KC inner products at a time
 //   jc: NC columns; that block of B is packed and stays in L2
-//   ir: MR rows; that panel of A stays in L1
+//   ir: MR rows
 //   jr: NR columns, along the rows of C: few pages, and the hardware
 //       prefetcher follows them
+//
+// A is read in place, or from a transposed copy. That works for any row skip
+// because the tile is only 6 rows high: rows a multiple of 4 KiB apart share one
+// L1 set of 8 lines. The taller 14 x 2 tile has to copy A then, which costs more
+// than it gains.
 
+// C[MR x NV vectors] = A[MR x kc] * B[kc x NV vectors], or += if accumulate is
+// set. A is stored by rows, B is a packed panel.
 template <typename T, size_t MR, size_t NV>
-void fpKernel(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, size_t stepB, T *c, size_t ldc,
-              typename Simd<T>::Mask last, bool accumulate) {
+void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
+              bool accumulate) {
     using S = Simd<T>;
     using V = typename S::V;
     constexpr size_t W = S::W;
 
     V acc[MR][NV];
 #pragma GCC unroll 32
-    for (size_t i = 0; i < MR; ++i) {
+    for (size_t i = 0; i < MR; ++i)
 #pragma GCC unroll 8
         for (size_t v = 0; v < NV; ++v)
             acc[i][v] = S::zero();
-        prefetchWrite(c + i * ldc);
-        if constexpr (NV > 1)
-            prefetchWrite(c + i * ldc + (NV - 1) * W);
+    for (size_t i = 0; i < MR; ++i) {
+#pragma GCC unroll 8
+        for (size_t v = 0; v < NV; ++v)
+            prefetchWrite(c + i * ldc + v * W);
         prefetchWrite(c + i * ldc + NV * W - 1);
     }
 
-    for (; kc; --kc, a += stepA, b += stepB) {
+// Loop overhead competes with the multiply-adds for ports; more than 2 steps
+// per round gain nothing.
+#pragma GCC unroll 2
+    for (; kc; --kc, ++a, b += NV * W) {
         V row[NV];
 #pragma GCC unroll 8
         for (size_t v = 0; v < NV; ++v)
             row[v] = S::load(b + v * W);
 #pragma GCC unroll 32
         for (size_t i = 0; i < MR; ++i) {
-            const V x = S::broadcast(a + i * rowA);
+            const V x = S::broadcast(a + i * lda);
 #pragma GCC unroll 8
             for (size_t v = 0; v < NV; ++v)
                 acc[i][v] = S::fma(x, row[v], acc[i][v]);
@@ -55,8 +66,8 @@ void fpKernel(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, size
 
 template <typename T> struct FpKernels {
     using S = Simd<T>;
-    using Fn = void (*)(size_t, const T *, size_t, size_t, const T *, size_t, T *, size_t, typename S::Mask, bool);
-    static constexpr size_t MR = FP_MR, NV = FP_NV, NR = NV * S::W;
+    using Fn = void (*)(size_t, const T *, size_t, const T *, T *, size_t, typename S::Mask, bool);
+    static constexpr size_t MR = FP_MR, NV = FP_NV;
 
     template <size_t V, size_t... I> static constexpr std::array<Fn, MR> byRows(std::index_sequence<I...>) {
         return {fpKernel<T, I + 1, V>...};
@@ -67,76 +78,6 @@ template <typename T> struct FpKernels {
     static constexpr auto table = all(std::make_index_sequence<NV>{});
 };
 
-// Copies kc x cols of op(B), cols <= W, to one vector per inner index, step
-// elements apart. Missing columns become zero.
-template <typename T>
-void packColumns(const Problem<T> &pr, size_t p0, size_t kc, size_t j, size_t cols, T *dst, size_t step) {
-    using S = Simd<T>;
-    constexpr size_t W = S::W;
-    const auto mask = S::firstLanes(cols);
-    if (!pr.transB) {
-        for (size_t p = 0; p < kc; ++p)
-            S::store(dst + p * step, S::load(pr.b(p0 + p, j), mask));
-        return;
-    }
-    for (size_t p = 0; p < kc; p += W) {
-        const size_t depth = std::min(W, kc - p);
-        const auto depthMask = S::firstLanes(depth);
-        typename Lanes<sizeof(T)>::V r[W];
-        for (size_t v = 0; v < W; ++v)
-            r[v] = v < cols ? Lanes<sizeof(T)>::load(pr.b(p0 + p, j + v), depthMask) : Lanes<sizeof(T)>::zero();
-        transposeTile(r);
-        for (size_t q = 0; q < depth; ++q)
-            Lanes<sizeof(T)>::store(dst + (p + q) * step, r[q]);
-    }
-}
-
-// Copies rows [i, i + mr) of op(A) so that the elements one step of the kernel
-// broadcasts are adjacent. Writes up to W elements past the panel.
-template <typename T> void packRows(const Problem<T> &pr, size_t i, size_t mr, size_t p0, size_t kc, T *dst) {
-    using S = Simd<T>;
-    constexpr size_t W = S::W;
-    if (pr.transA) {
-        if (mr <= W) {
-            const auto mask = S::firstLanes(mr);
-            for (size_t p = 0; p < kc; ++p)
-                S::store(dst + p * mr, S::load(pr.a(i, p0 + p), mask));
-        } else {
-            for (size_t p = 0; p < kc; ++p)
-                std::copy_n(pr.a(i, p0 + p), mr, dst + p * mr);
-        }
-        return;
-    }
-    if (mr > W) {
-        for (size_t p = 0; p < kc; ++p)
-            for (size_t r = 0; r < mr; ++r)
-                dst[p * mr + r] = *pr.a(i + r, p0 + p);
-        return;
-    }
-    for (size_t p = 0; p < kc; p += W) {
-        const size_t depth = std::min(W, kc - p);
-        const auto depthMask = S::firstLanes(depth);
-        typename Lanes<sizeof(T)>::V r[W];
-        for (size_t v = 0; v < W; ++v)
-            r[v] = v < mr ? Lanes<sizeof(T)>::load(pr.a(i + v, p0 + p), depthMask) : Lanes<sizeof(T)>::zero();
-        transposeTile(r);
-        // Ascending, so that each store repairs what the one before it wrote
-        // past its mr elements.
-        for (size_t q = 0; q < depth; ++q)
-            Lanes<sizeof(T)>::store(dst + (p + q) * mr, r[q]);
-    }
-}
-
-// Rows of op(A) can be read in place if they do not compete for the same few
-// L1 sets, as they do when the row skip is a multiple of 4 KiB.
-template <typename T> bool rowsCollide(size_t ld, size_t rows) {
-    const size_t sets = 64, bytes = ld * sizeof(T);
-    if (bytes % CACHE_LINE)
-        return false;
-    const size_t distinct = sets / std::gcd(sets, bytes / CACHE_LINE);
-    return divUp(rows, distinct) > 4;
-}
-
 struct FpScratch {
     Scratch b, a;
 };
@@ -145,47 +86,46 @@ struct FpScratch {
 template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     using S = Simd<T>;
     using Kernels = FpKernels<T>;
-    constexpr size_t W = S::W, MR = Kernels::MR, NR = Kernels::NR;
+    constexpr size_t W = S::W, NV = Kernels::NV, MR = Kernels::MR, NR = NV * W;
     static thread_local FpScratch scratch;
+    static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
+    static const size_t MC = explore("GEMM_MC", 1024);
 
-    static const Blocking blocking{explore("GEMM_KC", FP_BLOCKING<T>.kc), explore("GEMM_NC", FP_BLOCKING<T>.nc)};
-    const size_t passes = divUp(pr.K, blocking.kc), rowPanels = divUp(i1 - i0, MR);
-    const size_t kcMax = divUp(pr.K, passes);
-    const size_t blocks = divUp(j1 - j0, blocking.nc);
-    const size_t ncMax = roundUp(divUp(j1 - j0, blocks), NR);
-    const bool copyA = pr.transA || rowsCollide<T>(pr.lda, MR);
-    T *packedB = scratch.b.get<T>(kcMax * (ncMax + NR));
-    T *packedA = copyA ? scratch.a.get<T>(kcMax * MR + 2 * W) : nullptr;
+    const size_t M = i1 - i0, N = j1 - j0;
+    const size_t mcMax = pr.transA ? divUp(M, divUp(M, MC)) : M;
+    const size_t ncTarget = std::min(N, std::max(NR, L2 / std::min(pr.K, KC)));
+    const size_t ncMax = roundUp(divUp(N, divUp(N, ncTarget)), NR);
+    const size_t kcTarget = N <= ncMax ? std::max(L2 / ncMax, size_t(1)) : KC;
+    const size_t kcMax = divUp(pr.K, divUp(pr.K, kcTarget));
+    T *packedB = scratch.b.get<T>(kcMax * ncMax);
 
-    for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
-        const size_t kc = std::min(kcMax, pr.K - p0);
-        for (size_t jc = j0; jc < j1; jc += ncMax) {
-            const size_t nc = std::min(ncMax, j1 - jc);
-            for (size_t j = 0; j < nc; j += NR) {
-                const size_t vectors = divUp(std::min(NR, nc - j), W);
-                for (size_t v = 0; v < vectors; ++v)
-                    packColumns(pr, p0, kc, jc + j + v * W, std::min(W, nc - j - v * W), packedB + j * kc + v * W,
-                                vectors * W);
+    for (size_t ic = i0; ic < i1; ic += mcMax) {
+        const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
+        for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
+            const size_t kc = std::min(kcMax, pr.K - p0);
+            const T *a = pr.a(ic, p0);
+            size_t lda = pr.lda;
+            if (pr.transA) {
+                lda = rowSkipFor<T>(kcMax);
+                T *rows = scratch.a.get<T>((mcMax + W) * lda);
+                transposeInto(a, pr.lda, mc, kc, rows, lda);
+                a = rows;
             }
-            // Balanced heights: a last panel of one or two rows would leave
-            // most of the multiply-add latency idle.
-            for (size_t r = 0, i = i0; r < rowPanels; ++r) {
-                const size_t mr = (i1 - i) / (rowPanels - r);
-                const T *a = pr.a(i, p0);
-                size_t rowA = pr.lda, stepA = 1;
-                if (copyA) {
-                    packRows(pr, i, mr, p0, kc, packedA);
-                    a = packedA;
-                    rowA = 1;
-                    stepA = mr;
+            for (size_t jc = j0; jc < j1; jc += ncMax) {
+                const size_t nc = std::min(ncMax, j1 - jc);
+                packBlock(pr, p0, kc, jc, nc, NV, packedB);
+                // Balanced heights: a last panel of one or two rows would
+                // leave most of the multiply-add latency idle.
+                for (size_t r = 0, i = 0; r < rowPanels; ++r) {
+                    const size_t mr = (mc - i) / (rowPanels - r);
+                    for (size_t j = 0; j < nc; j += NR) {
+                        const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
+                        Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc,
+                                                            pr.c(ic + i, jc + j), pr.ldc,
+                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0);
+                    }
+                    i += mr;
                 }
-                for (size_t j = 0; j < nc; j += NR) {
-                    const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
-                    Kernels::table[vectors - 1][mr - 1](kc, a, rowA, stepA, packedB + j * kc, vectors * W,
-                                                        pr.c(i, jc + j), pr.ldc,
-                                                        S::firstLanes(cols - (vectors - 1) * W), p0 != 0);
-                }
-                i += mr;
             }
         }
     }

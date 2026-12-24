@@ -19,8 +19,8 @@
 
 namespace gemm_tuned::avx512 {
 
-constexpr size_t FP_MR = 14, FP_NV = 2;
-template <typename T> constexpr Blocking FP_BLOCKING = {384, 1920 / sizeof(T)};
+constexpr size_t FP_MR = 6, FP_NV = 4;
+constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
 
 #ifndef INT_TILE
 #define INT_TILE 5, 4
@@ -30,7 +30,11 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "simd_avx512.hpp"
 
+#include "copy.hpp"
+
 #include "blocked_fp.hpp"
+
+#include "winograd_row_avx512.hpp"
 
 #include "winograd.hpp"
 

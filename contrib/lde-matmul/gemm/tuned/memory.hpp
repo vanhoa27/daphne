@@ -10,6 +10,9 @@ namespace gemm_tuned {
 constexpr size_t CACHE_LINE = 64;
 constexpr size_t HUGE_PAGE = size_t(2) << 20;
 
+// How many rows ahead to prefetch while packing.
+constexpr size_t PACK_AHEAD_ROWS = 2;
+
 constexpr size_t roundUp(size_t n, size_t unit) { return (n + unit - 1) / unit * unit; }
 constexpr size_t divUp(size_t n, size_t d) { return (n + d - 1) / d; }
 

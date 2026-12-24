@@ -84,6 +84,7 @@ template <> struct Lanes<4> {
     static V zero() { return _mm512_setzero_si512(); }
     static V load(const void *p, __mmask16 m) { return _mm512_maskz_loadu_epi32(m, p); }
     static void store(void *p, V v) { _mm512_storeu_si512(p, v); }
+    static void store(void *p, V v, __mmask16 m) { _mm512_mask_storeu_epi32(p, m, v); }
 };
 
 template <> struct Lanes<8> {
@@ -91,6 +92,7 @@ template <> struct Lanes<8> {
     static V zero() { return _mm512_setzero_si512(); }
     static V load(const void *p, __mmask8 m) { return _mm512_maskz_loadu_epi64(m, p); }
     static void store(void *p, V v) { _mm512_storeu_si512(p, v); }
+    static void store(void *p, V v, __mmask8 m) { _mm512_mask_storeu_epi64(p, m, v); }
 };
 
 inline void prefetchWrite(const void *p) { _m_prefetchw(const_cast<void *>(p)); }
