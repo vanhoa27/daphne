@@ -1,0 +1,4 @@
+-fno-tree-reassoc
+-fno-tree-pre
+-fno-tree-ter
+-fno-tree-sink

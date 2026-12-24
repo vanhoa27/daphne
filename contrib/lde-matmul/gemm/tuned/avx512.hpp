@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <immintrin.h>
 #include <numeric>
 #include <utility>
@@ -21,9 +22,19 @@ namespace gemm_tuned::avx512 {
 constexpr size_t FP_MR = 14, FP_NV = 2;
 template <typename T> constexpr Blocking FP_BLOCKING = {384, 1920 / sizeof(T)};
 
+#ifndef INT_TILE
+#define INT_TILE 5, 4
+#endif
+constexpr size_t INT_TILES[] = {INT_TILE}, INT_MR = INT_TILES[0], INT_NV = INT_TILES[1];
+template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
+
 #include "simd_avx512.hpp"
 
 #include "blocked_fp.hpp"
+
+#include "winograd.hpp"
+
+#include "int8_avx512.hpp"
 
 } // namespace gemm_tuned::avx512
 

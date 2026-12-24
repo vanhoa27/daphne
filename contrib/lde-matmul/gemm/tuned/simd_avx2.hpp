@@ -49,6 +49,49 @@ template <> struct Simd<double> {
     static V fma(V a, V b, V c) { return _mm256_fmadd_pd(a, b, c); }
 };
 
+// Integers modulo 2^32 and 2^64: signed and unsigned are the same thing here.
+template <> struct Simd<uint32_t> {
+    using T = uint32_t;
+    using V = __m256i;
+    using Mask = __m256i;
+    static constexpr size_t W = 8;
+
+    static Mask firstLanes(size_t n) { return firstLanes32(n); }
+    static V zero() { return _mm256_setzero_si256(); }
+    static V load(const T *p) { return _mm256_loadu_si256(reinterpret_cast<const V *>(p)); }
+    static V load(const T *p, Mask m) { return _mm256_maskload_epi32(reinterpret_cast<const int *>(p), m); }
+    static V broadcast(const T *p) { return _mm256_set1_epi32(static_cast<int>(*p)); }
+    static void store(T *p, V v) { _mm256_storeu_si256(reinterpret_cast<V *>(p), v); }
+    static void store(T *p, V v, Mask m) { _mm256_maskstore_epi32(reinterpret_cast<int *>(p), m, v); }
+    static V add(V a, V b) { return _mm256_add_epi32(a, b); }
+    static V sub(V a, V b) { return _mm256_sub_epi32(a, b); }
+    static V mul(V a, V b) { return _mm256_mullo_epi32(a, b); }
+};
+
+template <> struct Simd<uint64_t> {
+    using T = uint64_t;
+    using V = __m256i;
+    using Mask = __m256i;
+    static constexpr size_t W = 4;
+
+    static Mask firstLanes(size_t n) { return firstLanes64(n); }
+    static V zero() { return _mm256_setzero_si256(); }
+    static V load(const T *p) { return _mm256_loadu_si256(reinterpret_cast<const V *>(p)); }
+    static V load(const T *p, Mask m) { return _mm256_maskload_epi64(reinterpret_cast<const long long *>(p), m); }
+    static V broadcast(const T *p) { return _mm256_set1_epi64x(static_cast<long long>(*p)); }
+    static void store(T *p, V v) { _mm256_storeu_si256(reinterpret_cast<V *>(p), v); }
+    static void store(T *p, V v, Mask m) { _mm256_maskstore_epi64(reinterpret_cast<long long *>(p), m, v); }
+    static V add(V a, V b) { return _mm256_add_epi64(a, b); }
+    static V sub(V a, V b) { return _mm256_sub_epi64(a, b); }
+    // AVX2 has no 64-bit multiplication: low halves in full, plus both cross
+    // products, of which only the low half reaches the result.
+    static V mul(V a, V b) {
+        const V cross = _mm256_mullo_epi32(a, _mm256_shuffle_epi32(b, 0xB1));
+        const V high = _mm256_add_epi32(cross, _mm256_slli_epi64(cross, 32));
+        return _mm256_add_epi64(_mm256_mul_epu32(a, b), _mm256_and_si256(high, _mm256_set1_epi64x(-1ll << 32)));
+    }
+};
+
 template <size_t BYTES> struct Lanes;
 
 template <> struct Lanes<4> {

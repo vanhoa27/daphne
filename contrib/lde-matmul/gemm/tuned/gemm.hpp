@@ -5,7 +5,6 @@
 
 #include <stdexcept>
 
-#include "gemm_blis_macro_kernel.hpp"
 #include "gemm_core.hpp"
 
 namespace gemm_tuned {
@@ -23,20 +22,8 @@ void gemm(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<V
     if (res == nullptr)
         res = DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, false);
 
-    if constexpr (std::is_floating_point_v<VT>) {
-        run(Problem<VT>{rows, cols, innersLhs, lhs->getValues(), lhs->getRowSkip(), transa, rhs->getValues(),
-                        rhs->getRowSkip(), transb, res->getValues(), res->getRowSkip()});
-        return;
-    }
-
-    // Qualified: DenseMatrix lives in the global namespace, so ADL would also
-    // find the baseline's gemm_blis_lhs_per_thread wherever both are included.
-    if (transa)
-        transb ? gemm_tuned::gemm_blis_lhs_per_thread<VT, true, true>(res, lhs, rhs)
-               : gemm_tuned::gemm_blis_lhs_per_thread<VT, true, false>(res, lhs, rhs);
-    else
-        transb ? gemm_tuned::gemm_blis_lhs_per_thread<VT, false, true>(res, lhs, rhs)
-               : gemm_tuned::gemm_blis_lhs_per_thread<VT, false, false>(res, lhs, rhs);
+    run(Problem<VT>{rows, cols, innersLhs, lhs->getValues(), lhs->getRowSkip(), transa, rhs->getValues(),
+                    rhs->getRowSkip(), transb, res->getValues(), res->getRowSkip()});
 }
 
 } // namespace gemm_tuned
