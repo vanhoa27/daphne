@@ -39,16 +39,23 @@ void packBlock(const Problem<T> &pr, size_t p0, size_t kc, size_t jc, size_t nc,
         }
         return;
     }
+    // One vector of columns after the other: those are W rows of the stored matrix.
+    // A whole panel at once would be more streams than the hardware prefetcher
+    // follows. It still needs some help.
+    constexpr size_t AHEAD = 256 / sizeof(T);
     for (size_t j = 0; j < padded; j += NR) {
         const size_t vectors = std::min(nv, (padded - j) / W), step = vectors * W;
-        for (size_t p = 0; p < kc; p += W) {
-            const size_t depth = std::min(W, kc - p);
-            const auto depthMask = S::firstLanes(depth);
-            for (size_t v = 0; v < vectors; ++v) {
-                const size_t x = j + v * W, cols = std::min(W, nc - x);
+        for (size_t v = 0; v < vectors; ++v) {
+            const size_t x = j + v * W, cols = std::min(W, nc - x);
+            for (size_t p = 0; p < kc; p += W) {
+                const size_t depth = std::min(W, kc - p);
+                const auto depthMask = S::firstLanes(depth);
                 typename L::V r[W];
-                for (size_t c = 0; c < W; ++c)
+                for (size_t c = 0; c < W; ++c) {
+                    if (c < cols)
+                        _mm_prefetch(reinterpret_cast<const char *>(pr.b(p0 + p + AHEAD, jc + x + c)), _MM_HINT_T0);
                     r[c] = c < cols ? L::load(pr.b(p0 + p, jc + x + c), depthMask) : L::zero();
+                }
                 transposeTile(r);
                 for (size_t q = 0; q < depth; ++q)
                     L::store(dst + j * kc + (p + q) * step + v * W, r[q]);
@@ -70,15 +77,18 @@ template <typename T> constexpr size_t rowSkipFor(size_t cols) {
 template <typename T>
 void transposeInto(const T *src, size_t stride, size_t rows, size_t cols, T *dst, size_t dstStride) {
     using L = Lanes<sizeof(T)>;
-    constexpr size_t W = Simd<T>::W;
+    constexpr size_t W = Simd<T>::W, AHEAD = 512 / sizeof(T);
     for (size_t j = 0; j < cols; j += W) {
         const size_t width = std::min(W, cols - j);
         for (size_t i = 0; i < rows; i += W) {
             const size_t height = std::min(W, rows - i);
             const auto mask = Simd<T>::firstLanes(height);
             typename L::V r[W];
-            for (size_t x = 0; x < W; ++x)
+            for (size_t x = 0; x < W; ++x) {
+                if (x < width)
+                    _mm_prefetch(reinterpret_cast<const char *>(src + (j + x) * stride + i + AHEAD), _MM_HINT_T0);
                 r[x] = x < width ? L::load(src + (j + x) * stride + i, mask) : L::zero();
+            }
             transposeTile(r);
             for (size_t x = 0; x < height; ++x)
                 L::store(dst + (i + x) * dstStride + j, r[x]);
