@@ -17,7 +17,7 @@
 // Everything between the pragmas may use AVX-512, and nothing outside does, so
 // the library still loads and runs on a CPU without it.
 #pragma GCC push_options
-#pragma GCC target("avx512f,avx512bw,avx512dq,avx512vl,prfchw")
+#pragma GCC target("avx512f,avx512bw,avx512dq,avx512vl,bmi2,prfchw")
 
 namespace gemm_tuned::avx512 {
 
@@ -40,7 +40,13 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "winograd.hpp"
 
+#define TILE1 5, 4
+#define TILE2 12, 2
+#include "strassen_tiles.hpp"
+
 #include "strassen.hpp"
+#undef TILE1
+#undef TILE2
 
 #include "int8_avx512.hpp"
 

@@ -75,3 +75,26 @@ void transposeInto(const T *src, size_t stride, size_t rows, size_t cols, T *dst
         }
     }
 }
+
+// dst = src, or +=, with src negated if MINUS.
+template <typename T, bool MINUS, bool ADD> void moveRowAs(T *dst, const T *src, size_t n) {
+    using S = Simd<T>;
+    constexpr size_t W = S::W;
+    size_t j = 0;
+    for (; j + W <= n; j += W) {
+        const auto x = S::load(src + j), y = ADD ? S::load(dst + j) : S::zero();
+        S::store(dst + j, MINUS ? S::sub(y, x) : S::add(y, x));
+    }
+    if (j < n) {
+        const auto mask = S::firstLanes(n - j);
+        const auto x = S::load(src + j, mask), y = ADD ? S::load(dst + j, mask) : S::zero();
+        S::store(dst + j, MINUS ? S::sub(y, x) : S::add(y, x), mask);
+    }
+}
+
+template <typename T> void moveRow(T *dst, const T *src, size_t n, bool minus, bool add) {
+    if (add)
+        minus ? moveRowAs<T, true, true>(dst, src, n) : moveRowAs<T, false, true>(dst, src, n);
+    else
+        minus ? moveRowAs<T, true, false>(dst, src, n) : moveRowAs<T, false, false>(dst, src, n);
+}

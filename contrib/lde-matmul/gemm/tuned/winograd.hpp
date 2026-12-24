@@ -69,11 +69,11 @@ void winogradKernel(size_t kc, const T *a, size_t lda, const T *b, const T *rowT
     }
 }
 
-template <typename T> struct WinogradKernels {
+template <typename T, size_t ROWS = INT_MR, size_t VECTORS = INT_NV> struct WinogradKernels {
     using S = Simd<T>;
     using Fn = void (*)(size_t, const T *, size_t, const T *, const T *, const T *, T *, size_t, typename S::Mask, bool,
                         const char *const *);
-    static constexpr size_t MR = INT_MR, NV = INT_NV, NR = NV * S::W;
+    static constexpr size_t MR = ROWS, NV = VECTORS, NR = NV * S::W;
 
     template <size_t V, size_t... I> static constexpr std::array<Fn, MR> byRows(std::index_sequence<I...>) {
         return {winogradKernel<T, I + 1, V>...};

@@ -19,6 +19,12 @@ if [[ -f $here/../compile_flags.txt ]]; then
     mapfile -t extra <"$here/../compile_flags.txt"
     flags+=("${extra[@]}")
 fi
-# shellcheck disable=SC2086
-g++ "${flags[@]}" ${GEMM_EXPLORE_FLAGS:-} -I"$here/.." -o "$out/$name" "$here/$name.cpp" >&2
+# Building takes up to half a minute: only do it if a source or a flag changed.
+build="${flags[*]} ${GEMM_EXPLORE_FLAGS:-}"
+if [[ ! -x $out/$name || $(cat "$out/$name.flags" 2>/dev/null) != "$build" ]] ||
+    [[ -n $(find "$here/.." -maxdepth 2 \( -name '*.hpp' -o -name "$name.cpp" \) -newer "$out/$name") ]]; then
+    # shellcheck disable=SC2086
+    g++ "${flags[@]}" ${GEMM_EXPLORE_FLAGS:-} -I"$here/.." -o "$out/$name" "$here/$name.cpp" >&2
+    echo "$build" >"$out/$name.flags"
+fi
 exec ${PIN:+taskset -c $PIN} "$out/$name" "$@"

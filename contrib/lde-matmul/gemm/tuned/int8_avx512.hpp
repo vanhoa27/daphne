@@ -40,29 +40,32 @@ inline __m512i addHalves(__m512i x, __m512i y) {
 }
 
 // acc += x * y for four consecutive inner indices, x being one row of A.
-[[gnu::always_inline]] inline void int8Row(__m512i x, const __m512i (&y)[4], __m512i (&acc)[4]) {
+template <size_t NV>
+[[gnu::always_inline]] inline void int8Row(__m512i x, const __m512i (&y)[NV], __m512i (&acc)[NV]) {
 #pragma GCC unroll 4
-    for (size_t v = 0; v < 4; ++v)
+    for (size_t v = 0; v < NV; ++v)
         acc[v] = _mm512_add_epi16(acc[v], _mm512_maddubs_epi16(x, y[v]));
 }
 
-// C[MR x 64] = A[MR x kc] * B[kc x 64], or += if add is set. A is read in place.
+// C[MR x 16 NV] = A[MR x kc] * B[kc x 16 NV], or += if add is set. A is read in
+// place. Panels of four vectors have their columns interleaved as described for
+// transposeBytesInLanes; in narrower ones, vector v holds columns 16 v to 16 v + 15.
 // Bit j of flips[i] tells whether column j of row i needs 128 added. Fetches
 // kc / 4 lines of ahead.
-template <size_t MR>
+template <size_t MR, size_t NV>
 void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8_t *c, size_t ldc, __mmask64 columns,
                 const uint64_t *flips, size_t flipStride, bool add, const char *const *ahead) {
-    __m512i acc[MR][4], y[4];
+    __m512i acc[MR][NV], y[NV];
 #pragma GCC unroll 8
     for (size_t i = 0; i < MR; ++i)
 #pragma GCC unroll 4
-        for (size_t v = 0; v < 4; ++v)
+        for (size_t v = 0; v < NV; ++v)
             acc[i][v] = _mm512_setzero_si512();
 
-    for (; kc >= 4; kc -= 4, a += 4, b += 4 * I8_NR, ++ahead) {
+    for (; kc >= 4; kc -= 4, a += 4, b += 64 * NV, ++ahead) {
         fetchLine(*ahead);
 #pragma GCC unroll 4
-        for (size_t v = 0; v < 4; ++v)
+        for (size_t v = 0; v < NV; ++v)
             y[v] = _mm512_load_si512(b + v * 64);
         // Straight from memory: a broadcast from a general register would take
         // port 5 away from the arithmetic.
@@ -73,7 +76,7 @@ void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8
     // The last step may cover fewer than 4 inner indices. B is padded with
     // zeros there, but A may end right behind them.
     if (kc) {
-        for (size_t v = 0; v < 4; ++v)
+        for (size_t v = 0; v < NV; ++v)
             y[v] = _mm512_load_si512(b + v * 64);
 #pragma GCC unroll 8
         for (size_t i = 0; i < MR; ++i) {
@@ -83,24 +86,40 @@ void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8
         }
     }
 
+    // Unrolled, or the accumulators would live in memory to be indexed by row,
+    // and the loop above would store them in every step.
 #pragma GCC unroll 8
     for (size_t i = 0; i < MR; ++i, c += ldc) {
-        const __m512i even = addHalves(acc[i][0], acc[i][2]), odd = addHalves(acc[i][1], acc[i][3]);
-        __m512i r = _mm512_mask_blend_epi8(ODD_BYTES, even, _mm512_slli_epi16(odd, 8));
-        if (flips)
-            r = _mm512_mask_add_epi8(r, flips[i * flipStride], r, _mm512_set1_epi8(-128));
-        if (add)
-            r = _mm512_add_epi8(r, _mm512_maskz_loadu_epi8(columns, c));
-        _mm512_mask_storeu_epi8(c, columns, r);
+        const uint64_t flip = flips ? flips[i * flipStride] : 0;
+        if constexpr (NV == 4) {
+            const __m512i even = addHalves(acc[i][0], acc[i][2]), odd = addHalves(acc[i][1], acc[i][3]);
+            __m512i r = _mm512_mask_blend_epi8(ODD_BYTES, even, _mm512_slli_epi16(odd, 8));
+            r = _mm512_mask_add_epi8(r, flip, r, _mm512_set1_epi8(-128));
+            if (add)
+                r = _mm512_add_epi8(r, _mm512_maskz_loadu_epi8(columns, c));
+            _mm512_mask_storeu_epi8(c, columns, r);
+        } else {
+#pragma GCC unroll 4
+            for (size_t v = 0; v < NV; ++v) {
+                const __mmask16 some = __mmask16(columns >> (16 * v));
+                __m128i r = _mm512_cvtepi32_epi8(_mm512_add_epi16(acc[i][v], _mm512_srli_epi32(acc[i][v], 16)));
+                r = _mm_mask_add_epi8(r, __mmask16(flip >> (16 * v)), r, _mm_set1_epi8(-128));
+                if (add)
+                    r = _mm_add_epi8(r, _mm_maskz_loadu_epi8(some, c + 16 * v));
+                _mm_mask_storeu_epi8(c + 16 * v, some, r);
+            }
+        }
     }
 }
 
 using Int8Kernel = void (*)(size_t, const uint8_t *, size_t, const uint8_t *, uint8_t *, size_t, __mmask64,
                             const uint64_t *, size_t, bool, const char *const *);
-template <size_t... I> constexpr std::array<Int8Kernel, I8_MR> int8KernelTable(std::index_sequence<I...>) {
-    return {int8Kernel<I + 1>...};
+template <size_t NV, size_t... I> constexpr std::array<Int8Kernel, I8_MR> int8KernelRow(std::index_sequence<I...>) {
+    return {int8Kernel<I + 1, NV>...};
 }
-inline constexpr auto INT8_KERNELS = int8KernelTable(std::make_index_sequence<I8_MR>{});
+inline constexpr std::array<Int8Kernel, I8_MR> INT8_KERNELS[4] = {
+    int8KernelRow<1>(std::make_index_sequence<I8_MR>{}), int8KernelRow<2>(std::make_index_sequence<I8_MR>{}),
+    int8KernelRow<3>(std::make_index_sequence<I8_MR>{}), int8KernelRow<4>(std::make_index_sequence<I8_MR>{})};
 
 constexpr uint64_t firstBytes(size_t n) { return ~uint64_t(0) >> (64 - n); }
 
@@ -143,10 +162,27 @@ inline void transposeBytes(const uint8_t *src, size_t stride, size_t rows, size_
                              std::min<size_t>(16, cols - j), dst + j * dstStride + i, dstStride);
 }
 
+// Interleaves the 16 bytes of lane v of four rows, for a narrow panel.
+inline __m512i interleaveLane(const __m512i (&r)[4], int v) {
+    const auto lane = [v](__m512i x) __attribute__((target("avx512f"))) {
+        return _mm512_castsi512_si128(_mm512_maskz_compress_epi64(__mmask8(3 << (2 * v)), x));
+    };
+    const __m128i x0 = lane(r[0]), x1 = lane(r[1]), x2 = lane(r[2]), x3 = lane(r[3]);
+    const __m128i a = _mm_unpacklo_epi8(x0, x1), b = _mm_unpackhi_epi8(x0, x1);
+    const __m128i c = _mm_unpacklo_epi8(x2, x3), d = _mm_unpackhi_epi8(x2, x3);
+    __m512i y = _mm512_castsi128_si512(_mm_unpacklo_epi16(a, c));
+    y = _mm512_inserti32x4(y, _mm_unpackhi_epi16(a, c), 1);
+    y = _mm512_inserti32x4(y, _mm_unpacklo_epi16(b, d), 2);
+    return _mm512_inserti32x4(y, _mm_unpackhi_epi16(b, d), 3);
+}
+
+constexpr size_t int8Vectors(size_t cols) { return cols > 48 ? 4 : divUp(cols, 16); }
+
 // Packs kc x cols of op(B) into one panel, without splitting anything yet.
 inline void packInt8Panel(const Problem<uint8_t> &pr, size_t p0, size_t kc, size_t j, size_t cols, uint8_t *dst) {
     const __mmask64 columns = firstBytes(cols);
-    for (size_t p = 0; p < kc; p += 4, dst += 4 * I8_NR) {
+    const size_t vectors = int8Vectors(cols);
+    for (size_t p = 0; p < kc; p += 4, dst += 64 * vectors) {
         __m512i r[4];
         if (!pr.transB) {
             for (size_t q = 0; q < 4; ++q)
@@ -159,9 +195,14 @@ inline void packInt8Panel(const Problem<uint8_t> &pr, size_t p0, size_t kc, size
             for (size_t q = 0; q < 4; ++q)
                 r[q] = _mm512_load_si512(rows[q]);
         }
-        transposeBytesInLanes(r);
-        for (size_t v = 0; v < 4; ++v)
-            _mm512_store_si512(dst + v * 64, r[v]);
+        if (vectors == 4) {
+            transposeBytesInLanes(r);
+            for (size_t v = 0; v < 4; ++v)
+                _mm512_store_si512(dst + v * 64, r[v]);
+        } else {
+            for (size_t v = 0; v < vectors; ++v)
+                _mm512_store_si512(dst + v * 64, interleaveLane(r, int(v)));
+        }
     }
 }
 
@@ -181,19 +222,30 @@ inline unsigned largestMagnitude(const uint8_t *x, size_t n) {
 }
 
 // Splits a packed panel in place and returns the flags by row and column.
-inline void splitPanel(uint8_t *b, size_t kc, uint64_t *flags, size_t flagStride) {
-    for (size_t p = 0; p < kc; p += 4, b += 4 * I8_NR) {
+inline void splitPanel(uint8_t *b, size_t kc, size_t vectors, uint64_t *flags, size_t flagStride) {
+    for (size_t p = 0; p < kc; p += 4, b += 64 * vectors) {
         __m512i flagBytes[4];
-        for (size_t v = 0; v < 4; ++v) {
+        for (size_t v = 0; v < vectors; ++v) {
             const __m512i x = _mm512_load_si512(b + v * 64);
             // Bit 7 of b' repeats its bit 6, so f is the difference of the two.
             flagBytes[v] = _mm512_xor_si512(x, _mm512_add_epi8(x, x));
             const __m512i low = _mm512_and_si512(x, _mm512_set1_epi8(0x7F)), sign = _mm512_set1_epi8(0x40);
             _mm512_store_si512(b + v * 64, _mm512_sub_epi8(_mm512_xor_si512(low, sign), sign));
         }
-        transposeBytesInLanes(flagBytes);
-        for (size_t q = 0; q < 4; ++q)
-            flags[(p + q) * flagStride] = _mm512_movepi8_mask(flagBytes[q]);
+        if (vectors == 4) {
+            transposeBytesInLanes(flagBytes);
+            for (size_t q = 0; q < 4; ++q)
+                flags[(p + q) * flagStride] = _mm512_movepi8_mask(flagBytes[q]);
+        } else {
+            uint64_t words[4] = {};
+            for (size_t v = 0; v < vectors; ++v) {
+                const uint64_t bits = _mm512_movepi8_mask(flagBytes[v]);
+                for (size_t q = 0; q < 4; ++q)
+                    words[q] |= _pext_u64(bits, 0x1111111111111111u << q) << (16 * v);
+            }
+            for (size_t q = 0; q < 4; ++q)
+                flags[(p + q) * flagStride] = words[q];
+        }
     }
 }
 
@@ -314,12 +366,14 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
 
             for (size_t jc = j0; jc < j1; jc += ncMax) {
                 const size_t nc = std::min(ncMax, j1 - jc), words = divUp(nc, I8_NR), padded = roundUp(kc, 4);
+                const auto vectorsOf = [nc](size_t w) { return int8Vectors(std::min(I8_NR, nc - w * I8_NR)); };
+                const size_t packedBytes = ((words - 1) * I8_NR + vectorsOf(words - 1) * 16) * padded;
                 for (size_t w = 0; w < words; ++w)
                     packInt8Panel(pr, p0, kc, jc + w * I8_NR, std::min(I8_NR, nc - w * I8_NR),
                                   packedB + w * I8_NR * padded);
 
                 uint64_t *flips = nullptr;
-                if (2 * largestA * largestMagnitude(packedB, words * I8_NR * padded) > 32767) {
+                if (2 * largestA * largestMagnitude(packedB, packedBytes) > 32767) {
                     if (!lowBits) {
                         const size_t skip = divUp(kcMax, 64) * 8, bytes = divUp(kc, 8);
                         lowBits = scratch.lowBits.get<uint8_t>(roundUp(bytes, 16) * lowBitSkip + mcMax * skip);
@@ -335,7 +389,7 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                     }
                     uint64_t *flags = scratch.flags.get<uint64_t>(padded * words);
                     for (size_t w = 0; w < words; ++w)
-                        splitPanel(packedB + w * I8_NR * padded, kc, flags + w, words);
+                        splitPanel(packedB + w * I8_NR * padded, kc, vectorsOf(w), flags + w, words);
                     flips = scratch.flips.get<uint64_t>(mcMax * words);
                     multiplyBits(lowBits, lowBitSkip, mc, kc, flags, words, flips, scratch.table);
                 }
@@ -359,7 +413,7 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                     }
                     ahead.finish(a, kc / 4);
                     for (size_t w = 0; w < words; ++w)
-                        INT8_KERNELS[mr - 1](kc, a + i * lda, lda, packedB + w * I8_NR * padded,
+                        INT8_KERNELS[vectorsOf(w) - 1][mr - 1](kc, a + i * lda, lda, packedB + w * I8_NR * padded,
                                              pr.c(ic + i, jc + w * I8_NR), pr.ldc,
                                              firstBytes(std::min(I8_NR, nc - w * I8_NR)),
                                              flips ? flips + i * words + w : nullptr, words, p0 != 0, ahead.take(kc / 4));

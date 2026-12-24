@@ -29,29 +29,6 @@ template <typename T> struct Grid {
     }
 };
 
-// dst = src, or +=, with src negated if MINUS.
-template <typename T, bool MINUS, bool ADD> void moveRowAs(T *dst, const T *src, size_t n) {
-    using S = Simd<T>;
-    constexpr size_t W = S::W;
-    size_t j = 0;
-    for (; j + W <= n; j += W) {
-        const auto x = S::load(src + j), y = ADD ? S::load(dst + j) : S::zero();
-        S::store(dst + j, MINUS ? S::sub(y, x) : S::add(y, x));
-    }
-    if (j < n) {
-        const auto mask = S::firstLanes(n - j);
-        const auto x = S::load(src + j, mask), y = ADD ? S::load(dst + j, mask) : S::zero();
-        S::store(dst + j, MINUS ? S::sub(y, x) : S::add(y, x), mask);
-    }
-}
-
-template <typename T> void moveRow(T *dst, const T *src, size_t n, bool minus, bool add) {
-    if (add)
-        minus ? moveRowAs<T, true, true>(dst, src, n) : moveRowAs<T, false, true>(dst, src, n);
-    else
-        minus ? moveRowAs<T, true, false>(dst, src, n) : moveRowAs<T, false, false>(dst, src, n);
-}
-
 // Row r of every block in a sum, as one pointer per term.
 template <typename T> struct SumRows {
     const T *terms[4], *ahead[4];
@@ -234,6 +211,27 @@ template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i
     constexpr size_t W = Simd<T>::W;
 
     const size_t M = i1 - i0, N = j1 - j0, least = std::min({M, N, pr.K});
+    if (const size_t tiles = explore("GEMM_TILES", 0)) {
+        const T *a = pr.a(i0, 0), *b = pr.b(0, j0);
+        size_t lda = pr.lda, ldb = pr.ldb;
+        if (pr.transA) {
+            lda = rowSkipFor<T>(pr.K);
+            T *rows = copies.a.template get<T>((M + W) * lda);
+            transposeInto(a, pr.lda, M, pr.K, rows, lda);
+            a = rows;
+        }
+        if (pr.transB) {
+            ldb = rowSkipFor<T>(N);
+            T *rows = copies.b.template get<T>((pr.K + W) * ldb);
+            transposeInto(b, pr.ldb, pr.K, N, rows, ldb);
+            b = rows;
+        }
+        if (tiles == 1)
+            strassenTiles<T, 1, TILE1>(M, N, pr.K, a, lda, b, ldb, pr.c(i0, j0), pr.ldc, false);
+        else
+            strassenTiles<T, 2, TILE2>(M, N, pr.K, a, lda, b, ldb, pr.c(i0, j0), pr.ldc, false);
+        return;
+    }
     const size_t levels = std::min<size_t>(LEVELS, least >= 4 * SMALLEST ? 2 : least >= 2 * SMALLEST ? 1 : 0);
     if (levels == 0)
         return winogradTile(pr, i0, i1, j0, j1);

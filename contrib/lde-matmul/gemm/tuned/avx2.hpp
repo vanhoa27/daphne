@@ -29,7 +29,13 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "winograd.hpp"
 
+#define TILE1 4, 2
+#define TILE2 4, 2
+#include "strassen_tiles.hpp"
+
 #include "strassen.hpp"
+#undef TILE1
+#undef TILE2
 
 #include "int8_avx2.hpp"
 

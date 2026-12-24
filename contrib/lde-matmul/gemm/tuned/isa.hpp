@@ -16,7 +16,8 @@ inline bool useAvx512() {
         if (isa && std::string_view(isa) == "avx2")
             return false;
         return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
-               __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl");
+               __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl") &&
+               __builtin_cpu_supports("bmi2");
     }();
     return use;
 }
