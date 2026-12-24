@@ -56,7 +56,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 3d6522e6 | 4.922 full | 6.377 | 1.667 | the version from before, new reference |
 | 1c37e32d | 5.319 | | | int8 for full-range values, int64 loop |
 | 3744e38a | 5.355 full | 6.898 | 1.692 | float tile in assembly, B in place for few rows. **best/03** |
-| 712a63cd | 5.427 full | 6.920 | 1.711 | dot products for few columns, integers in place for few rows. **best/04** |
+| 712a63cd | 5.427 full | 6.920 | 1.711 | dot products for few columns, integers in place for few rows. **best/04**, but int32 NN is 17% too slow from 200 rows on, fixed right after |
 
 Since 18:00 on Dec 24 the AVX2 path only has to be correct (Van Hoa), so its
 score is not tuned.

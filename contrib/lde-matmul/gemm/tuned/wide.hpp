@@ -33,7 +33,8 @@ template <typename T> bool wideIsCheaper(const Problem<T> &pr, size_t M) {
                                                       : Cost{0.209, 0.59, 0.200, 2.20, 2.30};
     static const size_t FROM_BYTES = explore("GEMM_WIDE_BYTES", 1 << 20);
     const size_t bytesB = pr.K * pr.N * sizeof(T);
-    if (pr.transB || bytesB < FROM_BYTES || (std::is_same_v<T, uint64_t> && M <= 8))
+    // With more rows, packing B always pays off, and integers use Strassen.
+    if (M > 200 || pr.transB || bytesB < FROM_BYTES || (std::is_same_v<T, uint64_t> && M <= 8))
         return false;
     // Rows of B a multiple of 4 KiB apart share an L1 set.
     if (pr.ldb * sizeof(T) % 4096 == 0 && (M > 64 || std::is_integral_v<T>))

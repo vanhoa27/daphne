@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Times two versions of the kernel in turns, so that drift of the machine hits
 # both alike. A version is a commit, "." for the working tree, or the path of a
-# copy of gemm/tuned, which must contain a slash.
+# copy of gemm/tuned.
 #
 #   ./ab.sh HEAD . --types=i8 --shapes=1000 [other options of bench]
 #
@@ -21,7 +21,7 @@ for version in "${versions[@]}"; do
     if [[ $version == . ]]; then
         source=$here/..
         name=worktree
-    elif [[ $version == */* ]]; then
+    elif [[ -d $version ]]; then
         source=$version
         name=copy-$(basename "$version")
     else
