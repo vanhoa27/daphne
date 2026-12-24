@@ -52,6 +52,10 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 44e5e166 | 5.139 / 4.998 full | 6.394 | 1.562 | memory work: packing order, 6 x 4 tile, fetching ahead. **best/01** |
 | 721c0ce3 | 5.161 full | 6.529 | 1.638 | Strassen for int32 and int64, thread grid. **best/02** |
 | 2204dbd1 | 5.430 | | | int8 range check, row kernels |
+| | | | | *from here on integers cover their full range (Van Hoa, Dec 24 20:00), so older scores do not compare* |
+| 3d6522e6 | 4.922 full | 6.377 | 1.667 | the version from before, new reference |
+| 1c37e32d | 5.319 | | | int8 for full-range values, int64 loop |
+| 3744e38a | 5.355 full | 6.898 | 1.692 | float tile in assembly, B in place for few rows. **best/03** |
 
 Since 18:00 on Dec 24 the AVX2 path only has to be correct (Van Hoa), so its
 score is not tuned.
@@ -86,9 +90,21 @@ score is not tuned.
   than the 30% of the operation count: 7-17% for int64, 3-6% for int32. The
   kernel is as fast as before, but each block of A, B and C is touched 2.9 times
   per product and lives in L3.
-- **A shuffle for the parity repair of int8**: 16-entry tables looked up for 64
-  rows at once, instead of 256-entry tables looked up row by row. Full-range
-  data at 256: 208 -> 287 G/s, at 1000: 279 -> 321.
+- **int8 for full-range values** (`int8_avx512.hpp`). vpmaddubsw saturates, so B
+  is split into 7 bits and a flag, and 128 * parity(lowBits(A) * flags) is added
+  at the end. That repair costs 3% now, 14% in the first version. What made the
+  difference: splitting while packing instead of in a second pass, and byte
+  shuffles with tables built from A, so that the sums of a panel stay in
+  registers over the whole depth. One shuffle does 64 columns x 8 rows x 4 inner
+  indices per cycle. Full range at 1000: 51.9 -> 57.8 p/c, 64x2048x2048: 39 -> 50.
+- **The int64 loop with loads and sums moved apart** (`winograd_loop_avx512.hpp`):
+  4.76 -> 5.25 p/c at 1000, see "The two speeds of int64" below.
+- **The float tile in assembly** (`fp_tile_avx512.hpp`): the compiler copies sums
+  between registers on the ports that the multiply-adds need. The kernel alone
+  went from 28.1 to 29.5 p/c (float) and from 13.8 to 14.3 (double).
+- **B read in place for 10 to 100 rows of floats** (`wide_fp.hpp`), see "Few rows"
+  below. Up to 80% faster than packing.
+- **No prefetch lists when all operands fit L2**: +31% at 32, +14% at 64 (float).
 
 - **Computing the transposed product.** C = AB is C^T = B^T A^T, which turns TT
   into NN and moves the expensive transpose from a large operand to a small one
@@ -124,8 +140,6 @@ score is not tuned.
   double 12.0 -> 7.9 p/c.
 - One kernel call per row of tiles for int32 and int64: -9%, the compiler then
   keeps the accumulators in memory. `explore/spills.sh` finds that.
-- Searching 1000 random instruction orders for the int64 kernel: every order has
-  the same two speeds, 4.8 and 5.15 p/c, and switches between them every few ms.
 - Cutting columns between threads at cache lines of C, against false sharing:
   int8 -15%, one thread gets an extra tile.
 - Streaming A out of L2 with a panel of B in L1, the classic way around: +3% at
@@ -139,12 +153,66 @@ score is not tuned.
   for the prefetch as for the load.
 - Prefetching C one or more tiles ahead: no gain, double loses up to 12%. The
   hardware follows the rows of C already.
-- Prefetching packed B into L1, 4 to 32 steps ahead: no gain. Out-of-order
-  execution hides the L2 latency.
+- Prefetching packed B into L1 gained nothing in the compiled float kernel. In the
+  assembly one it is worth 1 to 2%.
 - Streaming stores: 2 bytes per cycle at every size, slower than normal stores.
+
+## The two speeds of int64
+
+The int64 loop ran at 4.7 or 5.15 p/c of 5.33 and changed between them every 10 to
+100 ms. Each core does that on its own, at any clock. Sorting 50 us windows by
+speed and counting events in each (per 1000 products):
+
+| | slow | fast |
+|---|---|---|
+| uops on port 0 / 5 | 181 / 196 | 188 / 190 |
+| cycles with only one busy port | 27 | 3 |
+| L1 misses, mispredicted branches, empty issue slots, clears | same | same |
+
+So the scheduler gives port 5 more work than port 0, and port 0 runs dry. It is not
+the order of the instructions (1000 random orders: the same two speeds), not their
+alignment or grouping (no-ops that fill every issue group: the same), and nothing
+between two calls ends it (lfence, cpuid, system calls, sleeping, bursts on one
+port). But the same arithmetic without loads runs at 99% of the limit in both
+states. The chain load (8 cycles), add, multiply (15), add is about as long as what
+fits the scheduler, ten groups of six uops. Shortening it at both ends helps: A
+broadcast one row ahead, B reloaded right after its last use, each product added
+one group late. 5.2 p/c, and hardly any difference between the states
+(explore/winograd_loops.py). int32 has a shorter chain and never had the problem.
+
+What the persistent state is, I do not know. My guess is an offset in the counters
+that the port assignment is based on.
+
+## Few rows
+
+64 x 2048 x 2048 took the longest. An element of B is used 64 times, so loading and
+packing it takes a third of the time or more, and nothing is computed meanwhile.
+With B stored the other way round there is no such problem: 12.5 p/c for double
+even when B is 72 MB, against 8. So loading *can* overlap with computing.
+
+explore/counters.cpp shows the difference. A line that the core prefetches from
+memory occupies one of its 12 L1 fill buffers for the whole latency, some 270
+cycles, and the kernel needs these buffers for its loads from L2. The hardware
+prefetcher of L2 does not use them, but follows only 32 streams, each within one
+page. Reading along long rows suits it, blocks of 100 short rows do not.
+
+What works is to compute C^T = B^T A^T with 32 rows of B at a time, in place, moving
+along the rows (`wide_fp.hpp`). 24 rows are as good, 48 much worse. If the rows are a
+multiple of 4 KiB apart they share an L1 set, and most of the gain is lost.
+
+What does not: prefetching whole blocks ahead (explore/01), B in place with a deep
+block (02), panels in L1 (03), computing while packing (05), copying the next strip
+inside the kernel (07), and copying strips to L1 just before use.
+
+## Threads and the clock
+
+A single call on 24 cores after a pause is 10 to 25% slower than one in a row of
+calls, float at 4096: 52 -> 65 ms. Each thread needs the same number of cycles, but
+waking cores start at a low clock and take some 10 ms to raise it. gemm_bench
+checks the result with one thread between the runs, so the judge's times at 4096
+and 8192 include that. The kernel cannot change it. `bench --cold` and `threads ...
+cold` in explore/ imitate it.
 
 ## Open questions
 
-- int64 stays at 4.8 instead of 5.33 p/c above 2.4 GHz as soon as the kernel
-  loads anything; without loads it reaches 5.33 at 3.2 GHz. Below 2.4 GHz it
-  reaches 5.3 with loads too. No throttling shows in core_power.throttle.
+- What keeps the int64 loop in one of its two states for 10 to 100 ms?
