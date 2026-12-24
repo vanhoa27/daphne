@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Builds fuzz once, then runs it in parallel shards: both instruction sets, each
-# with its own seeds. Small shapes find edge cases, large ones block borders.
+# with its own seeds. Small shapes find edge cases, large ones block borders. The
+# "tight" shards use blocks of a few dozen elements and take every special path
+# from the smallest size on, so that small shapes, thousands per second, cover all
+# borders between blocks, both levels of Strassen and the driver for few rows.
 #
 #   ./check.sh [seconds per shard] [types]
 set -euo pipefail
@@ -9,15 +12,20 @@ export GEMM_EXPLORE_OUT=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}
 seconds=${1:-15}
 types=${2:-f32,f64,i8,i32,i64,u8,u32,u64}
 "$here/run.sh" fuzz --seconds=0 >/dev/null
+tight=(GEMM_WIDE_BYTES=0 GEMM_SMALLEST=6 GEMM_LEAF=14 GEMM_SL2=6144 GEMM_CACHED=0 GEMM_KC=24 GEMM_NC=64 GEMM_MC=30
+    GEMM_L2=12288 GEMM_WKC=7 GEMM_WT=4096 GEMM_KCF=16 GEMM_NCF=64 GEMM_PIECE=40 GEMM_STRIP=4096)
 seed=$RANDOM
 pids=()
 for isa in avx512 avx2; do
-    for max in 40 200 200 900; do
+    for shard in 40 200 200 900 40-tight 120-tight; do
         seed=$((seed + 1))
-        first=$((${#pids[@]} * 3))
-        GEMM_TUNED_ISA=$isa taskset -c "$first-$((first + 2))" "$GEMM_EXPLORE_OUT/fuzz" --seconds="$seconds" \
-            --seed="$seed" --max="$max" --types="$types" >"$GEMM_EXPLORE_OUT/fuzz-$isa-$seed.log" 2>&1 &
-        pids+=("$!:$isa:$max:$seed")
+        first=$((${#pids[@]} * 2))
+        blocks=()
+        [[ $shard == *-tight ]] && blocks=("${tight[@]}")
+        env GEMM_TUNED_ISA=$isa "${blocks[@]}" taskset -c "$first-$((first + 1))" "$GEMM_EXPLORE_OUT/fuzz" \
+            --seconds="$seconds" --seed="$seed" --max="${shard%-tight}" --types="$types" \
+            >"$GEMM_EXPLORE_OUT/fuzz-$isa-$seed.log" 2>&1 &
+        pids+=("$!:$isa:$shard:$seed")
     done
 done
 failed=0
@@ -25,7 +33,7 @@ for entry in "${pids[@]}"; do
     IFS=: read -r pid isa max seed <<<"$entry"
     status=0
     wait "$pid" || status=$?
-    printf '%-7s max %4d seed %6d exit %d  ' "$isa" "$max" "$seed" "$status"
+    printf '%-7s max %-9s seed %6d exit %d  ' "$isa" "$max" "$seed" "$status"
     tail -n 1 "$GEMM_EXPLORE_OUT/fuzz-$isa-$seed.log"
     if ((status)); then
         failed=1

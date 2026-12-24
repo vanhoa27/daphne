@@ -17,7 +17,10 @@ namespace gemm_tuned::avx2 {
 
 constexpr size_t FP_MR = 6, FP_NV = 2;
 constexpr size_t FP_L2_BYTES = 256 << 10, FP_KC = 256;
+constexpr bool FP_HAS_WIDE = false;
 
+// The largest number of rows of C for which B is streamed, see few_rows.hpp.
+template <typename T> constexpr size_t FP_FEW = 16;
 // Rows of B the kernels for few rows hold in registers, and how far ahead of
 // them the rows are prefetched.
 constexpr size_t FP_STREAM_DEPTH = 8, INT_STREAM_DEPTH = 8, STREAM_AHEAD_BYTES = 512;

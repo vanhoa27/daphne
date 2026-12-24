@@ -23,7 +23,10 @@ namespace gemm_tuned::avx512 {
 
 constexpr size_t FP_MR = 6, FP_NV = 4;
 constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
+constexpr bool FP_HAS_WIDE = true;
 
+// The largest number of rows of C for which B is streamed, see few_rows.hpp.
+template <typename T> constexpr size_t FP_FEW = sizeof(T) == 4 ? 16 : 10;
 // Rows of B the kernels for few rows hold in registers, and how far ahead of
 // them the rows are prefetched.
 constexpr size_t FP_STREAM_DEPTH = 22, INT_STREAM_DEPTH = 24, STREAM_AHEAD_BYTES = 512;
@@ -40,6 +43,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 #include "winograd_loop_avx512.hpp"
 
 #include "few_rows.hpp"
+
+#include "wide_fp.hpp"
 
 #include "blocked_fp.hpp"
 
