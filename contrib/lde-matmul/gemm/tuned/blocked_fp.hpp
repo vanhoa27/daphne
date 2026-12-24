@@ -89,7 +89,7 @@ template <typename T> struct FpKernels {
 };
 
 struct FpScratch {
-    Scratch b, a;
+    Scratch b, a, compact;
     LineQueue ahead;
 };
 
@@ -101,6 +101,7 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
     static thread_local FpScratch scratch;
     static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
     static const size_t MC = explore("GEMM_MC", 1024), AHEAD = explore("GEMM_AHEAD", 3);
+    static const size_t EARLY = explore("GEMM_EARLY", 16);
 
     const size_t M = i1 - i0, N = j1 - j0;
     static const size_t FEW = explore("GEMM_FEW", 16);
@@ -114,7 +115,7 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
     T *packedB = scratch.b.get<T>(kcMax * ncMax);
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
-        const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
+        const size_t mc = std::min(mcMax, i1 - ic);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
             const T *a = pr.a(ic, p0);
@@ -125,17 +126,37 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
                 transposeInto(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
             }
+            // Memory delivers B so slowly that the packing loop can compute the
+            // first rows of C on the side.
+            const size_t early = pr.transB || mc < EARLY ? 0 : EARLY;
+            const size_t groups = divUp(kc, FP_STREAM_DEPTH);
+            T *compact = scratch.compact.get<T>(early * kc);
+            for (size_t g = 0, p = 0; g < groups && early; ++g) {
+                const size_t depth = (kc - p) / (groups - g);
+                for (size_t i = 0; i < early; ++i)
+                    std::copy_n(a + i * lda + p, depth, compact + early * p + i * depth);
+                p += depth;
+            }
             for (size_t jc = j0; jc < j1; jc += ncMax) {
                 const size_t nc = std::min(ncMax, j1 - jc);
-                packBlock(pr, p0, kc, jc, nc, NV, packedB);
+                if (early)
+                    for (size_t g = 0, p = 0; g < groups; ++g) {
+                        const size_t depth = (kc - p) / (groups - g);
+                        FpPackKernels<T>::table[depth - 1](early, nc, compact + early * p, pr.b(p0 + p, jc), pr.ldb,
+                                                           pr.c(ic, jc), pr.ldc, p0 + p != 0, packedB, p, kc);
+                        p += depth;
+                    }
+                else
+                    packBlock(pr, p0, kc, jc, nc, NV, packedB);
                 // Balanced heights: a last panel of one or two rows would
                 // leave most of the multiply-add latency idle.
-                for (size_t r = 0, i = 0; r < rowPanels; ++r) {
+                const size_t rowPanels = divUp(mc - early, MR);
+                for (size_t r = 0, i = early; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
                     LineQueue &ahead = scratch.ahead;
                     ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2), kc / 2);
                     const bool lastPanel = r + 1 == rowPanels;
-                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
+                    const size_t next = lastPanel ? early : i + mr, rows = std::min(MR, mc - next);
                     if (AHEAD & 1)
                         ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
                     if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))

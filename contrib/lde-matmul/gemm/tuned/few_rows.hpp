@@ -59,6 +59,37 @@ void fpStreamKernel(size_t M, size_t n, const T *a, const T *, const T *b, size_
     }
 }
 
+// The same, but also packs the rows of B into panels of NV vectors for the kernel
+// that computes the other rows of C. packed points to the first of these rows in
+// the first panel; panels are panelStep apart and the last one may be narrower.
+template <typename T, size_t DEPTH>
+void fpPackKernel(size_t M, size_t n, const T *a, const T *b, size_t ldb, T *c, size_t ldc, bool accumulate, T *packed,
+                  size_t depthBefore, size_t kc) {
+    using S = Simd<T>;
+    constexpr size_t W = S::W, NV = FP_NV;
+    const size_t vectors = divUp(n, W);
+    for (size_t v = 0; v < vectors; ++v) {
+        const size_t j = v * W, inPanel = v % NV, first = v - inPanel, width = std::min(NV, vectors - first) * W;
+        T *out = packed + first * W * kc + depthBefore * width + inPanel * W;
+        const auto mask = S::firstLanes(std::min(W, n - j));
+        typename S::V row[DEPTH];
+#pragma GCC unroll 32
+        for (size_t p = 0; p < DEPTH; ++p) {
+            row[p] = S::load(b + p * ldb + j, mask);
+            // The same columns of the next rows, a whole pass ahead.
+            _mm_prefetch(reinterpret_cast<const char *>(b + (p + DEPTH) * ldb + j), _MM_HINT_T0);
+            S::store(out + p * width, row[p]);
+        }
+        size_t left = M;
+        const T *x = a;
+        T *y = c + j;
+        streamRows<T, DEPTH, 8>(left, x, row, y, ldc, mask, accumulate);
+        streamRows<T, DEPTH, 4>(left, x, row, y, ldc, mask, accumulate);
+        streamRows<T, DEPTH, 2>(left, x, row, y, ldc, mask, accumulate);
+        streamRows<T, DEPTH, 1>(left, x, row, y, ldc, mask, accumulate);
+    }
+}
+
 // The same for integers modulo 2^32 and 2^64, with Winograd's inner product, see
 // winograd.hpp. An odd last row of B is multiplied the ordinary way.
 template <typename T, size_t DEPTH>
@@ -99,6 +130,15 @@ template <typename T> struct FpStreamKernels {
     static T term(const T *, size_t) { return 0; }
     template <size_t... D> static constexpr std::array<Fn, DEPTH> make(std::index_sequence<D...>) {
         return {fpStreamKernel<T, D + 1>...};
+    }
+    static constexpr auto table = make(std::make_index_sequence<DEPTH>{});
+};
+
+template <typename T> struct FpPackKernels {
+    using Fn = void (*)(size_t, size_t, const T *, const T *, size_t, T *, size_t, bool, T *, size_t, size_t);
+    static constexpr size_t DEPTH = FP_STREAM_DEPTH;
+    template <size_t... D> static constexpr std::array<Fn, DEPTH> make(std::index_sequence<D...>) {
+        return {fpPackKernel<T, D + 1>...};
     }
     static constexpr auto table = make(std::make_index_sequence<DEPTH>{});
 };
