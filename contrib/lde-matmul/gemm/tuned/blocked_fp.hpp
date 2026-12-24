@@ -19,24 +19,24 @@
 // tile: for 64 inner indices, calling takes 7% of the time of a tile.
 template <typename T, size_t MR>
 void fpKernel(size_t kc, size_t nc, const T *a, size_t lda, const T *packedB, T *c, size_t ldc, bool accumulate,
-              LineQueue &ahead) {
+              RowsAhead &ahead) {
     using S = Simd<T>;
     constexpr size_t W = S::W, NR = FP_NV * W;
     size_t j = 0;
     for (; j + NR <= nc; j += NR)
         fpTile<T, MR, FP_NV>(kc, a, lda, packedB + j * kc, c + j, ldc, S::firstLanes(W), accumulate,
-                             ahead.take(kc / 2));
+                             ahead.take());
     if (j == nc)
         return;
     const size_t vectors = divUp(nc - j, W);
     const auto last = S::firstLanes(nc - j - (vectors - 1) * W);
     withConstant<FP_NV>(vectors, [&]<size_t NV>(Constant<NV>) __attribute__((target(TARGET_ISA))) {
-        fpTile<T, MR, NV>(kc, a, lda, packedB + j * kc, c + j, ldc, last, accumulate, ahead.take(kc / 2));
+        fpTile<T, MR, NV>(kc, a, lda, packedB + j * kc, c + j, ldc, last, accumulate, ahead.take());
     });
 }
 
 template <typename T> struct FpKernels {
-    using Fn = void (*)(size_t, size_t, const T *, size_t, const T *, T *, size_t, bool, LineQueue &);
+    using Fn = void (*)(size_t, size_t, const T *, size_t, const T *, T *, size_t, bool, RowsAhead &);
     static constexpr size_t MR = FP_MR;
     template <size_t... I> static constexpr std::array<Fn, MR> make(std::index_sequence<I...>) {
         return {fpKernel<T, I + 1>...};
@@ -46,7 +46,7 @@ template <typename T> struct FpKernels {
 
 struct FpScratch {
     Scratch b, a;
-    LineQueue ahead;
+    RowsAhead ahead;
 };
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
@@ -55,7 +55,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     constexpr size_t W = S::W, NV = FP_NV, MR = FP_MR, NR = NV * W;
     static thread_local FpScratch scratch;
     static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
-    static const size_t MC = explore("GEMM_MC", 1024), AHEAD = explore("GEMM_AHEAD", 3);
+    static const size_t MC = explore("GEMM_MC", 1024);
 
     const size_t M = i1 - i0, N = j1 - j0;
     static const size_t FEW = explore("GEMM_FEW", FP_FEW<T>), WIDE = explore("GEMM_WIDE", 1);
@@ -70,8 +70,10 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     const size_t kcTarget = N <= ncMax ? std::max(L2 / ncMax, size_t(1)) : KC;
     const size_t kcMax = divUp(pr.K, divUp(pr.K, kcTarget));
     T *packedB = scratch.b.get<T>(kcMax * ncMax);
-    LineQueue &ahead = scratch.ahead;
-    ahead.begin(pr.bytes(M, N), packedB, kcMax / 2);
+    RowsAhead &ahead = scratch.ahead;
+    // Otherwise everything is in L2 anyway.
+    static const size_t CACHED = explore("GEMM_CACHED", 512 << 10);
+    const bool useful = pr.bytes(M, N) > CACHED;
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
@@ -88,19 +90,23 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
             for (size_t jc = j0; jc < j1; jc += ncMax) {
                 const size_t nc = std::min(ncMax, j1 - jc);
                 packBlock(pr, p0, kc, jc, nc, NV, packedB);
+                ahead.plan(useful, divUp(nc, NR), kc / 2, {lda * sizeof(T), std::min(mc, MR), kc * sizeof(T)},
+                           {pr.ldc * sizeof(T), std::min(mc, MR), nc * sizeof(T)});
                 // Balanced heights: a last panel of one or two rows would
                 // leave most of the multiply-add latency idle.
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
-                    ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2), kc / 2);
-                    const bool lastPanel = r + 1 == rowPanels;
-                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
-                    if (AHEAD & 1)
-                        ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
-                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
-                                      nc * sizeof(T));
-                    ahead.finish(kc / 2);
+                    const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
+                    if (!lastPanel) {
+                        // Always the same number of rows, or it takes a new plan.
+                        const size_t next = std::min(i + mr, mc - std::min(mc, MR));
+                        ahead.next(a + next * lda, pr.c(ic + next, jc));
+                    } else if (!lastBlock)
+                        ahead.next(a, pr.c(ic, jc + ncMax));
+                    else if (p0 + kcMax < pr.K)
+                        ahead.next(pr.transA ? a : pr.a(ic, p0 + kcMax), pr.c(ic, j0));
+                    else
+                        ahead.next(a, pr.c(ic, jc));
                     FpKernels<T>::table[mr - 1](kc, nc, a + i * lda, lda, packedB, pr.c(ic + i, jc), pr.ldc, p0 != 0,
                                                 ahead);
                     i += mr;

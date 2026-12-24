@@ -9,8 +9,8 @@
 
 namespace gemm_tuned {
 
-// Cache lines the kernels fetch into L2 while they compute, so that the next rows
-// of A and C are there when their turn comes. The hardware prefetcher cannot do
+// Cache lines the integer kernels fetch into L2 while they compute, so that the next
+// rows of A and C are there when their turn comes. The hardware prefetcher cannot do
 // that: it stops at every 4 KiB border and only starts after a few misses.
 //
 // A kernel call takes a fixed number of lines and prefetches one every few steps.
@@ -117,5 +117,91 @@ class LineQueue {
 };
 
 [[gnu::always_inline]] inline void fetchLine(const char *line) { _mm_prefetch(line, _MM_HINT_T1); }
+
+// The lines that one kernel call prefetches, in this order: base + offsets[l].
+struct Lines {
+    const ptrdiff_t *offsets;
+    const char *base;
+};
+
+// The same for the float kernels. They load so much from L2 that it matters when
+// lines are fetched: one on its way occupies one of 12 L1 fill buffers, for up to
+// 270 cycles. So the lines are spread evenly over a row of tiles, its first tiles
+// fetch rows of A, the others rows of C.
+//
+// From one row of tiles to the next, only the two bases move. Updating a list of
+// addresses this long would cost 3% of the time.
+class RowsAhead {
+  public:
+    struct Part {
+        size_t strideBytes, rows, rowBytes;
+        bool operator==(const Part &) const = default;
+        // One more than fits: rows rarely start at a line.
+        size_t perRow() const { return rowBytes / CACHE_LINE + 1; }
+        size_t lines() const { return rows * perRow(); }
+    };
+
+  private:
+    Scratch scratch;
+    ptrdiff_t *offsets = nullptr;
+    Part a{}, c{};
+    size_t calls = 0, perCall = 0, callsForA = 0, call = 0;
+    const char *baseA = nullptr, *baseC = nullptr;
+    bool active = false;
+
+    // Slots without a line of their own fetch the first one again, which is free.
+    static void spread(const Part &part, ptrdiff_t *slots, size_t slotCount) {
+        std::fill_n(slots, slotCount, 0);
+        const size_t count = part.lines();
+        for (size_t r = 0, l = 0; r < part.rows; ++r)
+            for (size_t x = 0; x < part.perRow(); ++x, ++l) {
+                const size_t slot = count > slotCount ? l : l * slotCount / count;
+                if (slot >= slotCount)
+                    return;
+                slots[slot] = r * part.strideBytes + x * CACHE_LINE;
+            }
+    }
+
+  public:
+    // A row of tiles is calls kernel calls, and each takes perCall lines. If nothing
+    // is useful because all operands are in L2 anyway, the kernels still get lines,
+    // but always the same one.
+    void plan(bool useful, size_t newCalls, size_t newPerCall, const Part &newA, const Part &newC) {
+        if (active == useful && calls == newCalls && perCall == newPerCall && a == newA && c == newC)
+            return;
+        active = useful, calls = newCalls, perCall = newPerCall, a = newA, c = newC;
+        offsets = scratch.get<ptrdiff_t>(active ? calls * perCall : perCall);
+        if (!active) {
+            std::fill_n(offsets, perCall, 0);
+            return;
+        }
+        const size_t both = a.lines() + c.lines();
+        callsForA = std::clamp((calls * a.lines() + both / 2) / both, size_t(1), std::max(calls - 1, size_t(1)));
+        // With few columns, C has so few lines that a call would be wasted on them.
+        // They are fetched all at once.
+        if (callsForA * perCall < a.lines() && 4 * c.lines() < a.lines())
+            callsForA = calls;
+        spread(a, offsets, callsForA * perCall);
+        spread(c, offsets + callsForA * perCall, (calls - callsForA) * perCall);
+    }
+
+    // Where the rows start that the coming row of tiles fetches.
+    void next(const void *nextA, const void *nextC) {
+        baseA = static_cast<const char *>(nextA);
+        baseC = static_cast<const char *>(nextC);
+        call = 0;
+        if (active && callsForA == calls)
+            for (size_t r = 0; r < c.rows; ++r)
+                for (size_t x = 0; x < c.perRow(); ++x)
+                    fetchLine(baseC + r * c.strideBytes + x * CACHE_LINE);
+    }
+
+    Lines take() {
+        if (!active)
+            return {offsets, baseA};
+        const size_t now = call++;
+        return {offsets + now * perCall, now < callsForA ? baseA : baseC};
+    }
+};
 
 } // namespace gemm_tuned

@@ -22,7 +22,7 @@ template <typename T, size_t MR, size_t NV>
 // set. A is stored by rows, B is a packed panel. Fetches kc / 2 lines of ahead.
 template <typename T, size_t MR, size_t NV>
 [[gnu::always_inline]] inline void fpTile(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
-              bool accumulate, const char *const *ahead) {
+              bool accumulate, Lines ahead) {
     using S = Simd<T>;
     using V = typename S::V;
     constexpr size_t W = S::W;
@@ -36,8 +36,8 @@ template <typename T, size_t MR, size_t NV>
 
     // Two steps per round, because loop overhead competes with the multiply-adds
     // for ports. More steps gain nothing.
-    for (; kc >= 2; kc -= 2, a += 2, b += 2 * NV * W, ++ahead) {
-        fetchLine(*ahead);
+    for (; kc >= 2; kc -= 2, a += 2, b += 2 * NV * W, ++ahead.offsets) {
+        fetchLine(ahead.base + *ahead.offsets);
         fpStep(a, lda, b, acc);
         fpStep(a + 1, lda, b + NV * W, acc);
     }

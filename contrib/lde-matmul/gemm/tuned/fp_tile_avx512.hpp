@@ -14,11 +14,11 @@ constexpr size_t FP_AHEAD_BYTES = 1024;
 // Registers: from 0 on the sums, 24 to 27 a row of B, 28 an element of A.
 template <typename T, size_t MR, size_t NV>
 [[gnu::always_inline]] inline void fpTile(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc,
-                                          typename Simd<T>::Mask last, bool accumulate, const char *const *ahead) {
+                                          typename Simd<T>::Mask last, bool accumulate, Lines ahead) {
     static_assert(MR <= 6 && NV <= 4);
     const T *a3 = a + 3 * lda;
     T *c3 = c + 3 * ldc;
-    const char *line;
+    ptrdiff_t line;
     size_t rounds = kc / 2;
     asm volatile(R"(
         .altmacro
@@ -112,7 +112,7 @@ template <typename T, size_t MR, size_t NV>
         .p2align 6
     1:
         mov (%[ahead]), %[line]
-        prefetcht1 (%[line])
+        prefetcht1 (%[base], %[line])
         STEP 0
         STEP 1
         add $2 * %c[size], %[a]
@@ -136,9 +136,9 @@ template <typename T, size_t MR, size_t NV>
         .endr
         .noaltmacro
     )"
-                 : [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead),
+                 : [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead.offsets),
                    [line] "=&r"(line)
-                 : [kc] "r"(kc), [lda] "r"(lda * sizeof(T)), [c] "r"(c), [c3] "r"(c3), [ldc] "r"(ldc * sizeof(T)),
+                 : [kc] "r"(kc), [base] "r"(ahead.base), [lda] "r"(lda * sizeof(T)), [c] "r"(c), [c3] "r"(c3), [ldc] "r"(ldc * sizeof(T)),
                    [accumulate] "r"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)),
                    [distance] "i"(FP_AHEAD_BYTES)
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
