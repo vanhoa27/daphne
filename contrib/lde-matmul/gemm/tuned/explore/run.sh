@@ -5,13 +5,14 @@
 #   ./run.sh limits            what the CPU can do at best
 #   ./run.sh bench [options]   times the kernel, see bench.cpp
 #   ./run.sh fuzz [options]    compares it with a naive reference, see fuzz.cpp
+#   ./run.sh operands          what the memory traffic of A, B and C costs
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}
 mkdir -p "$out"
 name=$1
 shift
-flags=(-std=gnu++20 -O3 -DNDEBUG -DGEMM_TUNED_EXPLORE -mavx2 -mfma -fPIC -fno-semantic-interposition -fopenmp -Wall -Wextra)
+flags=(-Wno-ignored-attributes -std=gnu++20 -O3 -DNDEBUG -DGEMM_TUNED_EXPLORE -mavx2 -mfma -fPIC -fno-semantic-interposition -fopenmp -Wall -Wextra)
 if [[ -f $here/../compile_flags.txt ]]; then
     mapfile -t extra <"$here/../compile_flags.txt"
     flags+=("${extra[@]}")
