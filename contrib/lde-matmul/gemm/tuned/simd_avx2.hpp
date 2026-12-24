@@ -147,3 +147,35 @@ inline void transposeTile(__m256i (&r)[4]) {
     r[2] = _mm256_permute2x128_si256(t0, t2, 0x31);
     r[3] = _mm256_permute2x128_si256(t1, t3, 0x31);
 }
+
+// The AVX-512 version starts a tile with an assembly loop. This one leaves all
+// inner indices to the common code.
+template <size_t MR, size_t NV, typename T>
+[[gnu::always_inline]] inline size_t winogradRounds(size_t, const T *, size_t, const T *, __m256i (&acc)[MR][NV],
+                                                    const char *const *) {
+#pragma GCC unroll 32
+    for (size_t i = 0; i < MR; ++i)
+#pragma GCC unroll 8
+        for (size_t v = 0; v < NV; ++v)
+            acc[i][v] = _mm256_setzero_si256();
+    return 0;
+}
+
+// acc[v] += (odd[v] + a[0]) * (even[v] + a[1]) for NV vectors.
+template <typename T, size_t NV>
+[[gnu::always_inline]] inline void winogradRow(const T *a, __m256i (&acc)[NV], const __m256i (&even)[NV],
+                                               const __m256i (&odd)[NV]) {
+    using S = Simd<T>;
+    const __m256i x = S::broadcast(a), y = S::broadcast(a + 1);
+#pragma GCC unroll 8
+    for (size_t v = 0; v < NV; ++v)
+        acc[v] = S::add(acc[v], S::mul(S::add(odd[v], x), S::add(even[v], y)));
+}
+
+// The terms of one row of A: sum over q of a[2q] * a[2q + 1].
+template <typename T> T rowTerm(const T *a, size_t kc) {
+    T sum = 0;
+    for (size_t q = 0; q < kc / 2; ++q)
+        sum += a[2 * q] * a[2 * q + 1];
+    return sum;
+}

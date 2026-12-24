@@ -127,7 +127,8 @@ template <typename T, size_t COUNT>
 void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, size_t ldb, T *C, size_t ldc, bool add,
               const std::array<StrassenProduct, COUNT> &products, size_t side) {
     using S = Simd<T>;
-    constexpr size_t W = S::W, MR = INT_MR, NV = INT_NV, NR = NV * W;
+    using Kernels = WinogradKernels<T>;
+    constexpr size_t W = S::W, MR = Kernels::MR, NV = Kernels::NV, NR = NV * W;
     static thread_local StrassenScratch scratch;
     static const size_t L2 = explore("GEMM_SL2", 576 << 10) / sizeof(T);
 
@@ -179,8 +180,11 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
                     }
                 }
                 ahead.finish(k);
-                IntKernels<T>::table[mr - 1](k, width, sumA, rowA, sumB, rowTerms + i, columnTerms, result, rowC, false,
-                                             ahead);
+                for (size_t j = 0; j < width; j += NR) {
+                    const size_t vectors = std::min(NV, (width - j) / W);
+                    Kernels::table[vectors - 1][mr - 1](k, sumA, rowA, sumB + j * k, rowTerms + i, columnTerms + j,
+                                                        result + j, rowC, S::firstLanes(W), false, ahead.take(k));
+                }
                 for (size_t t = 0; t < product.c.count; ++t) {
                     const StrassenTerm &term = product.c.terms[t];
                     const size_t top = term.row * m + i, start = term.column * n + left;
@@ -222,7 +226,7 @@ template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i
     const size_t possible = least >= 4 * SMALLEST ? 2 : least >= 2 * SMALLEST ? 1 : 0;
     const size_t levels = pr.threads > MOST_THREADS ? 0 : std::min(LEVELS, possible);
     if (levels == 0)
-        return intDriver(pr, i0, i1, j0, j1);
+        return winogradTile(pr, i0, i1, j0, j1);
 
     // Equal chunks, each cut into side x side x side blocks of about LEAF.
     const size_t side = size_t(1) << levels, largest = side * LEAF * 5 / 4;
