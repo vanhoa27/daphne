@@ -330,58 +330,66 @@ inline void packInt8Block(const Problem<uint8_t> &pr, size_t p0, size_t kc, size
 // inner indices given by the bits of x. Such a table fits a byte shuffle, which
 // looks up 64 columns at once.
 //
-// Tables are ordered by group of 8 inner indices, then 8 rows, then half a group.
-// Writes groups up to a multiple of 8.
+// 64 inner indices of 8 rows make 16 tables in 4 vectors, in the order in which
+// they come out of the shuffles: that of indices 4 g to 4 g + 3 is lane g / 4 of
+// vector g % 4.
+constexpr size_t FLIP_TABLES = 4 * 64, FLIP_BLOCK = FLIP_ROWS / 8 * FLIP_TABLES;
+constexpr size_t flipTableOf(size_t g) { return g % 4 * 64 + g / 4 % 4 * 16; }
+
 inline void tabulateLowBits(const uint8_t *a, size_t lda, size_t rows, size_t kc, uint8_t *tables) {
+    // Shuffles that pick, for entry x, the sum of the lower or the higher two bits
+    // of x: nothing, one byte, the other, or their sum. first[1] and last[1] are for
+    // the second group in a lane.
+    const auto everyLane = [](__m128i x) __attribute__((target(TARGET_ISA))) { return _mm512_broadcast_i32x4(x); };
+    const __m512i first[2] = {everyLane(_mm_setr_epi8(-1, 0, 1, 8, -1, 0, 1, 8, -1, 0, 1, 8, -1, 0, 1, 8)),
+                              everyLane(_mm_setr_epi8(-1, 4, 5, 12, -1, 4, 5, 12, -1, 4, 5, 12, -1, 4, 5, 12))};
+    const __m512i last[2] = {everyLane(_mm_setr_epi8(-1, -1, -1, -1, 2, 2, 2, 2, 3, 3, 3, 3, 10, 10, 10, 10)),
+                             everyLane(_mm_setr_epi8(-1, -1, -1, -1, 6, 6, 6, 6, 7, 7, 7, 7, 14, 14, 14, 14))};
     const __m512i one = _mm512_set1_epi8(1);
-    const __m512i spread = _mm512_setr_epi32(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3);
-    // Where a lane holds the values of its 4 indices in bytes 0 to 3, and the sums
-    // of the first two and the last two in bytes 4 and 6.
-    const __m512i firstTwo = _mm512_broadcast_i32x4(
-        _mm_setr_epi8(-1, 0, 1, 4, -1, 0, 1, 4, -1, 0, 1, 4, -1, 0, 1, 4));
-    const __m512i lastTwo = _mm512_broadcast_i32x4(
-        _mm_setr_epi8(-1, -1, -1, -1, 2, 2, 2, 2, 3, 3, 3, 3, 6, 6, 6, 6));
-    for (size_t i = 0; i < rows; i += 8)
-        for (size_t p = 0; p < kc; p += 64) {
-            const size_t depth = std::min<size_t>(64, kc - p);
-            const __mmask64 valid = firstBytes(depth);
+    for (size_t p = 0; p < kc; p += 64, tables += FLIP_BLOCK) {
+        const __mmask64 valid = firstBytes(std::min<size_t>(64, kc - p));
+        for (size_t i = 0; i < rows; i += 8) {
             // Byte q: the low bits of 8 rows at inner index p + q.
             __m512i bits = _mm512_setzero_si512();
             for (size_t x = std::min<size_t>(8, rows - i); x-- > 0;)
                 bits = _mm512_ternarylogic_epi32(_mm512_add_epi8(bits, bits),
                                                  _mm512_maskz_loadu_epi8(valid, a + (i + x) * lda + p), one, 0xF8);
-            for (size_t q = 0; q < depth; q += 16) {
-                const __m512i which = _mm512_add_epi32(spread, _mm512_set1_epi32(int(q / 4)));
-                const __m512i four = _mm512_permutexvar_epi32(which, bits);
-                const __m512i sums = _mm512_mask_xor_epi32(four, 0x2222, four, _mm512_srli_epi16(four, 8));
-                const __m512i t = _mm512_xor_si512(_mm512_shuffle_epi8(sums, firstTwo),
-                                                   _mm512_shuffle_epi8(sums, lastTwo));
-                uint8_t *out = tables + (p + q) / 8 * (FLIP_ROWS / 8 * 32) + i / 8 * 32;
-                _mm256_store_si256(reinterpret_cast<__m256i *>(out), _mm512_castsi512_si256(t));
-                _mm256_store_si256(reinterpret_cast<__m256i *>(out + FLIP_ROWS / 8 * 32),
-                                   _mm512_extracti64x4_epi64(t, 1));
-            }
+            // The sums of the first two and the last two of every four indices, in
+            // the lower byte of each pair. Then two groups of four and their sums
+            // share a lane.
+            const __m512i sums = _mm512_xor_si512(bits, _mm512_srli_epi16(bits, 8));
+            const __m512i groups[2] = {_mm512_unpacklo_epi64(bits, sums), _mm512_unpackhi_epi64(bits, sums)};
+#pragma GCC unroll 4
+            for (size_t g = 0; g < 4; ++g)
+                _mm512_store_si512(tables + i / 8 * FLIP_TABLES + g * 64,
+                                   _mm512_xor_si512(_mm512_shuffle_epi8(groups[g / 2], first[g % 2]),
+                                                    _mm512_shuffle_epi8(groups[g / 2], last[g % 2])));
         }
+    }
 }
 
 // The flips of EIGHTS times 8 rows and one panel, from the tables of those rows
-// and the flags of the panel.
+// and the flags of the panel: groups vectors, each for 8 inner indices. Adds them
+// to those of earlier inner indices if more is set.
 template <size_t EIGHTS>
-void lookUpFlips(size_t groups, const uint8_t *tables, const uint8_t *flags, uint8_t *flips, size_t skip) {
+void lookUpFlips(size_t groups, const uint8_t *tables, const uint8_t *flags, uint8_t *flips, size_t skip, bool more) {
     const __m512i low = _mm512_set1_epi8(15);
     __m512i sums[EIGHTS];
 #pragma GCC unroll 8
     for (size_t e = 0; e < EIGHTS; ++e)
-        sums[e] = _mm512_setzero_si512();
-    for (; groups; --groups, flags += 64, tables += FLIP_ROWS / 8 * 32) {
+        sums[e] = more ? _mm512_load_si512(flips + e * skip) : _mm512_setzero_si512();
+    for (size_t g = 0; g < groups; ++g, flags += 64) {
         const __m512i both = _mm512_load_si512(flags);
-        const __m512i first = _mm512_and_si512(both, low), second = _mm512_and_si512(_mm512_srli_epi16(both, 4), low);
+        const __m512i firstFour = _mm512_and_si512(both, low);
+        const __m512i lastFour = _mm512_and_si512(_mm512_srli_epi16(both, 4), low);
+        const uint8_t *table = tables + g / 8 * FLIP_BLOCK + flipTableOf(2 * g);
 #pragma GCC unroll 8
         for (size_t e = 0; e < EIGHTS; ++e) {
-            const __m128i *table = reinterpret_cast<const __m128i *>(tables + e * 32);
-            const __m512i x = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_load_si128(table)), first);
-            const __m512i y = _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_load_si128(table + 1)), second);
-            sums[e] = _mm512_ternarylogic_epi32(sums[e], x, y, 0x96);
+            const auto lookUp = [&](size_t odd, __m512i index) __attribute__((always_inline, target(TARGET_ISA))) {
+                const auto *entries = reinterpret_cast<const __m128i *>(table + e * FLIP_TABLES + odd * 64);
+                return _mm512_shuffle_epi8(_mm512_broadcast_i32x4(_mm_load_si128(entries)), index);
+            };
+            sums[e] = _mm512_ternarylogic_epi32(sums[e], lookUp(0, firstFour), lookUp(1, lastFour), 0x96);
         }
     }
 #pragma GCC unroll 8
@@ -409,7 +417,7 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     const size_t depth = few ? KCF * NCF / std::min(ncMax, NCF) : KC * NC / std::min(ncMax, NC);
     const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, depth)), 8);
     uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * kcMax), *flags = scratch.flags.get<uint8_t>(ncMax * kcMax / 8);
-    uint8_t *tables = scratch.tables.get<uint8_t>(roundUp(kcMax, 64) / 8 * (FLIP_ROWS / 8 * 32));
+    uint8_t *tables = scratch.tables.get<uint8_t>(divUp(kcMax, 64) * FLIP_BLOCK);
     const Flips flips{scratch.flips.get<uint8_t>(2 * FLIP_ROWS / 8 * ncMax), ncMax};
     LineQueue &ahead = scratch.ahead;
     ahead.begin(pr.bytes(i1 - i0, j1 - j0), packedB, kcMax / 4);
@@ -435,12 +443,18 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                 size_t flipped = 0;
                 const auto flipMore = [&]() __attribute__((target(TARGET_ISA))) {
                     const size_t rows = std::min(FLIP_ROWS, mc - flipped);
-                    tabulateLowBits(a + flipped * lda, lda, rows, kc, tables);
-                    withConstant<FLIP_ROWS / 8>(divUp(rows, 8), [&]<size_t E>(Constant<E>) __attribute__((target(TARGET_ISA))) {
-                        for (size_t w = 0; w < panels; ++w)
-                            lookUpFlips<E>(groups, tables, flags + w * 64 * groups, flips.eightRows(flipped) + w * 64,
-                                           flips.skip);
-                    });
+                    static const size_t CHUNK = explore("GEMM_FLIPK", 512);
+                    // The tables stay in L1 this way.
+                    for (size_t p = 0; p < kc; p += CHUNK) {
+                        const size_t depth = std::min(CHUNK, kc - p);
+                        tabulateLowBits(a + flipped * lda + p, lda, rows, depth, tables);
+                        withConstant<FLIP_ROWS / 8>(
+                            divUp(rows, 8), [&]<size_t E>(Constant<E>) __attribute__((target(TARGET_ISA))) {
+                                for (size_t w = 0; w < panels; ++w)
+                                    lookUpFlips<E>(divUp(depth, 8), tables, flags + w * 64 * groups + p * 8,
+                                                   flips.eightRows(flipped) + w * 64, flips.skip, p != 0);
+                            });
+                    }
                     flipped += rows;
                 };
 
