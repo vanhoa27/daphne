@@ -1,4 +1,3 @@
-#include <Eigen/Dense>
 #include <benchmark/benchmark.h>
 #include <cblas.h>
 #include <charconv>
@@ -6,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <format>
 #include <functional>
 #include <gemm.hpp>
@@ -23,6 +23,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "eigen_gemm.hpp"
+
 // Defaults for --gemm_shapes, so builds that fix the size through CMake
 // (contrib/bench/scripts/build-bench.sh) keep working.
 #ifndef LHS_ROWS
@@ -33,13 +35,16 @@
 #define RHS_COLS 1024
 #endif
 
-#define GEMM_FOR_ALL_TYPES(X)                                                                                          \
+#define GEMM_FOR_INTEGER_TYPES(X)                                                                                      \
     X(int8_t)                                                                                                          \
     X(int32_t)                                                                                                         \
     X(int64_t)                                                                                                         \
     X(uint8_t)                                                                                                         \
     X(uint32_t)                                                                                                        \
-    X(uint64_t)                                                                                                        \
+    X(uint64_t)
+
+#define GEMM_FOR_ALL_TYPES(X)                                                                                          \
+    GEMM_FOR_INTEGER_TYPES(X)                                                                                          \
     X(float)                                                                                                           \
     X(double)
 
@@ -49,8 +54,12 @@
 #define DECLARE_TUNED(VT)                                                                                              \
     void gemm_tuned__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,   \
                                       bool transa, bool transb, int kId, DaphneContext *ctx);
+#define DECLARE_EIGEN_AVX512(VT)                                                                                       \
+    void eigen_avx512_gemm_##VT(size_t M, size_t N, size_t K, VT *a, size_t lda, bool transA, VT *b, size_t ldb,       \
+                                bool transB, VT *c, size_t ldc);
 extern "C" {
 GEMM_FOR_ALL_TYPES(DECLARE_TUNED)
+GEMM_FOR_INTEGER_TYPES(DECLARE_EIGEN_AVX512)
 }
 
 namespace {
@@ -101,19 +110,66 @@ template <typename VT> KernelFn<VT> openblasKernel(Trans trans) {
     };
 }
 
-template <typename VT> auto eigenMap(DenseMatrix<VT> *m) {
-    using RowMajor = Eigen::Matrix<VT, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
-    return Eigen::Map<RowMajor, Eigen::Unaligned, Eigen::OuterStride<>>(
-        m->getValues(), m->getNumRows(), m->getNumCols(), Eigen::OuterStride<>(m->getRowSkip()));
+template <typename VT>
+using EigenGemmFn = void (*)(size_t M, size_t N, size_t K, VT *a, size_t lda, bool transA, VT *b, size_t ldb,
+                             bool transB, VT *c, size_t ldc);
+
+template <typename VT> KernelFn<VT> eigenKernel(Trans trans, EigenGemmFn<VT> gemm) {
+    return [trans, gemm](DenseMatrix<VT> *&res, DenseMatrix<VT> *lhs, DenseMatrix<VT> *rhs) {
+        const size_t K = trans.a ? lhs->getNumRows() : lhs->getNumCols();
+        gemm(res->getNumRows(), res->getNumCols(), K, lhs->getValues(), lhs->getRowSkip(), trans.a, rhs->getValues(),
+             rhs->getRowSkip(), trans.b, res->getValues(), res->getRowSkip());
+    };
 }
 
-template <typename VT> KernelFn<VT> eigenKernel(Trans trans) {
-    return [trans](DenseMatrix<VT> *&res, DenseMatrix<VT> *lhs, DenseMatrix<VT> *rhs) {
-        auto a = eigenMap(lhs), b = eigenMap(rhs), c = eigenMap(res);
-        if (trans.a)
-            trans.b ? void(c.noalias() = a.transpose() * b.transpose()) : void(c.noalias() = a.transpose() * b);
-        else
-            trans.b ? void(c.noalias() = a * b.transpose()) : void(c.noalias() = a * b);
+template <typename VT> EigenGemmFn<VT> eigenAvx512Gemm() { return nullptr; }
+#define DEFINE_EIGEN_AVX512(VT)                                                                                        \
+    template <> EigenGemmFn<VT> eigenAvx512Gemm<VT>() { return eigen_avx512_gemm_##VT; }
+GEMM_FOR_INTEGER_TYPES(DEFINE_EIGEN_AVX512)
+
+// Optional libraries that export the same cblas_* names as the OpenBLAS DAPHNE
+// links. Each is loaded at run time into its own symbol scope, if its variable
+// names the shared library.
+struct RuntimeBlas {
+    const char *series;
+    const char *pathVariable;
+};
+constexpr RuntimeBlas RUNTIME_BLAS[] = {{"openblas_avx512_gemm", "GEMM_OPENBLAS_AVX512_LIB"},
+                                        {"mkl_gemm", "GEMM_MKL_LIB"}};
+
+// Both must be builds with 32-bit integers.
+template <typename VT>
+using CblasGemmFn = void (*)(int layout, int transA, int transB, int M, int N, int K, VT alpha, const VT *a, int lda,
+                             const VT *b, int ldb, VT beta, VT *c, int ldc);
+
+// nullptr if the library is not configured.
+template <typename VT> CblasGemmFn<VT> loadGemm(const RuntimeBlas &blas) {
+    const char *path = std::getenv(blas.pathVariable);
+    if (!path)
+        return nullptr;
+    // Read when MKL initialises: the OpenMP runtime of every other kernel here,
+    // and 32-bit integers.
+    setenv("MKL_THREADING_LAYER", "GNU", 1);
+    setenv("MKL_INTERFACE_LAYER", "LP64", 1);
+    void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
+    if (!library)
+        throw std::runtime_error(std::format("cannot load {}: {}", blas.pathVariable, dlerror()));
+    // Otherwise MKL may use fewer threads than the benchmark name claims.
+    if (void *setDynamic = dlsym(library, "MKL_Set_Dynamic"))
+        reinterpret_cast<void (*)(int)>(setDynamic)(0);
+    const char *name = std::is_same_v<VT, float> ? "cblas_sgemm" : "cblas_dgemm";
+    void *gemm = dlsym(library, name);
+    if (!gemm)
+        throw std::runtime_error(std::format("{} has no {}", blas.pathVariable, name));
+    return reinterpret_cast<CblasGemmFn<VT>>(gemm);
+}
+
+template <typename VT> KernelFn<VT> runtimeBlasKernel(Trans trans, CblasGemmFn<VT> gemm) {
+    return [trans, gemm](DenseMatrix<VT> *&res, DenseMatrix<VT> *lhs, DenseMatrix<VT> *rhs) {
+        const size_t K = trans.a ? lhs->getNumRows() : lhs->getNumCols();
+        gemm(CblasRowMajor, trans.a ? CblasTrans : CblasNoTrans, trans.b ? CblasTrans : CblasNoTrans, res->getNumRows(),
+             res->getNumCols(), K, VT(1), lhs->getValues(), lhs->getRowSkip(), rhs->getValues(), rhs->getRowSkip(),
+             VT(0), res->getValues(), res->getRowSkip());
     };
 }
 
@@ -262,10 +318,19 @@ void registerType(const char *typeName, const std::vector<Shape> &shapes, const 
                         ->UseRealTime();
                 };
 
-                if constexpr (std::is_floating_point_v<VT>)
+                if constexpr (std::is_floating_point_v<VT>) {
                     add("openblas_gemm", openblasKernel<VT>(trans));
-                else
-                    add("eigen_gemm", eigenKernel<VT>(trans));
+                    for (const auto &blas : RUNTIME_BLAS)
+                        if (const auto gemm = loadGemm<VT>(blas))
+                            add(blas.series, runtimeBlasKernel<VT>(trans, gemm));
+                } else {
+                    // Same flags as the baseline kernels, then the widest build
+                    // this CPU can run.
+                    add("eigen_gemm", eigenKernel<VT>(trans, eigenGemm<VT>));
+                    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512dq") &&
+                        __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl"))
+                        add("eigen_avx512_gemm", eigenKernel<VT>(trans, eigenAvx512Gemm<VT>()));
+                }
                 for (const auto &t : techniques) {
                     const auto fn = trans.a ? (trans.b ? t.tt : t.tn) : (trans.b ? t.nt : t.nn);
                     if (fn)
@@ -354,8 +419,13 @@ int main(int argc, char **argv) {
     // The kernels must get the threads the benchmark name claims.
     omp_set_dynamic(0);
 
+    try {
 #define REGISTER_TYPE(VT) registerType<VT>(#VT, shapes, threadCounts);
-    GEMM_FOR_ALL_TYPES(REGISTER_TYPE)
+        GEMM_FOR_ALL_TYPES(REGISTER_TYPE)
+    } catch (const std::exception &e) {
+        std::cerr << "gemm_bench: " << e.what() << '\n';
+        return 1;
+    }
 
     benchmark::Initialize(&benchArgc, benchArgv.data());
     if (benchmark::ReportUnrecognizedArguments(benchArgc, benchArgv.data()))

@@ -105,6 +105,19 @@ compare filters ./build/contrib/microbenchmarks/bench generic_optimized__int8_t 
   `--benchmark_repetitions` and `--benchmark_min_warmup_time`.
 - `flops` counts one multiply and one add per inner step, for integers too.
 - A kernel that computes a wrong result is reported as an error, not timed.
+- `eigen_gemm` is built with the same flags as the baseline kernels,
+  `eigen_avx512_gemm` with AVX-512.
+- `openblas_gemm` is the OpenBLAS that DAPHNE links. The flake builds it for
+  AMD Zen and without AVX-512, so on an Intel server it is not the best
+  OpenBLAS can do.
+- Two more references run only if a variable names their library:
+
+  ```bash
+  nix build .#mkl -o build/mkl
+  nix build .#openblas-avx512 -o build/openblas-avx512
+  export GEMM_MKL_LIB=build/mkl/lib/libmkl_rt.so
+  export GEMM_OPENBLAS_AVX512_LIB=build/openblas-avx512/lib/libopenblas.so
+  ```
 - The tuned kernel is called through `libgemm_tuned.so`, the library DAPHNE
   loads. After changing it, only that target needs a rebuild.
 - Thread placement is up to the caller, e.g.

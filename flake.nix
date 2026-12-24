@@ -60,6 +60,14 @@
         papi-cat = pkgs.callPackage ./contrib/nix/cat.nix { };
         gbenchmark = pkgs.callPackage ./contrib/nix/gbenchmark.nix { };
         gbenchmark-scripts = pkgs.callPackage ./contrib/nix/gbenchmark-scripts.nix { };
+        # References for contrib/microbenchmarks/gemm_bench. Not in the dev shell,
+        # because neither is in the binary cache: both take long to get.
+        openblas-avx512 = pkgs.openblasCompat.override { enableAVX512 = true; };
+        mkl =
+          (import nixpkgs {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            config.allowUnfreePredicate = pkg: lib.getName pkg == "mkl";
+          }).mkl;
       });
       devShells = forEach (pkgs: {
         default = pkgs.mkShell.override { stdenv = pkgs.ccacheStdenv; } {
