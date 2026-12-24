@@ -90,6 +90,8 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
         return;
     }
     const ThreadGrid grid = chooseGrid<T>(threads, pr.M, pr.N);
+    Problem<T> shared = pr;
+    shared.threads = threads;
 #pragma omp parallel num_threads(int(threads))
     {
         const size_t t = omp_get_thread_num(), r = t % grid.rows, c = t / grid.rows;
@@ -97,7 +99,7 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
         const size_t j0 = columnCut<T>(pr.N, c, grid.cols), j1 = columnCut<T>(pr.N, c + 1, grid.cols);
         probe(int(t), false);
         if (i0 < i1 && j0 < j1)
-            tile(pr, i0, i1, j0, j1);
+            tile(shared, i0, i1, j0, j1);
         probe(int(t), true);
     }
 }

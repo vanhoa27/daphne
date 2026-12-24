@@ -16,6 +16,7 @@ template <typename T> struct Problem {
     bool transB;
     T *C;
     size_t ldc;
+    size_t threads = 1; // that share the L3 and memory bandwidth
 
     const T *a(size_t i, size_t p) const { return transA ? A + p * lda + i : A + i * lda + p; }
     const T *b(size_t p, size_t j) const { return transB ? B + j * ldb + p : B + p * ldb + j; }

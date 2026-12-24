@@ -214,7 +214,12 @@ template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i
     static const size_t FEW = explore("GEMM_FEWI", sizeof(T) == 4 ? 8 : 24);
     if (M <= FEW)
         return fewRows<IntStreamKernels<T>>(pr, i0, i1, j0, j1);
-    const size_t levels = std::min<size_t>(LEVELS, least >= 4 * SMALLEST ? 2 : least >= 2 * SMALLEST ? 1 : 0);
+    // Every level touches the blocks more often than the plain algorithm, out of
+    // L3. With many threads there is too little of it left for each: on 24, two
+    // levels are up to 20% slower than none.
+    static const size_t MOST_THREADS = explore("GEMM_STHREADS", 8);
+    const size_t possible = least >= 4 * SMALLEST ? 2 : least >= 2 * SMALLEST ? 1 : 0;
+    const size_t levels = pr.threads > MOST_THREADS ? 0 : std::min(LEVELS, possible);
     if (levels == 0)
         return winogradTile(pr, i0, i1, j0, j1);
 
