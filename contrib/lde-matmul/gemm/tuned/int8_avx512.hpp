@@ -231,18 +231,19 @@ inline void packInt8Panel(const Problem<uint8_t> &pr, size_t p0, size_t kc, size
                           ByteRange &range) {
     const __mmask64 columns = firstBytes(cols);
     const size_t vectors = int8Vectors(cols);
+    alignas(64) uint8_t transposed[16][64];
     for (size_t p = 0; p < kc; p += 4, dst += 64 * vectors) {
         __m512i r[4];
         if (!pr.transB) {
             for (size_t q = 0; q < 4; ++q)
                 r[q] = p + q < kc ? _mm512_maskz_loadu_epi8(columns, pr.b(p0 + p + q, j)) : _mm512_setzero_si512();
         } else {
-            alignas(64) uint8_t rows[4][64] = {};
-            for (size_t c = 0; c < cols; ++c)
-                for (size_t q = 0; q < std::min<size_t>(4, kc - p); ++q)
-                    rows[q][c] = *pr.b(p0 + p + q, j + c);
+            // Sixteen rows at a time, which is what the transpose works in.
+            if (p % 16 == 0)
+                transposeBytes(pr.b(p0 + p, j), pr.ldb, cols, std::min<size_t>(16, kc - p), transposed[0], 64);
             for (size_t q = 0; q < 4; ++q)
-                r[q] = _mm512_load_si512(rows[q]);
+                r[q] = p + q < kc ? _mm512_maskz_loadu_epi8(columns, transposed[(p + q) % 16])
+                                  : _mm512_setzero_si512();
         }
         for (size_t q = 0; q < 4; ++q)
             range.include(r[q]);
