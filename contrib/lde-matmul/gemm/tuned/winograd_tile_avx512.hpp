@@ -1,7 +1,8 @@
-// The inner loop of the Winograd kernel in assembly. Included by avx512.hpp inside
-// its namespace and target region.
+// The tile of the Winograd kernel in assembly. Included by avx512.hpp inside its
+// namespace and target region.
 //
-// It is one group of instructions per vector of C, for two inner indices at once:
+// The loop has one group of instructions per vector of C, for two inner indices at
+// once:
 //
 //   p = x + odd;  t = y + even;  p *= t;  acc += p
 //
@@ -19,19 +20,32 @@
 // That gives 5.2. It matters less for 32 bits, where the multiplication is two
 // uops with 10 cycles: 12.4 -> 12.5 of 12.8.
 
-// sums[MR x NV vectors] = Winograd products of 4 * rounds inner indices without
-// the terms of the rows and columns. Fetches 4 * rounds lines of ahead.
+// What the end of a tile needs, in the order in which the assembly reads it.
+template <typename T> struct TileEnd {
+    T *c;
+    size_t skipBytes;
+    const T *rowTerms, *columnTerms;
+    size_t add;
+};
+
+// C[MR x NV vectors] = A[MR x kc] * B[kc x NV vectors], or += if add is set. A is
+// read in place, B is a packed panel. An odd last index is paired with zeros: B
+// holds them, A may end right there. Only the lanes of last are used in the last
+// vector of C. Fetches a line of ahead per inner index, up to a multiple of 4.
 //
 // Registers: from 0 on the sums, up to 23 the odd and then the even rows of B, 24
 // to 27 x and y of two rows in turns, 28 t, 29 and 30 p of two groups in turns.
 // Everything alternates with period 2, so two pairs of inner indices make a round
 // for any MR and NV.
-template <size_t MR, size_t NV, typename T>
-[[gnu::always_inline]] inline void winogradLoop(size_t rounds, const T *a, size_t lda, const T *b, T *sums,
-                                                const char *const *ahead) {
+template <typename T, size_t MR, size_t NV>
+[[gnu::always_inline]] inline void intTile(size_t kc, const T *a, size_t lda, const T *b, const T *rowTerms,
+                                           const T *columnTerms, T *c, size_t ldc, typename Simd<T>::Mask last, bool add,
+                                           const char *const *ahead) {
     static_assert(MR * NV + 2 * NV <= 24);
+    const TileEnd<T> end{c, ldc * sizeof(T), rowTerms, columnTerms, add};
     const T *a3 = a + 3 * lda, *nextA, *nextB;
     const char *line;
+    size_t rounds = kc / 4;
     asm volatile(R"(
         .altmacro
         .macro INSTRUCTIONS el
@@ -44,12 +58,35 @@ template <size_t MR, size_t NV, typename T>
             .macro BROADCAST at, base, z
                 vpbroadcast\el \at(\base), %%zmm\z
             .endm
+            .macro PLUS_FROM at, base, z, mask
+                vpadd\el \at(\base), %%zmm\z, %%zmm\z\mask
+            .endm
+            .macro MINUS_FROM at, base, z
+                vpsub\el \at(\base), %%zmm\z, %%zmm\z
+            .endm
+            .macro MINUS x, z
+                vpsub\el %%zmm\x, %%zmm\z, %%zmm\z
+            .endm
         .endm
         .if %c[size] == 8
             INSTRUCTIONS q
         .else
             INSTRUCTIONS d
         .endif
+        # vmovdqu64 cannot mask lanes of 32 bits.
+        .macro STORE_TO at, base, z, mask
+            .if %c[size] == 8
+                vmovdqu64 %%zmm\z, \at(\base)\mask
+            .else
+                vmovdqu32 %%zmm\z, \at(\base)\mask
+            .endif
+        .endm
+        .macro LOAD_VECTOR at, base, z
+            vmovdqu64 \at(\base), %%zmm\z
+        .endm
+        .macro CLEAR z
+            vpxord %%zmm\z, %%zmm\z, %%zmm\z
+        .endm
 
         # The pair of A for row g of the round. Row 2 MR is the first of the next.
         .macro LOAD_A_FROM g, at, base
@@ -76,9 +113,6 @@ template <size_t MR, size_t NV, typename T>
             .endif
         .endm
         # Vector v of an even and an odd row of B.
-        .macro LOAD_VECTOR at, base, z
-            vmovdqu64 \at(\base), %%zmm\z
-        .endm
         .macro LOAD_B v, first, base
             LOAD_VECTOR %%((\first + \v) * 64), <\base>, %%(24 - %c[nv] + \v)
             LOAD_VECTOR %%((\first + %c[nv] + \v) * 64), <\base>, %%(24 - 2 * %c[nv] + \v)
@@ -88,18 +122,14 @@ template <size_t MR, size_t NV, typename T>
             .set sum, (\k + %c[mr] * %c[nv]) %% (%c[mr] * %c[nv])
             PLUS %%(29 + ((\k) & 1)), %%(sum), %%(sum)
         .endm
-        .macro CLEAR z
-            vpxord %%zmm\z, %%zmm\z, %%zmm\z
-        .endm
-        .macro STORE z
-            vmovdqa64 %%zmm\z, \z * 64(%[sums])
-        .endm
 
         .set i, 0
         .rept %c[mr] * %c[nv]
             CLEAR %%(i)
             .set i, i + 1
         .endr
+        test %[rounds], %[rounds]
+        jz 2f
         CLEAR 30
         .set v, 0
         .rept %c[nv]
@@ -144,59 +174,118 @@ template <size_t MR, size_t NV, typename T>
             .endr
             .set g, g + 1
         .endr
-        mov %[nextA], %[a]
-        mov %[nextB], %[b]
+        add $4 * %c[size], %[a]
         add $4 * %c[size], %[a3]
+        add $4 * %c[nv] * 64, %[b]
         add $32, %[ahead]
         dec %[rounds]
         jnz 1b
-
         ACCUMULATE %%(2 * %c[mr] * %c[nv] - 1)
+    2:
+
+        # Another pair of inner indices.
+        testb $2, %b[kc]
+        jz 3f
+        .set v, 0
+        .rept %c[nv]
+            LOAD_B %%(v), 0, <%[b]>
+            .set v, v + 1
+        .endr
+        .set g, 0
+        .rept %c[mr]
+            LOAD_A %%(g)
+            .set v, 0
+            .rept %c[nv]
+                PLUS %%(24 + 2 * (g & 1)), %%(24 - 2 * %c[nv] + v), 29
+                PLUS %%(25 + 2 * (g & 1)), %%(24 - %c[nv] + v), 28
+                TIMES 28, 29, 29
+                PLUS 29, %%(g * %c[nv] + v), %%(g * %c[nv] + v)
+                .set v, v + 1
+            .endr
+            .set g, g + 1
+        .endr
+        add $2 * %c[size], %[a]
+        add $2 * %c[size], %[a3]
+        add $2 * %c[nv] * 64, %[b]
+    3:
+        # A single one: x and y are a and 0, and the odd row of B is 0 as well.
+        testb $1, %b[kc]
+        jz 4f
+        .set v, 0
+        .rept %c[nv]
+            LOAD_VECTOR %%(v * 64), <%[b]>, %%(24 - %c[nv] + v)
+            .set v, v + 1
+        .endr
+        .purgem LOAD_A_FROM
+        .macro LOAD_A_FROM g, at, base
+            BROADCAST \at, <\base>, 24
+        .endm
+        .set g, 0
+        .rept %c[mr]
+            LOAD_A %%(g)
+            .set v, 0
+            .rept %c[nv]
+                TIMES 24, %%(24 - %c[nv] + v), 29
+                PLUS 29, %%(g * %c[nv] + v), %%(g * %c[nv] + v)
+                .set v, v + 1
+            .endr
+            .set g, g + 1
+        .endr
+    4:
+
+        # Subtracts the terms, adds C and stores the sums there.
+        mov 0(%[end]), %[a]
+        mov 8(%[end]), %[b]
+        mov 16(%[end]), %[ahead]
+        mov 24(%[end]), %[line]
         .set i, 0
-        .rept %c[mr] * %c[nv]
-            STORE %%(i)
+        .rept %c[mr]
+            BROADCAST %%(i * %c[size]), <%[ahead]>, 28
+            .set v, 0
+            .rept %c[nv]
+                MINUS 28, %%(i * %c[nv] + v)
+                MINUS_FROM %%(v * 64), <%[line]>, %%(i * %c[nv] + v)
+                .set v, v + 1
+            .endr
             .set i, i + 1
         .endr
-        .irp name, INSTRUCTIONS, PLUS, TIMES, BROADCAST, LOAD_A_FROM, LOAD_A, LOAD_VECTOR, LOAD_B, ACCUMULATE, CLEAR, STORE
+        # Calls a macro for every sum and its place in C, masked in the last column.
+        .macro FOR_SUMS what
+            mov %[a], %[a3]
+            .set i, 0
+            .rept %c[mr]
+                .set v, 0
+                .rept %c[nv]
+                    .if v == %c[nv] - 1
+                        \what %%(v * 64), <%[a3]>, %%(i * %c[nv] + v), <%{%[last]%}>
+                    .else
+                        \what %%(v * 64), <%[a3]>, %%(i * %c[nv] + v), <>
+                    .endif
+                    .set v, v + 1
+                .endr
+                .if i < %c[mr] - 1
+                    add %[b], %[a3]
+                .endif
+                .set i, i + 1
+            .endr
+        .endm
+        cmpq $0, 32(%[end])
+        je 5f
+        FOR_SUMS PLUS_FROM
+    5:
+        FOR_SUMS STORE_TO
+        .irp name, INSTRUCTIONS, PLUS, TIMES, BROADCAST, PLUS_FROM, MINUS_FROM, MINUS, STORE_TO, LOAD_VECTOR, CLEAR, LOAD_A_FROM, LOAD_A, LOAD_B, ACCUMULATE, FOR_SUMS
             .purgem \name
         .endr
         .noaltmacro
     )"
                  : [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead),
                    [nextA] "=&r"(nextA), [nextB] "=&r"(nextB), [line] "=&r"(line)
-                 : [lda] "r"(lda * sizeof(T)), [sums] "r"(sums), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T))
+                 : [kc] "r"(kc), [lda] "r"(lda * sizeof(T)), [end] "r"(&end), [last] "Yk"(last), [mr] "i"(MR),
+                   [nv] "i"(NV), [size] "i"(sizeof(T))
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
                    "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28", "zmm29", "zmm30");
-}
-
-// Starts the sums of a tile with as many inner indices as whole rounds cover, and
-// returns their number.
-template <size_t MR, size_t NV, typename T>
-[[gnu::always_inline]] inline size_t winogradRounds(size_t kc, const T *a, size_t lda, const T *b,
-                                                    __m512i (&acc)[MR][NV], const char *const *ahead) {
-    constexpr size_t W = 64 / sizeof(T);
-    alignas(64) T sums[MR * NV * W];
-    if (kc >= 4)
-        winogradLoop<MR, NV>(kc / 4, a, lda, b, sums, ahead);
-#pragma GCC unroll 32
-    for (size_t i = 0; i < MR; ++i)
-#pragma GCC unroll 8
-        for (size_t v = 0; v < NV; ++v)
-            acc[i][v] = kc >= 4 ? _mm512_load_si512(sums + (i * NV + v) * W) : _mm512_setzero_si512();
-    return kc / 4 * 4;
-}
-
-// acc[v] += (odd[v] + a[0]) * (even[v] + a[1]) for NV vectors: what is left after
-// the last round.
-template <typename T, size_t NV>
-[[gnu::always_inline]] inline void winogradRow(const T *a, __m512i (&acc)[NV], const __m512i (&even)[NV],
-                                               const __m512i (&odd)[NV]) {
-    using S = Simd<T>;
-    const __m512i x = S::broadcast(a), y = S::broadcast(a + 1);
-#pragma GCC unroll 8
-    for (size_t v = 0; v < NV; ++v)
-        acc[v] = S::add(acc[v], S::mul(S::add(odd[v], x), S::add(even[v], y)));
 }
 
 // The terms of one row of A: sum over q of a[2q] * a[2q + 1]. An odd last element
