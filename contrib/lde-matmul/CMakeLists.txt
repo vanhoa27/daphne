@@ -44,5 +44,15 @@ target_include_directories(syrk PUBLIC ${INCLUDES})
 
 target_compile_options(gemm PRIVATE -O3 -mavx2 -mfma)
 target_compile_options(gemm_tuned PRIVATE -O3 -mavx2 -mfma)
+# The tuned kernel may bring its own flags, one per line, so that using another
+# ISA extension needs no change outside gemm/tuned/. A plain list instead of an
+# included CMake file: it can only affect the tuned target.
+set(GEMM_TUNED_FLAGS_FILE ${CMAKE_CURRENT_SOURCE_DIR}/gemm/tuned/compile_flags.txt)
+file(GLOB GEMM_TUNED_FLAGS_PRESENT CONFIGURE_DEPENDS ${GEMM_TUNED_FLAGS_FILE})
+if(GEMM_TUNED_FLAGS_PRESENT)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GEMM_TUNED_FLAGS_FILE})
+    file(STRINGS ${GEMM_TUNED_FLAGS_FILE} GEMM_TUNED_FLAGS)
+    target_compile_options(gemm_tuned PRIVATE ${GEMM_TUNED_FLAGS})
+endif()
 target_compile_options(gemv PRIVATE -O3 -mavx2 -mfma)
 target_compile_options(syrk PRIVATE -O3 -mavx2 -mfma)

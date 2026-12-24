@@ -20,6 +20,28 @@ only the kernel libraries, pass them as the target:
 
 There is no separate build directory in this folder.
 
+## Judging the tuned kernel
+
+`./judge` checks and scores `gemm/tuned/` against the baseline driver it
+started from. It enters the Nix devshell itself and builds what it needs, but
+the full build above has to have run once.
+
+```bash
+./judge --record-baseline   # once per machine: v1, OpenBLAS and Eigen
+./judge                     # tests, then the one-core score
+./judge --full              # more sizes, thread scaling and the all-cores score
+```
+
+- The score is the speedup over the baseline, with every value type weighted
+  equally. A failed test or a wrong benchmark result means no score.
+- Only `gemm/tuned/` may differ from the `gemm-baseline-rename` branch.
+- It waits while others use the machine, and gives no score when the baseline
+  does not reproduce its recorded time within 3%.
+- Extra compile flags for the tuned kernel, e.g. for AVX-512, go into
+  `gemm/tuned/compile_flags.txt`, one per line.
+- Every run keeps its scores and Google Benchmark JSON in `judge-results/`,
+  which git ignores.
+
 ## Usage
 
 Run a sample from the repository root:
