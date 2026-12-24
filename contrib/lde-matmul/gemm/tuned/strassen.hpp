@@ -73,6 +73,14 @@ template <typename T> struct SumRows {
             }
         }
     }
+
+    // Moves on by some columns.
+    void skip(size_t count, size_t columns) {
+        for (size_t t = 0; t < count; ++t) {
+            terms[t] += columns;
+            ahead[t] += columns;
+        }
+    }
 };
 
 // One vector of a sum. The first term is always positive, and in a sum of four
@@ -139,66 +147,74 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
     using Kernels = WinogradKernels<T>;
     constexpr size_t W = S::W, MR = Kernels::MR, NV = Kernels::NV, NR = NV * W;
     static thread_local StrassenScratch scratch;
+    static const size_t L2 = explore("GEMM_SL2", 576 << 10) / sizeof(T);
 
     const size_t m = divUp(M, side), n = roundUp(divUp(N, side), W), k = roundUp(divUp(K, side), 2);
     const Grid<const T> a{A, lda, M, K, m, k}, b{B, ldb, K, N, k, n};
     const Grid<T> c{C, ldc, M, N, m, n};
+    // The packed sum of B has to stay in L2, so a wide block is computed in
+    // strips.
+    const size_t strip = std::min(n, roundUp(divUp(n, divUp(n * k, L2)), NR));
 
-    const size_t rowA = rowSkipFor<T>(k), rowC = rowSkipFor<T>(n), rowPanels = divUp(m, MR);
-    T *sumA = scratch.a.template get<T>(MR * rowA), *sumB = scratch.b.template get<T>(k * n);
+    const size_t rowA = rowSkipFor<T>(k), rowC = rowSkipFor<T>(strip), rowPanels = divUp(m, MR);
+    T *sumA = scratch.a.template get<T>(MR * rowA), *sumB = scratch.b.template get<T>(k * strip);
     T *result = scratch.c.template get<T>(MR * rowC);
-    T *zeros = scratch.edges.template get<T>(5 * std::max(rowA, rowC)), *edge = zeros + std::max(rowA, rowC);
-    std::fill_n(zeros, std::max(rowA, rowC), T(0));
-    T *columnTerms = scratch.terms.template get<T>(n + NR + MR), *rowTerms = columnTerms + n + NR;
+    const size_t longest = std::max(rowA, rowSkipFor<T>(n));
+    T *zeros = scratch.edges.template get<T>(5 * longest), *edge = zeros + longest;
+    std::fill_n(zeros, longest, T(0));
+    T *columnTerms = scratch.terms.template get<T>(strip + NR + m), *rowTerms = columnTerms + strip + NR;
     bool written[4][4] = {};
 
     for (const StrassenProduct &product : products) {
         const WriteSum<T> writeA = chooseWriteSum<T>(product.a), writeB = chooseWriteSum<T>(product.b);
-        const size_t whole = n / NR * NR, rest = n - whole;
-        for (size_t p = 0; p < k; ++p) {
-            SumRows<T> rows(b, product.b, p, zeros, edge);
-            writeB(rows, whole, NR, NR * k, sumB + p * NR);
-            if (rest) {
-                for (size_t t = 0; t < product.b.count; ++t)
-                    rows.terms[t] += whole, rows.ahead[t] += whole;
-                writeB(rows, rest, rest, 0, sumB + whole * k + p * rest);
+        for (size_t left = 0; left < n; left += strip) {
+            const size_t width = std::min(strip, n - left), whole = width / NR * NR, rest = width - whole;
+            for (size_t p = 0; p < k; ++p) {
+                SumRows<T> rows(b, product.b, p, zeros, edge);
+                rows.skip(product.b.count, left);
+                writeB(rows, whole, NR, NR * k, sumB + p * NR);
+                if (rest) {
+                    rows.skip(product.b.count, whole);
+                    writeB(rows, rest, rest, 0, sumB + whole * k + p * rest);
+                }
             }
-        }
-        for (size_t j = 0; j < n; j += NR)
-            panelTerms(sumB + j * k, k, std::min(NV, (n - j) / W), columnTerms + j);
+            for (size_t j = 0; j < width; j += NR)
+                panelTerms(sumB + j * k, k, std::min(NV, (width - j) / W), columnTerms + j);
 
-        for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-            const size_t mr = (m - i) / (rowPanels - r);
-            for (size_t x = 0; x < mr; ++x) {
-                writeA(SumRows<T>(a, product.a, i + x, zeros, edge), k, k, 0, sumA + x * rowA);
-                rowTerms[x] = rowTerm(sumA + x * rowA, k);
+            for (size_t r = 0, i = 0; r < rowPanels; ++r) {
+                const size_t mr = (m - i) / (rowPanels - r);
+                for (size_t x = 0; x < mr; ++x) {
+                    writeA(SumRows<T>(a, product.a, i + x, zeros, edge), k, k, 0, sumA + x * rowA);
+                    if (left == 0)
+                        rowTerms[i + x] = rowTerm(sumA + x * rowA, k);
+                }
+                LineQueue &ahead = scratch.ahead;
+                ahead.restart(4 * MR * ((k + width) * sizeof(T) / CACHE_LINE + 2), k);
+                const size_t next = i + mr;
+                if (next < m) {
+                    for (size_t t = 0; t < product.a.count; ++t)
+                        ahead.addRows(a.row(product.a.terms[t], next), lda * sizeof(T),
+                                      std::min(MR, a.rowsLeft(product.a.terms[t], next)), k * sizeof(T));
+                    for (size_t t = 0; t < product.c.count; ++t)
+                        ahead.addRows(c.row(product.c.terms[t], next) + left, ldc * sizeof(T),
+                                      std::min(MR, c.rowsLeft(product.c.terms[t], next)), width * sizeof(T));
+                }
+                ahead.finish(sumA, k);
+                for (size_t j = 0; j < width; j += NR) {
+                    const size_t vectors = std::min(NV, (width - j) / W);
+                    Kernels::table[vectors - 1][mr - 1](k, sumA, rowA, sumB + j * k, rowTerms + i, columnTerms + j,
+                                                        result + j, rowC, S::firstLanes(W), false, ahead.take(k));
+                }
+                for (size_t t = 0; t < product.c.count; ++t) {
+                    const StrassenTerm &term = product.c.terms[t];
+                    const size_t rows = std::min(mr, c.rowsLeft(term, i)), wide = c.width(term);
+                    if (wide > left)
+                        for (size_t x = 0; x < rows; ++x)
+                            moveRow(c.row(term, i + x) + left, result + x * rowC, std::min(width, wide - left),
+                                    term.minus, add || written[term.row][term.column]);
+                }
+                i += mr;
             }
-            LineQueue &ahead = scratch.ahead;
-            ahead.restart(4 * MR * ((k + n) * sizeof(T) / CACHE_LINE + 2), k);
-            const size_t next = i + mr;
-            static const size_t AHEAD = explore("GEMM_AHEAD", 3);
-            if (next < m) {
-                for (size_t t = 0; t < product.a.count && (AHEAD & 1); ++t)
-                    ahead.addRows(a.row(product.a.terms[t], next), lda * sizeof(T),
-                                  std::min(MR, a.rowsLeft(product.a.terms[t], next)), k * sizeof(T));
-                for (size_t t = 0; t < product.c.count && (AHEAD & 2); ++t)
-                    ahead.addRows(c.row(product.c.terms[t], next), ldc * sizeof(T),
-                                  std::min(MR, c.rowsLeft(product.c.terms[t], next)), n * sizeof(T));
-            }
-            ahead.finish(sumA, k);
-            for (size_t j = 0; j < n; j += NR) {
-                const size_t vectors = std::min(NV, (n - j) / W);
-                Kernels::table[vectors - 1][mr - 1](k, sumA, rowA, sumB + j * k, rowTerms, columnTerms + j, result + j,
-                                                    rowC, S::firstLanes(W), false, ahead.take(k));
-            }
-            for (size_t t = 0; t < product.c.count; ++t) {
-                const StrassenTerm &term = product.c.terms[t];
-                const size_t rows = std::min(mr, c.rowsLeft(term, i));
-                for (size_t x = 0; x < rows; ++x)
-                    moveRow(c.row(term, i + x), result + x * rowC, c.width(term), term.minus,
-                            add || written[term.row][term.column]);
-            }
-            i += mr;
         }
         for (size_t t = 0; t < product.c.count; ++t)
             written[product.c.terms[t].row][product.c.terms[t].column] = true;
@@ -213,7 +229,7 @@ struct StrassenCopies {
 // Strassen's algorithm if the tile is large enough for it.
 template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     static thread_local StrassenCopies copies;
-    static const size_t LEVELS = explore("GEMM_LEVELS", 2), LEAF = explore("GEMM_LEAF", 256),
+    static const size_t LEVELS = explore("GEMM_LEVELS", 2), LEAF = explore("GEMM_LEAF", 320),
                         SMALLEST = explore("GEMM_SMALLEST", 224);
     constexpr size_t W = Simd<T>::W;
 
