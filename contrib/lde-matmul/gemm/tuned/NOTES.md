@@ -50,6 +50,8 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 85ef266e | 0.991 | 0.995 | 1.002 | untouched copy of v1 |
 | 1ad9a5a9 | 4.555 | | | first AVX-512 engines for all types |
 | 44e5e166 | 5.139 / 4.998 full | 6.394 | 1.562 | memory work: packing order, 6 x 4 tile, fetching ahead. **best/01** |
+| 721c0ce3 | 5.161 full | 6.529 | 1.638 | Strassen for int32 and int64, thread grid. **best/02** |
+| 2204dbd1 | 5.430 | | | int8 range check, row kernels |
 
 Since 18:00 on Dec 24 the AVX2 path only has to be correct (Van Hoa), so its
 score is not tuned.
@@ -88,12 +90,46 @@ score is not tuned.
   rows at once, instead of 256-entry tables looked up row by row. Full-range
   data at 256: 208 -> 287 G/s, at 1000: 279 -> 321.
 
+- **Computing the transposed product.** C = AB is C^T = B^T A^T, which turns TT
+  into NN and moves the expensive transpose from a large operand to a small one
+  or to C. `Problem::cheaperTransposed` estimates which side is cheaper. double
+  NT at 64x1500x1500: 7.0 -> 12.7 p/c, TN at 1500x64x1500: 7.0 -> 8.6; int64 and
+  int8 10-40%. Squares: no difference.
+- **The thread grid follows an estimate**: whole vectors per tile, and packing B
+  counts more than reading A. 2048 columns over 6 threads left 341 each, a third
+  of a vector wasted in each row. 24 cores: float 2.0 -> 2.6 T/s, int8 3.7-4.4 ->
+  5.4 (at 4096).
+- **Strassen only with up to 8 threads.** With 24, two levels cost up to 20%: too
+  little L3 per thread for the extra traffic.
+- **A stream kernel for few rows** (`few_rows.hpp`) that holds 22-24 rows by one
+  vector of B in registers and never packs. Up to 16 rows for floats, 8 for
+  int32, 24 for int64: up to 80% faster than packing at one row, 0-30% at 16.
+- **One kernel call per row of tiles**, not per tile: 2-7% for 64 inner indices.
+- **int8 checks the range of A per tile**, not per block in a pass of its own:
+  +8.5% at 2048x64x2048.
+
 ## What did not work
 
 - For few rows (64 x 2048 x 2048, float): fetching the next block of B during the
   current one (explore/01), reading B in place out of L2 (explore/02), packing
   panels of B into L1 (explore/03). Each is limited by something else, see the
-  commit messages. It does pay for the slower integer kernels.
+  commit messages. It does pay for the slower integer kernels. Computing the
+  first rows of C while packing B is no better (explore/05): streaming from
+  memory already uses up the lines in flight.
+- Strassen inside the packed panels instead of on blocks (explore/04): at any
+  size, but slower than none. The kernel's runs become too short, and combining
+  49 results costs 9% of the time.
+- Aligning C to cache lines, and streaming stores for shapes with few inner
+  indices (explore/06). Alignment: +3% for double, nothing else. Streaming:
+  double 12.0 -> 7.9 p/c.
+- One kernel call per row of tiles for int32 and int64: -9%, the compiler then
+  keeps the accumulators in memory. `explore/spills.sh` finds that.
+- Searching 1000 random instruction orders for the int64 kernel: every order has
+  the same two speeds, 4.8 and 5.15 p/c, and switches between them every few ms.
+- Cutting columns between threads at cache lines of C, against false sharing:
+  int8 -15%, one thread gets an extra tile.
+- Streaming A out of L2 with a panel of B in L1, the classic way around: +3% at
+  1000 columns, -5 to -12% at 2048, where rows of C collide.
 
 - Packing B inside the kernel, while the first rows of A use it (code not kept,
   numbers from Dec 24 18:10): float 64x2048x2048 13.9 -> 15.1 p/c, double 4.6 ->

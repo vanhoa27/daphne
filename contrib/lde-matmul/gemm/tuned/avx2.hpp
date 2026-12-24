@@ -41,6 +41,13 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "int8_avx2.hpp"
 
+inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, size_t cols, uint8_t *dst,
+                             size_t dstSkip) {
+    for (size_t i = 0; i < rows; ++i)
+        for (size_t j = 0; j < cols; ++j)
+            dst[j * dstSkip + i] = src[i * srcSkip + j];
+}
+
 #undef TARGET_ISA
 
 } // namespace gemm_tuned::avx2

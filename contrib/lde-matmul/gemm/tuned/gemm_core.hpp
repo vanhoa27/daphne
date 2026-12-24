@@ -59,13 +59,42 @@ template <typename T> ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) 
     return best;
 }
 
-template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     if constexpr (std::is_floating_point_v<T>)
         useAvx512() ? avx512::fpDriver(pr, i0, i1, j0, j1) : avx2::fpDriver(pr, i0, i1, j0, j1);
     else if constexpr (sizeof(T) >= 4)
         useAvx512() ? avx512::integerTile(pr, i0, i1, j0, j1) : avx2::integerTile(pr, i0, i1, j0, j1);
     else
         useAvx512() ? avx512::int8Tile(pr, i0, i1, j0, j1) : avx2::int8Tile(pr, i0, i1, j0, j1);
+}
+
+// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
+template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+    static const bool SWAP = explore("GEMM_SWAP", 1);
+    Problem<T> part = pr;
+    part.M = i1 - i0;
+    part.N = j1 - j0;
+    if (!SWAP || !part.cheaperTransposed())
+        return tileAsStored(pr, i0, i1, j0, j1);
+
+    // In pieces, because each needs memory for its transposed result.
+    static thread_local Scratch scratch;
+    static const size_t LARGEST = explore("GEMM_PIECE", 1024);
+    const size_t rows = divUp(part.M, divUp(part.M, LARGEST)), cols = divUp(part.N, divUp(part.N, LARGEST));
+    const size_t skip = avx512::rowSkipFor<T>(rows);
+    T *result = scratch.get<T>(cols * skip);
+    for (size_t j = j0; j < j1; j += cols)
+        for (size_t i = i0; i < i1; i += rows) {
+            const size_t m = std::min(rows, i1 - i), n = std::min(cols, j1 - j);
+            Problem<T> piece = pr;
+            piece.M = m;
+            piece.N = n;
+            piece.A = pr.a(i, 0);
+            piece.B = pr.b(0, j);
+            tileAsStored(piece.transposed(result, skip), 0, n, 0, m);
+            useAvx512() ? avx512::transposeExactly(result, skip, n, m, pr.c(i, j), pr.ldc)
+                        : avx2::transposeExactly(result, skip, n, m, pr.c(i, j), pr.ldc);
+        }
 }
 
 struct NoProbe {

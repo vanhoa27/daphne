@@ -86,6 +86,27 @@ void transposeInto(const T *src, size_t stride, size_t rows, size_t cols, T *dst
     }
 }
 
+// Copies the transpose of rows x cols of src to dst, and writes nothing else there.
+template <typename T>
+void transposeExactly(const T *src, size_t srcSkip, size_t rows, size_t cols, T *dst, size_t dstSkip) {
+    using L = Lanes<sizeof(T)>;
+    constexpr size_t W = Simd<T>::W;
+    for (size_t j = 0; j < cols; j += W) {
+        const size_t width = std::min(W, cols - j);
+        const auto across = Simd<T>::firstLanes(width);
+        for (size_t i = 0; i < rows; i += W) {
+            const size_t height = std::min(W, rows - i);
+            const auto down = Simd<T>::firstLanes(height);
+            typename L::V r[W];
+            for (size_t x = 0; x < W; ++x)
+                r[x] = x < height ? L::load(src + (i + x) * srcSkip + j, across) : L::zero();
+            transposeTile(r);
+            for (size_t x = 0; x < width; ++x)
+                L::store(dst + (j + x) * dstSkip + i, r[x], down);
+        }
+    }
+}
+
 // dst = src, or +=, with src negated if MINUS.
 template <typename T, bool MINUS, bool ADD> void moveRowAs(T *dst, const T *src, size_t n) {
     using S = Simd<T>;
