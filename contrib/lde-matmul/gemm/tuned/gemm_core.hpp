@@ -43,6 +43,12 @@ template <typename T> ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) 
                                 : sizeof(T) == 4            ? 12
                                                             : 4.7;
     constexpr double PER_B = sizeof(T) / 1.3, PER_A = PER_B / 3;
+    // Float kernels are so fast that memory limits them on 24 cores. Then it counts
+    // that all threads in a row of the grid read the same rows of A at about the
+    // same time, and get them from each other through L3.
+    const auto readingA = [](size_t sharers) {
+        return std::is_floating_point_v<T> ? sizeof(T) * (0.04 + 0.11 / double(sharers)) : PER_A;
+    };
     ThreadGrid best{threads, 1};
     double bestCost = 1e300;
     for (size_t r = 1; r <= threads; ++r) {
@@ -50,7 +56,7 @@ template <typename T> ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) 
             continue;
         const size_t c = threads / r;
         const double rows = divUp(M, r), cols = divUp(divUp(N, COLUMN_UNIT<T>), c) * COLUMN_UNIT<T>;
-        const double cost = rows * cols / PRODUCTS + cols * PER_B + rows * PER_A;
+        const double cost = rows * cols / PRODUCTS + cols * PER_B + rows * readingA(c);
         if (cost < bestCost) {
             bestCost = cost;
             best = {r, c};
