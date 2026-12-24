@@ -101,17 +101,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                         ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
                                       nc * sizeof(T));
                     ahead.finish(kc / 2);
-                    static const size_t COPYA = explore("GEMM_COPYA", 1);
-                    const T *tileA = a + i * lda;
-                    size_t tileSkip = lda;
-                    if (COPYA == 2 || (COPYA == 1 && !pr.transA && lda * sizeof(T) % 4096 == 0)) {
-                        tileSkip = rowSkipFor<T>(kcMax);
-                        T *copy = scratch.a.get<T>((MR + 1) * tileSkip);
-                        for (size_t x = 0; x < mr; ++x)
-                            memcpy(copy + x * tileSkip, tileA + x * lda, kc * sizeof(T));
-                        tileA = copy;
-                    }
-                    FpKernels<T>::table[mr - 1](kc, nc, tileA, tileSkip, packedB, pr.c(ic + i, jc), pr.ldc, p0 != 0,
+                    FpKernels<T>::table[mr - 1](kc, nc, a + i * lda, lda, packedB, pr.c(ic + i, jc), pr.ldc, p0 != 0,
                                                 ahead);
                     i += mr;
                 }
