@@ -61,7 +61,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     static const size_t FEW = explore("GEMM_FEW", FP_FEW<T>), WIDE = explore("GEMM_WIDE", 1);
     if (M <= FEW)
         return fewRows<FpStreamKernels<T>>(pr, i0, i1, j0, j1);
-    if constexpr (FP_HAS_WIDE)
+    if constexpr (HAS_WIDE)
         if (WIDE && wideIsCheaper(pr, M))
             return wideDriver(pr, i0, i1, j0, j1);
     const size_t mcMax = pr.transA ? divUp(M, divUp(M, MC)) : M;

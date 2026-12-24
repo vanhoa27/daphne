@@ -22,15 +22,21 @@
 // sums[MR x NV vectors] = Winograd products of 4 * rounds inner indices without
 // the terms of the rows and columns. Fetches 4 * rounds lines of ahead.
 //
+// With WIDE, A and B change roles, see wide.hpp: b is a packed panel of A^T, and a
+// points to MR neighbouring columns of B, whose rows are lda apart. The sums are
+// added to those in memory, which are sumSkip apart. FETCH prefetches further along
+// the rows of B then. All at once would be cheaper to write, but 10% slower.
+//
 // Registers: from 0 on the sums, up to 23 the odd and then the even rows of B, 24
 // to 27 x and y of two rows in turns, 28 t, 29 and 30 p of two groups in turns.
 // Everything alternates with period 2, so two pairs of inner indices make a round
 // for any MR and NV.
-template <size_t MR, size_t NV, typename T>
+template <size_t MR, size_t NV, bool WIDE = false, bool FETCH = true, typename T>
 [[gnu::always_inline]] inline void winogradLoop(size_t rounds, const T *a, size_t lda, const T *b, T *sums,
-                                                const char *const *ahead) {
+                                                const char *const *ahead, size_t sumSkip = 0) {
     static_assert(MR * NV + 2 * NV <= 24);
-    const T *a3 = a + 3 * lda, *nextA, *nextB;
+    // Three rows further, or for WIDE, the distance of three rows in bytes.
+    const T *a3 = WIDE ? reinterpret_cast<const T *>(3 * lda * sizeof(T)) : a + 3 * lda, *nextA, *nextB;
     const char *line;
     asm volatile(R"(
         .altmacro
@@ -44,6 +50,9 @@ template <size_t MR, size_t NV, typename T>
             .macro BROADCAST at, base, z
                 vpbroadcast\el \at(\base), %%zmm\z
             .endm
+            .macro PLUS_FROM at, z
+                vpadd\el \at(%[sums]), %%zmm\z, %%zmm\z
+            .endm
         .endm
         .if %c[size] == 8
             INSTRUCTIONS q
@@ -56,10 +65,22 @@ template <size_t MR, size_t NV, typename T>
             BROADCAST %%(\at), <\base>, %%(24 + 2 * ((\g) & 1))
             BROADCAST %%(\at + %c[size]), <\base>, %%(25 + 2 * ((\g) & 1))
         .endm
+        .macro LOAD_A_FROM_ROWS g, at, first, second
+            BROADCAST %%(\at), <\first>, %%(24 + 2 * ((\g) & 1))
+            BROADCAST %%(\at), <\second>, %%(25 + 2 * ((\g) & 1))
+        .endm
         .macro LOAD_A g
             .set row, (\g) %% %c[mr]
             .set at, (\g) / %c[mr] * 2 * %c[size]
-            .if (\g) == 2 * %c[mr]
+            .if %c[wide]
+                .if (\g) == 2 * %c[mr]
+                    LOAD_A_FROM_ROWS \g, 0, <%[nextA]>, <%[nextA], %[lda]>
+                .elseif at == 0
+                    LOAD_A_FROM_ROWS \g, %%(row * %c[size]), <%[a]>, <%[a], %[lda]>
+                .else
+                    LOAD_A_FROM_ROWS \g, %%(row * %c[size]), <%[a], %[lda], 2>, <%[a], %[a3]>
+                .endif
+            .elseif (\g) == 2 * %c[mr]
                 LOAD_A_FROM \g, 0, <%[nextA]>
             .elseif row == 0
                 LOAD_A_FROM \g, %%(at), <%[a]>
@@ -73,6 +94,21 @@ template <size_t MR, size_t NV, typename T>
                 LOAD_A_FROM \g, %%(at), <%[a3], %[lda]>
             .else
                 LOAD_A_FROM \g, %%(at), <%[a3], %[lda], 2>
+            .endif
+        .endm
+        # Prefetch number i < 4 of a round.
+        .macro FETCH_NEXT i
+            .if !%c[wide]
+                mov \i * 8(%[ahead]), %[line]
+                prefetcht1 (%[line])
+            .elseif \i == 0
+                prefetcht1 %c[distance](%[a])
+            .elseif \i == 1
+                prefetcht1 %c[distance](%[a], %[lda])
+            .elseif \i == 2
+                prefetcht1 %c[distance](%[a], %[lda], 2)
+            .else
+                prefetcht1 %c[distance](%[a], %[a3])
             .endif
         .endm
         # Vector v of an even and an odd row of B.
@@ -94,6 +130,10 @@ template <size_t MR, size_t NV, typename T>
         .macro STORE z
             vmovdqa64 %%zmm\z, \z * 64(%[sums])
         .endm
+        .macro ADD_TO_MEMORY at, z
+            PLUS_FROM \at, %%(\z)
+            vmovdqa64 %%zmm\z, \at(%[sums])
+        .endm
 
         .set i, 0
         .rept %c[mr] * %c[nv]
@@ -112,7 +152,11 @@ template <size_t MR, size_t NV, typename T>
     1:
         # In the last round, what is loaded for the next one must not lie outside
         # the matrix. So load something else.
-        lea 4 * %c[size](%[a]), %[nextA]
+        .if %c[wide]
+            lea (%[a], %[lda], 4), %[nextA]
+        .else
+            lea 4 * %c[size](%[a]), %[nextA]
+        .endif
         lea 4 * %c[nv] * 64(%[b]), %[nextB]
         cmp $1, %[rounds]
         cmove %[a], %[nextA]
@@ -121,9 +165,8 @@ template <size_t MR, size_t NV, typename T>
         .rept 2 * %c[mr]
             .set i, 0
             .rept 4
-                .if i * 2 * %c[mr] / 4 == g
-                    mov i * 8(%[ahead]), %[line]
-                    prefetcht1 (%[line])
+                .if i * 2 * %c[mr] / 4 == g && %c[fetch]
+                    FETCH_NEXT %%(i)
                 .endif
                 .set i, i + 1
             .endr
@@ -146,25 +189,41 @@ template <size_t MR, size_t NV, typename T>
         .endr
         mov %[nextA], %[a]
         mov %[nextB], %[b]
-        add $4 * %c[size], %[a3]
-        add $32, %[ahead]
+        .if !%c[wide]
+            add $4 * %c[size], %[a3]
+            add $32, %[ahead]
+        .endif
         dec %[rounds]
         jnz 1b
 
         ACCUMULATE %%(2 * %c[mr] * %c[nv] - 1)
-        .set i, 0
-        .rept %c[mr] * %c[nv]
-            STORE %%(i)
-            .set i, i + 1
-        .endr
-        .irp name, INSTRUCTIONS, PLUS, TIMES, BROADCAST, LOAD_A_FROM, LOAD_A, LOAD_VECTOR, LOAD_B, ACCUMULATE, CLEAR, STORE
+        .if %c[wide]
+            .set i, 0
+            .rept %c[mr]
+                .set v, 0
+                .rept %c[nv]
+                    ADD_TO_MEMORY %%(v * 64), %%(i * %c[nv] + v)
+                    .set v, v + 1
+                .endr
+                add %[sumSkip], %[sums]
+                .set i, i + 1
+            .endr
+        .else
+            .set i, 0
+            .rept %c[mr] * %c[nv]
+                STORE %%(i)
+                .set i, i + 1
+            .endr
+        .endif
+        .irp name, INSTRUCTIONS, PLUS, TIMES, BROADCAST, PLUS_FROM, LOAD_A_FROM, LOAD_A_FROM_ROWS, LOAD_A, FETCH_NEXT, LOAD_VECTOR, LOAD_B, ACCUMULATE, CLEAR, STORE, ADD_TO_MEMORY
             .purgem \name
         .endr
         .noaltmacro
     )"
                  : [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead),
-                   [nextA] "=&r"(nextA), [nextB] "=&r"(nextB), [line] "=&r"(line)
-                 : [lda] "r"(lda * sizeof(T)), [sums] "r"(sums), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T))
+                   [sums] "+r"(sums), [nextA] "=&r"(nextA), [nextB] "=&r"(nextB), [line] "=&r"(line)
+                 : [lda] "r"(lda * sizeof(T)), [sumSkip] "r"(sumSkip * sizeof(T)), [mr] "i"(MR), [nv] "i"(NV),
+                   [size] "i"(sizeof(T)), [wide] "i"(WIDE), [fetch] "i"(FETCH), [distance] "i"(WIDE_AHEAD_BYTES)
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
                    "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28", "zmm29", "zmm30");

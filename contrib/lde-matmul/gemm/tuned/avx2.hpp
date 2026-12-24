@@ -17,7 +17,7 @@ namespace gemm_tuned::avx2 {
 
 constexpr size_t FP_MR = 6, FP_NV = 2;
 constexpr size_t FP_L2_BYTES = 256 << 10, FP_KC = 256;
-constexpr bool FP_HAS_WIDE = false;
+constexpr bool HAS_WIDE = false;
 
 // The largest number of rows of C for which B is streamed, see few_rows.hpp.
 template <typename T> constexpr size_t FP_FEW = 16;

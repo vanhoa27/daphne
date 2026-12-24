@@ -23,7 +23,7 @@ namespace gemm_tuned::avx512 {
 
 constexpr size_t FP_MR = 6, FP_NV = 4;
 constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
-constexpr bool FP_HAS_WIDE = true;
+constexpr bool HAS_WIDE = true;
 
 // The largest number of rows of C for which B is streamed, see few_rows.hpp.
 template <typename T> constexpr size_t FP_FEW = sizeof(T) == 4 ? 16 : 10;
@@ -31,6 +31,9 @@ template <typename T> constexpr size_t FP_FEW = sizeof(T) == 4 ? 16 : 10;
 // them the rows are prefetched.
 constexpr size_t FP_STREAM_DEPTH = 22, INT_STREAM_DEPTH = 24, STREAM_AHEAD_BYTES = 512;
 constexpr size_t INT_MR = 4, INT_NV = 4;
+// How far ahead B is prefetched when it is read in place, see wide.hpp, and up to
+// what size it is assumed to be in L3.
+constexpr size_t WIDE_AHEAD_BYTES = 128, WIDE_L3_BYTES = 16 << 20;
 template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 // For lambdas, which do not take over the target of the region they are in.
@@ -44,13 +47,13 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "few_rows.hpp"
 
-#include "wide_fp.hpp"
+#include "winograd.hpp"
+
+#include "wide.hpp"
 
 #include "fp_tile_avx512.hpp"
 
 #include "blocked_fp.hpp"
-
-#include "winograd.hpp"
 
 #include "strassen.hpp"
 
