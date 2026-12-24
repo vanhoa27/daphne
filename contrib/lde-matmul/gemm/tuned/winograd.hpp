@@ -12,10 +12,10 @@
 
 // C[MR x NR] = A[MR x kc] * B[kc x NR], or += if add is set. A is read in place,
 // B is a packed panel. An odd last index is paired with zeros: B holds them, A
-// may end right there.
+// may end right there. Fetches a line of ahead per inner index.
 template <typename T, size_t MR, size_t NV>
 void winogradKernel(size_t kc, const T *a, size_t lda, const T *b, const T *rowTerms, const T *columnTerms, T *c,
-                    size_t ldc, typename Simd<T>::Mask last, bool add) {
+                    size_t ldc, typename Simd<T>::Mask last, bool add, const char *const *ahead) {
     using S = Simd<T>;
     using V = typename S::V;
     constexpr size_t W = S::W;
@@ -27,7 +27,9 @@ void winogradKernel(size_t kc, const T *a, size_t lda, const T *b, const T *rowT
         for (size_t v = 0; v < NV; ++v)
             acc[i][v] = S::zero();
 
-    for (; kc >= 2; kc -= 2, a += 2, b += 2 * NV * W) {
+    for (; kc >= 2; kc -= 2, a += 2, b += 2 * NV * W, ahead += 2) {
+        fetchLine(ahead[0]);
+        fetchLine(ahead[1]);
         V even[NV], odd[NV];
 #pragma GCC unroll 8
         for (size_t v = 0; v < NV; ++v) {
@@ -69,7 +71,8 @@ void winogradKernel(size_t kc, const T *a, size_t lda, const T *b, const T *rowT
 
 template <typename T> struct WinogradKernels {
     using S = Simd<T>;
-    using Fn = void (*)(size_t, const T *, size_t, const T *, const T *, const T *, T *, size_t, typename S::Mask, bool);
+    using Fn = void (*)(size_t, const T *, size_t, const T *, const T *, const T *, T *, size_t, typename S::Mask, bool,
+                        const char *const *);
     static constexpr size_t MR = INT_MR, NV = INT_NV, NR = NV * S::W;
 
     template <size_t V, size_t... I> static constexpr std::array<Fn, MR> byRows(std::index_sequence<I...>) {
@@ -105,6 +108,7 @@ template <typename T> void panelTerms(const T *b, size_t kc, size_t vectors, T *
 
 struct WinogradScratch {
     Scratch a, b, terms;
+    LineQueue ahead;
 };
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
@@ -114,7 +118,7 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     constexpr size_t W = S::W, MR = Kernels::MR, NR = Kernels::NR;
     static thread_local WinogradScratch scratch;
     static const Blocking blocking{explore("GEMM_KC", INT_BLOCKING<T>.kc), explore("GEMM_NC", INT_BLOCKING<T>.nc)};
-    static const size_t MC = explore("GEMM_MC", 1000);
+    static const size_t MC = explore("GEMM_MC", 1000), AHEAD = explore("GEMM_AHEAD", 3);
 
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
     const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, blocking.kc)), 2);
@@ -134,9 +138,6 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                 transposeInto(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
             }
-            for (size_t i = 0; i < mc; ++i)
-                rowTerms[i] = rowTerm(a + i * lda, kc);
-
             for (size_t jc = j0; jc < j1; jc += ncMax) {
                 const size_t nc = std::min(ncMax, j1 - jc);
                 packBlock(pr, p0, kc, jc, nc, Kernels::NV, packedB);
@@ -144,11 +145,26 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                     panelTerms(packedB + j * kc, kc, divUp(std::min(NR, nc - j), W), columnTerms + j);
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
+                    // Right before their use, when these rows are in L2 already.
+                    if (jc == j0)
+                        for (size_t x = i; x < i + mr; ++x)
+                            rowTerms[x] = rowTerm(a + x * lda, kc);
+                    LineQueue &ahead = scratch.ahead;
+                    ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2), kc);
+                    const bool lastPanel = r + 1 == rowPanels;
+                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
+                    if (AHEAD & 1)
+                        ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
+                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
+                                      nc * sizeof(T));
+                    ahead.finish(a, kc);
                     for (size_t j = 0; j < nc; j += NR) {
                         const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
                         Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc, rowTerms + i,
                                                             columnTerms + j, pr.c(ic + i, jc + j), pr.ldc,
-                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0);
+                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0,
+                                                            ahead.take(kc));
                     }
                     i += mr;
                 }

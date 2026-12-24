@@ -47,29 +47,6 @@ void packBlock(const Problem<T> &pr, size_t p0, size_t kc, size_t jc, size_t nc,
     }
 }
 
-// The cache lines of a block of a matrix, as offsets from its first element. A
-// kernel can walk through them with one load per line and no arithmetic, which
-// would take ports away from the multiplications.
-struct LineList {
-    const char *base = nullptr;
-    const uint32_t *next = nullptr, *end = nullptr;
-};
-
-// Lists the lines along the rows, the order memory delivers fastest. After the
-// end follow slack entries that repeat the first line.
-inline LineList listLines(size_t rows, size_t rowBytes, size_t strideBytes, Scratch &scratch, size_t slack) {
-    if (rows * strideBytes > UINT32_MAX)
-        rows = 0;
-    // One more than fits: the first element rarely starts a line.
-    const size_t perRow = rowBytes / CACHE_LINE + 1;
-    uint32_t *list = scratch.get<uint32_t>(rows * perRow + slack), *out = list;
-    for (size_t r = 0; r < rows; ++r)
-        for (size_t l = 0; l < perRow; ++l)
-            *out++ = static_cast<uint32_t>(r * strideBytes + l * CACHE_LINE);
-    std::fill_n(out, slack, 0);
-    return {nullptr, list, out};
-}
-
 // A row skip for cols elements that keeps rows from sharing an L1 set: whole
 // cache lines, and an odd number of them.
 template <typename T> constexpr size_t rowSkipFor(size_t cols) {

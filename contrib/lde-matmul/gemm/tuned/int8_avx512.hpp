@@ -39,40 +39,48 @@ inline __m512i addHalves(__m512i x, __m512i y) {
                             _mm512_mask_blend_epi16(ODD_WORDS, _mm512_srli_epi32(x, 16), y));
 }
 
+// acc += x * y for four consecutive inner indices, x being one row of A.
+[[gnu::always_inline]] inline void int8Row(__m512i x, const __m512i (&y)[4], __m512i (&acc)[4]) {
+#pragma GCC unroll 4
+    for (size_t v = 0; v < 4; ++v)
+        acc[v] = _mm512_add_epi16(acc[v], _mm512_maddubs_epi16(x, y[v]));
+}
+
 // C[MR x 64] = A[MR x kc] * B[kc x 64], or += if add is set. A is read in place.
-// Bit j of flips[i] tells whether column j of row i needs 128 added.
+// Bit j of flips[i] tells whether column j of row i needs 128 added. Fetches
+// kc / 4 lines of ahead.
 template <size_t MR>
 void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8_t *c, size_t ldc, __mmask64 columns,
-                const uint64_t *flips, size_t flipStride, bool add) {
-    __m512i acc[MR][4];
+                const uint64_t *flips, size_t flipStride, bool add, const char *const *ahead) {
+    __m512i acc[MR][4], y[4];
 #pragma GCC unroll 8
     for (size_t i = 0; i < MR; ++i)
 #pragma GCC unroll 4
         for (size_t v = 0; v < 4; ++v)
             acc[i][v] = _mm512_setzero_si512();
 
+    for (; kc >= 4; kc -= 4, a += 4, b += 4 * I8_NR, ++ahead) {
+        fetchLine(*ahead);
+#pragma GCC unroll 4
+        for (size_t v = 0; v < 4; ++v)
+            y[v] = _mm512_load_si512(b + v * 64);
+        // Straight from memory: a broadcast from a general register would take
+        // port 5 away from the arithmetic.
+#pragma GCC unroll 8
+        for (size_t i = 0; i < MR; ++i)
+            int8Row(_mm512_broadcastd_epi32(_mm_loadu_si32(a + i * lda)), y, acc[i]);
+    }
     // The last step may cover fewer than 4 inner indices. B is padded with
     // zeros there, but A may end right behind them.
-    for (size_t left = kc; left; b += 4 * I8_NR) {
-        const size_t width = std::min<size_t>(left, 4);
-        __m512i y[4];
-#pragma GCC unroll 4
+    if (kc) {
         for (size_t v = 0; v < 4; ++v)
             y[v] = _mm512_load_si512(b + v * 64);
 #pragma GCC unroll 8
         for (size_t i = 0; i < MR; ++i) {
             uint32_t four = 0;
-            if (width == 4) [[likely]]
-                std::memcpy(&four, a + i * lda, 4);
-            else
-                std::memcpy(&four, a + i * lda, width);
-            const __m512i x = _mm512_set1_epi32(static_cast<int>(four));
-#pragma GCC unroll 4
-            for (size_t v = 0; v < 4; ++v)
-                acc[i][v] = _mm512_add_epi16(acc[i][v], _mm512_maddubs_epi16(x, y[v]));
+            std::memcpy(&four, a + i * lda, kc);
+            int8Row(_mm512_set1_epi32(static_cast<int>(four)), y, acc[i]);
         }
-        a += width;
-        left -= width;
     }
 
 #pragma GCC unroll 8
@@ -88,7 +96,7 @@ void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8
 }
 
 using Int8Kernel = void (*)(size_t, const uint8_t *, size_t, const uint8_t *, uint8_t *, size_t, __mmask64,
-                            const uint64_t *, size_t, bool);
+                            const uint64_t *, size_t, bool, const char *const *);
 template <size_t... I> constexpr std::array<Int8Kernel, I8_MR> int8KernelTable(std::index_sequence<I...>) {
     return {int8Kernel<I + 1>...};
 }
@@ -214,12 +222,14 @@ inline void multiplyBits(const uint8_t *lowBits, size_t lowBitStride, size_t row
 
 struct Int8Scratch {
     Scratch a, b, lowBits, flags, flips, table;
+    LineQueue ahead;
 };
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     static thread_local Int8Scratch scratch;
     static const size_t MC = explore("GEMM_MC", 1008), KC = explore("GEMM_KC", 1024), NC = explore("GEMM_NC", 640);
+    static const size_t AHEAD = explore("GEMM_AHEAD", 3);
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
     const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, KC)), 8);
     const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), I8_NR);
@@ -277,11 +287,20 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
 
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
+                    LineQueue &ahead = scratch.ahead;
+                    ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2), kc / 4);
+                    const bool lastPanel = r + 1 == rowPanels;
+                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(I8_MR, mc - next);
+                    if (AHEAD & 1)
+                        ahead.addRows(a + next * lda, lda, rows, kc);
+                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc, rows, nc);
+                    ahead.finish(a, kc / 4);
                     for (size_t w = 0; w < words; ++w)
                         INT8_KERNELS[mr - 1](kc, a + i * lda, lda, packedB + w * I8_NR * padded,
                                              pr.c(ic + i, jc + w * I8_NR), pr.ldc,
                                              firstBytes(std::min(I8_NR, nc - w * I8_NR)),
-                                             flips ? flips + i * words + w : nullptr, words, p0 != 0);
+                                             flips ? flips + i * words + w : nullptr, words, p0 != 0, ahead.take(kc / 4));
                     i += mr;
                 }
             }

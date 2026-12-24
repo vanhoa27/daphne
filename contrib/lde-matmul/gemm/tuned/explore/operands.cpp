@@ -2,12 +2,14 @@
 // an operand are the same one, so it never leaves the cache while the kernel
 // executes the same instructions.
 //
-//   PIN=11 ./run.sh operands
+//   PIN=11 ./run.sh operands [types [shapes]]
 #include <asm/unistd.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <linux/perf_event.h>
+#include <sstream>
+#include <string>
 #include <unistd.h>
 #include "gemm_core.hpp"
 using namespace gemm_tuned;
@@ -31,4 +33,23 @@ template <typename T> void go(const char *name, size_t M, size_t N, size_t K) {
     }
     printf("\n"); delete[] a; delete[] b; delete[] c;
 }
-int main(int argc, char **) { go<double>("f64", 64, 2048, 2048); go<float>("f32", 64, 2048, 2048); if (argc > 1) return 0; go<double>("f64", 2048, 2048, 64); go<float>("f32", 2048, 2048, 64); go<double>("f64", 2048, 2048, 2048); go<float>("f32", 2048, 2048, 2048); go<double>("f64", 1000, 1000, 1000); go<float>("f32", 1000, 1000, 1000); }
+int main(int argc, char **argv) {
+    const std::string types = argc > 1 ? argv[1] : "f32,f64,i8,i32,i64";
+    std::stringstream shapes(argc > 2 ? argv[2] : "1000x1000x1000,2048x2048x2048,64x2048x2048,2048x64x2048,2048x2048x64");
+    for (std::string shape; std::getline(shapes, shape, ',');) {
+        size_t M, N, K;
+        if (std::sscanf(shape.c_str(), "%zux%zux%zu", &M, &N, &K) != 3)
+            return 1;
+        const auto wanted = [&](const char *t) { return ("," + types + ",").find("," + std::string(t) + ",") != std::string::npos; };
+        if (wanted("f32"))
+            go<float>("f32", M, N, K);
+        if (wanted("f64"))
+            go<double>("f64", M, N, K);
+        if (wanted("i8"))
+            go<int8_t>("i8", M, N, K);
+        if (wanted("i32"))
+            go<int32_t>("i32", M, N, K);
+        if (wanted("i64"))
+            go<int64_t>("i64", M, N, K);
+    }
+}

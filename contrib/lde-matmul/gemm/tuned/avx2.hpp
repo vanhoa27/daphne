@@ -7,6 +7,7 @@
 #include <numeric>
 #include <utility>
 
+#include "ahead.hpp"
 #include "memory.hpp"
 #include "problem.hpp"
 #include "tuning.hpp"

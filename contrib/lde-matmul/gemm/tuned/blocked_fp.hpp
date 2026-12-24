@@ -15,12 +15,28 @@
 // L1 set of 8 lines. The taller 14 x 2 tile has to copy A then, which costs more
 // than it gains.
 
+// One inner index: acc += A[:, p] * B[p, :].
+template <typename T, size_t MR, size_t NV>
+[[gnu::always_inline]] inline void fpStep(const T *a, size_t lda, const T *b, typename Simd<T>::V (&acc)[MR][NV]) {
+    using S = Simd<T>;
+    typename S::V row[NV];
+#pragma GCC unroll 8
+    for (size_t v = 0; v < NV; ++v)
+        row[v] = S::load(b + v * S::W);
+#pragma GCC unroll 32
+    for (size_t i = 0; i < MR; ++i) {
+        const auto x = S::broadcast(a + i * lda);
+#pragma GCC unroll 8
+        for (size_t v = 0; v < NV; ++v)
+            acc[i][v] = S::fma(x, row[v], acc[i][v]);
+    }
+}
+
 // C[MR x NV vectors] = A[MR x kc] * B[kc x NV vectors], or += if accumulate is
-// set. A is stored by rows, B is a packed panel. With AHEAD, every second inner
-// index prefetches the next line of ahead.
-template <typename T, size_t MR, size_t NV, bool AHEAD>
+// set. A is stored by rows, B is a packed panel. Fetches kc / 2 lines of ahead.
+template <typename T, size_t MR, size_t NV>
 void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
-              bool accumulate, const LineList &ahead) {
+              bool accumulate, const char *const *ahead) {
     using S = Simd<T>;
     using V = typename S::V;
     constexpr size_t W = S::W;
@@ -38,27 +54,15 @@ void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, t
         prefetchWrite(c + i * ldc + NV * W - 1);
     }
 
-    const char *base = ahead.base;
-    const uint32_t *line = ahead.next;
-    // Loop overhead competes with the multiply-adds for ports; more than 2
-    // steps per round gain nothing.
-#pragma GCC unroll 2
-    for (; kc; --kc, ++a, b += NV * W) {
-        if constexpr (AHEAD)
-            if (kc % 2 == 0)
-                _mm_prefetch(base + *line++, _MM_HINT_T1);
-        V row[NV];
-#pragma GCC unroll 8
-        for (size_t v = 0; v < NV; ++v)
-            row[v] = S::load(b + v * W);
-#pragma GCC unroll 32
-        for (size_t i = 0; i < MR; ++i) {
-            const V x = S::broadcast(a + i * lda);
-#pragma GCC unroll 8
-            for (size_t v = 0; v < NV; ++v)
-                acc[i][v] = S::fma(x, row[v], acc[i][v]);
-        }
+    // Two steps per round, because loop overhead competes with the multiply-adds
+    // for ports. More steps gain nothing.
+    for (; kc >= 2; kc -= 2, a += 2, b += 2 * NV * W, ++ahead) {
+        fetchLine(*ahead);
+        fpStep(a, lda, b, acc);
+        fpStep(a + 1, lda, b + NV * W, acc);
     }
+    if (kc)
+        fpStep(a, lda, b, acc);
 
 #pragma GCC unroll 32
     for (size_t i = 0; i < MR; ++i, c += ldc) {
@@ -70,13 +74,13 @@ void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, t
     }
 }
 
-template <typename T, bool AHEAD> struct FpKernels {
+template <typename T> struct FpKernels {
     using S = Simd<T>;
-    using Fn = void (*)(size_t, const T *, size_t, const T *, T *, size_t, typename S::Mask, bool, const LineList &);
+    using Fn = void (*)(size_t, const T *, size_t, const T *, T *, size_t, typename S::Mask, bool, const char *const *);
     static constexpr size_t MR = FP_MR, NV = FP_NV;
 
     template <size_t V, size_t... I> static constexpr std::array<Fn, MR> byRows(std::index_sequence<I...>) {
-        return {fpKernel<T, I + 1, V, AHEAD>...};
+        return {fpKernel<T, I + 1, V>...};
     }
     template <size_t... V> static constexpr std::array<std::array<Fn, MR>, NV> all(std::index_sequence<V...>) {
         return {byRows<V + 1>(std::make_index_sequence<MR>{})...};
@@ -85,76 +89,20 @@ template <typename T, bool AHEAD> struct FpKernels {
 };
 
 struct FpScratch {
-    Scratch b, a, lines;
+    Scratch b, a;
+    LineQueue ahead;
 };
-
-// Few rows: B is used so little that loading and packing it takes as long as
-// computing. So every panel of B is packed into L1, used for all rows at once and
-// never written to L2. Meanwhile the kernel fetches the next block of B from
-// memory into L2. All depth blocks of a strip of C follow each other, so that the
-// strip stays in L2 as well.
-template <typename T> void fpFewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    using S = Simd<T>;
-    constexpr size_t W = S::W, MR = FP_MR, NR = FP_NV * W;
-    static thread_local FpScratch scratch;
-    static const size_t STRIP = explore("GEMM_STRIP", 2048) / sizeof(T), KC = explore("GEMM_KCF", 64);
-    static const bool AHEAD = explore("GEMM_AHEAD", 1);
-
-    const size_t M = i1 - i0, N = j1 - j0, rowPanels = divUp(M, MR);
-    const size_t ncMax = roundUp(divUp(N, divUp(N, STRIP)), NR), kcMax = divUp(pr.K, divUp(pr.K, KC));
-    T *panel = scratch.b.get<T>(kcMax * NR);
-    const T *a = pr.a(i0, 0);
-    size_t lda = pr.lda;
-    if (pr.transA) {
-        lda = rowSkipFor<T>(pr.K);
-        T *rows = scratch.a.get<T>((M + W) * lda);
-        transposeInto(a, pr.lda, M, pr.K, rows, lda);
-        a = rows;
-    }
-    const size_t strideBytes = pr.ldb * sizeof(T);
-    const LineList lines = pr.transB ? listLines(ncMax, kcMax * sizeof(T), strideBytes, scratch.lines, kcMax)
-                                     : listLines(kcMax, ncMax * sizeof(T), strideBytes, scratch.lines, kcMax);
-
-    for (size_t jc = j0; jc < j1; jc += ncMax) {
-        const size_t nc = std::min(ncMax, j1 - jc);
-        for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
-            const size_t kc = std::min(kcMax, pr.K - p0);
-            LineList next = lines;
-            if (p0 + kcMax < pr.K)
-                next.base = reinterpret_cast<const char *>(pr.b(p0 + kcMax, jc));
-            else if (jc + ncMax < j1)
-                next.base = reinterpret_cast<const char *>(pr.b(0, jc + ncMax));
-            else
-                next = {};
-            for (size_t j = 0; j < nc; j += NR) {
-                const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
-                const auto last = S::firstLanes(cols - (vectors - 1) * W);
-                packBlock(pr, p0, kc, jc + j, cols, FP_NV, panel);
-                for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = (M - i) / (rowPanels - r);
-                    const bool fetch = AHEAD && next.next < next.end;
-                    const auto &table = fetch ? FpKernels<T, true>::table : FpKernels<T, false>::table;
-                    table[vectors - 1][mr - 1](kc, a + i * lda + p0, lda, panel, pr.c(i0 + i, jc + j), pr.ldc, last,
-                                               p0 != 0, next);
-                    next.next += fetch ? kc / 2 : 0;
-                    i += mr;
-                }
-            }
-        }
-    }
-}
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     using S = Simd<T>;
-    constexpr size_t W = S::W, MR = FP_MR, NV = FP_NV, NR = NV * W;
+    using Kernels = FpKernels<T>;
+    constexpr size_t W = S::W, NV = Kernels::NV, MR = Kernels::MR, NR = NV * W;
     static thread_local FpScratch scratch;
     static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
-    static const size_t MC = explore("GEMM_MC", 1024), FEW = explore("GEMM_FEW", 192);
+    static const size_t MC = explore("GEMM_MC", 1024), AHEAD = explore("GEMM_AHEAD", 3);
 
     const size_t M = i1 - i0, N = j1 - j0;
-    if (M <= FEW)
-        return fpFewRows(pr, i0, i1, j0, j1);
     const size_t mcMax = pr.transA ? divUp(M, divUp(M, MC)) : M;
     const size_t ncTarget = std::min(N, std::max(NR, L2 / std::min(pr.K, KC)));
     const size_t ncMax = roundUp(divUp(N, divUp(N, ncTarget)), NR);
@@ -181,11 +129,22 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
                 // leave most of the multiply-add latency idle.
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
+                    LineQueue &ahead = scratch.ahead;
+                    ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2), kc / 2);
+                    const bool lastPanel = r + 1 == rowPanels;
+                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
+                    if (AHEAD & 1)
+                        ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
+                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
+                                      nc * sizeof(T));
+                    ahead.finish(a, kc / 2);
                     for (size_t j = 0; j < nc; j += NR) {
                         const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
-                        FpKernels<T, false>::table[vectors - 1][mr - 1](
-                            kc, a + i * lda, lda, packedB + j * kc, pr.c(ic + i, jc + j), pr.ldc,
-                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0, {});
+                        Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc,
+                                                            pr.c(ic + i, jc + j), pr.ldc,
+                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0,
+                                                            ahead.take(kc / 2));
                     }
                     i += mr;
                 }
