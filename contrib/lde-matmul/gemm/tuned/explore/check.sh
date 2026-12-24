@@ -3,7 +3,8 @@
 # with its own seeds. Small shapes find edge cases, large ones block borders. The
 # "tight" shards use blocks of a few dozen elements and take every special path
 # from the smallest size on, so that small shapes, thousands per second, cover all
-# borders between blocks, both levels of Strassen and the driver for few rows.
+# borders between blocks, both levels of Strassen and the driver for few rows. The
+# "threads" shard also uses as many threads as it may, however small the product.
 #
 #   ./check.sh [seconds per shard] [types]
 set -euo pipefail
@@ -18,13 +19,14 @@ tight=(GEMM_WIDE_BYTES=0 GEMM_SMALLEST=6 GEMM_LEAF=14 GEMM_SL2=6144 GEMM_CACHED=
 seed=$RANDOM
 pids=()
 for isa in avx512 avx2; do
-    for shard in 40 200 200 900 40-tight 120-tight; do
+    for shard in 40 200 900 40-tight 120-tight 80-threads; do
         seed=$((seed + 1))
         first=$((${#pids[@]} * 2))
         blocks=()
-        [[ $shard == *-tight ]] && blocks=("${tight[@]}")
+        [[ $shard == *-* ]] && blocks=("${tight[@]}")
+        [[ $shard == *-threads ]] && blocks+=(GEMM_START=0)
         env GEMM_TUNED_ISA=$isa "${blocks[@]}" taskset -c "$first-$((first + 1))" "$GEMM_EXPLORE_OUT/fuzz" \
-            --seconds="$seconds" --seed="$seed" --max="${shard%-tight}" --types="$types" \
+            --seconds="$seconds" --seed="$seed" --max="${shard%-*}" --types="$types" \
             >"$GEMM_EXPLORE_OUT/fuzz-$isa-$seed.log" 2>&1 &
         pids+=("$!:$isa:$shard:$seed")
     done

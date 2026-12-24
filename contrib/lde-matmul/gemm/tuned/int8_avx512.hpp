@@ -340,11 +340,12 @@ inline void tabulateLowBits(const uint8_t *a, size_t lda, size_t rows, size_t kc
     // Shuffles that pick, for entry x, the sum of the lower or the higher two bits
     // of x: nothing, one byte, the other, or their sum. first[1] and last[1] are for
     // the second group in a lane.
-    const auto everyLane = [](__m128i x) __attribute__((target(TARGET_ISA))) { return _mm512_broadcast_i32x4(x); };
-    const __m512i first[2] = {everyLane(_mm_setr_epi8(-1, 0, 1, 8, -1, 0, 1, 8, -1, 0, 1, 8, -1, 0, 1, 8)),
-                              everyLane(_mm_setr_epi8(-1, 4, 5, 12, -1, 4, 5, 12, -1, 4, 5, 12, -1, 4, 5, 12))};
-    const __m512i last[2] = {everyLane(_mm_setr_epi8(-1, -1, -1, -1, 2, 2, 2, 2, 3, 3, 3, 3, 10, 10, 10, 10)),
-                             everyLane(_mm_setr_epi8(-1, -1, -1, -1, 6, 6, 6, 6, 7, 7, 7, 7, 14, 14, 14, 14))};
+    const __m512i first[2] = {
+        _mm512_broadcast_i32x4(_mm_setr_epi8(-1, 0, 1, 8, -1, 0, 1, 8, -1, 0, 1, 8, -1, 0, 1, 8)),
+        _mm512_broadcast_i32x4(_mm_setr_epi8(-1, 4, 5, 12, -1, 4, 5, 12, -1, 4, 5, 12, -1, 4, 5, 12))};
+    const __m512i last[2] = {
+        _mm512_broadcast_i32x4(_mm_setr_epi8(-1, -1, -1, -1, 2, 2, 2, 2, 3, 3, 3, 3, 10, 10, 10, 10)),
+        _mm512_broadcast_i32x4(_mm_setr_epi8(-1, -1, -1, -1, 6, 6, 6, 6, 7, 7, 7, 7, 14, 14, 14, 14))};
     const __m512i one = _mm512_set1_epi8(1);
     for (size_t p = 0; p < kc; p += 64, tables += FLIP_BLOCK) {
         const __mmask64 valid = firstBytes(std::min<size_t>(64, kc - p));

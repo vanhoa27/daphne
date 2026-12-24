@@ -87,9 +87,19 @@ template <typename T> bool check(size_t max, const char *type) {
     T filler;
     std::memset(&filler, 0xA5, sizeof filler);
 
-    const int threads = below(3) ? 1 : 1 + int(below(omp_get_num_procs()));
+    // More threads than cores are fine: this is about the grids they form.
+    const int threads = below(3) ? 1 : 1 + int(below(24));
     omp_set_num_threads(threads);
-    gemm_tuned::run(gemm_tuned::Problem<T>{M, N, K, a.data, lda, ta, b.data, ldb, tb, c.data, ldc});
+    const gemm_tuned::Problem<T> problem{M, N, K, a.data, lda, ta, b.data, ldb, tb, c.data, ldc};
+    if (below(8)) {
+        gemm_tuned::run(problem);
+    } else {
+        // Inside another parallel region, OpenMP grants a single thread, whatever
+        // the kernel asks for.
+#pragma omp parallel num_threads(2)
+#pragma omp single
+        gemm_tuned::run(problem);
+    }
 
     std::vector<Wide> row(N), mag(N);
     for (size_t i = 0; i < M; ++i) {

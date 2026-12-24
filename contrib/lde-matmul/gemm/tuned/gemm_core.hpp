@@ -31,37 +31,75 @@ template <typename T> size_t columnCut(size_t N, size_t part, size_t parts) {
     return std::min(N, divUp(N, COLUMN_UNIT<T>) * part / parts * COLUMN_UNIT<T>);
 }
 
-// A thread reads its rows of A in place while it computes, but has to wait for
-// its columns of B to be packed. So the estimate, in cycles per inner index, has
-// the tile itself and both copies, with those of B weighing more.
-template <typename T> ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) {
-    if (const size_t rows = explore("GEMM_ROWS", 0))
-        return {rows, threads / rows};
-    constexpr double PRODUCTS = std::is_same_v<T, float>    ? 26
-                                : std::is_same_v<T, double> ? 13
-                                : sizeof(T) == 1            ? 58
-                                : sizeof(T) == 4            ? 12
-                                                            : 4.7;
-    constexpr double PER_B = sizeof(T) / 1.3, PER_A = PER_B / 3;
-    // Float kernels are so fast that memory limits them on 24 cores. Then it counts
-    // that all threads in a row of the grid read the same rows of A at about the
-    // same time, and get them from each other through L3.
-    const auto readingA = [](size_t sharers) {
-        return std::is_floating_point_v<T> ? sizeof(T) * (0.04 + 0.11 / double(sharers)) : PER_A;
-    };
-    ThreadGrid best{threads, 1};
-    double bestCost = 1e300;
-    for (size_t r = 1; r <= threads; ++r) {
-        if (threads % r)
-            continue;
-        const size_t c = threads / r;
-        const double rows = divUp(M, r), cols = divUp(divUp(N, COLUMN_UNIT<T>), c) * COLUMN_UNIT<T>;
-        const double cost = rows * cols / PRODUCTS + cols * PER_B + rows * readingA(c);
-        if (cost < bestCost) {
-            bestCost = cost;
-            best = {r, c};
-        }
+// What the kernels reach with many threads, roughly.
+template <typename T>
+constexpr double PRODUCTS_PER_CYCLE = std::is_same_v<T, float>    ? 26
+                                      : std::is_same_v<T, double> ? 13
+                                      : sizeof(T) == 1            ? 58
+                                      : sizeof(T) == 4            ? 12
+                                                                  : 4.7;
+
+// Chooses how many threads to use, at most so many, and their grid, by estimating
+// the cycles each way takes. The constants are fitted to timing all grids of 1 to
+// 24 threads for 5 types and squares of 48 to 5000.
+template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, size_t K) {
+    static const size_t ROWS = explore("GEMM_ROWS", 0), THREADS = explore("GEMM_THREADS", 0);
+    if (THREADS || ROWS) {
+        const size_t rows = ROWS ? ROWS : 1;
+        return {rows, (THREADS ? THREADS : most) / rows};
     }
+    // Starting threads, waiting for the last one, and getting the data to their
+    // caches. The last term stands for the way to the second socket.
+    static const double START = double(explore("GEMM_START", 100)) / 100;
+    const auto overheadOf = [](double threads) { return START * (15000 + 1300 * threads + 28 * threads * threads); };
+
+    // Per inner index, a thread computes its tile, has to wait for its columns of B
+    // to be packed, and reads its rows of A in place, which counts less.
+    constexpr double PER_B = sizeof(T) / 1.3;
+    constexpr double ROWS_AT_ONCE = std::is_floating_point_v<T> || sizeof(T) == 1 ? 6 : 4;
+    const bool cached = double(M) * double(K) * sizeof(T) < 3e6;
+    const auto perA = [cached](double sharers) {
+        if (cached)
+            return 0.5 * sizeof(T);
+        // Float kernels are so fast that memory limits them on 24 cores. Then it
+        // counts that all threads in a row of the grid read the same rows of A at
+        // about the same time, and get them from each other through L3.
+        return std::is_floating_point_v<T> ? sizeof(T) * (0.04 + 0.11 / sharers) : PER_B / 3;
+    };
+    // All in floating point: a 64-bit integer division takes 40 cycles, and a small
+    // product only a few thousand.
+    const double units = std::ceil(double(N) / COLUMN_UNIT<T>);
+    const auto cyclesOf = [&](double r, double c) {
+        const double rows = std::ceil(std::ceil(double(M) / r) / ROWS_AT_ONCE) * ROWS_AT_ONCE;
+        const double cols = std::ceil(units / c) * COLUMN_UNIT<T>;
+        return double(K) * (rows * cols / PRODUCTS_PER_CYCLE<T> + cols * PER_B + rows * perA(c));
+    };
+
+    const double alone = cyclesOf(1, 1);
+    ThreadGrid best{1, 1};
+    double least = alone;
+    const auto consider = [&](unsigned threads) {
+        const double overhead = overheadOf(threads);
+        if (alone / threads + overhead >= least)
+            return;
+        for (unsigned r = 1; r <= threads; ++r) {
+            if (threads % r)
+                continue;
+            const double cycles = cyclesOf(r, threads / r) + overhead;
+            if (cycles < least) {
+                least = cycles;
+                best = {r, threads / r};
+            }
+        }
+    };
+    if (most > 1)
+        consider(unsigned(most));
+    // Fewer threads can only pay off for small products. More than half of them do
+    // not: they span both sockets, but leave cores idle.
+    if (alone < 2e5 * double(most))
+        for (const unsigned threads : {12u, 8u, 6u, 4u, 3u, 2u, 16u, 24u, 32u, 48u})
+            if (threads <= most / 2)
+                consider(threads);
     return best;
 }
 
@@ -118,20 +156,18 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
             std::fill_n(pr.c(i, 0), pr.N, T(0));
         return;
     }
-    // Below this many products per thread, starting the threads costs more
-    // than they save.
-    const double products = double(pr.M) * pr.N * pr.K;
-    const size_t threads = std::max(1.0, std::min<double>(omp_get_max_threads(), products / 250000));
+    const ThreadGrid grid = chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K);
+    const size_t threads = grid.rows * grid.cols;
     if (threads == 1) {
         tile(pr, 0, pr.M, 0, pr.N);
         return;
     }
-    const ThreadGrid grid = chooseGrid<T>(threads, pr.M, pr.N);
     Problem<T> shared = pr;
     shared.threads = threads;
 #pragma omp parallel num_threads(int(threads))
-    {
-        const size_t t = omp_get_thread_num(), r = t % grid.rows, c = t / grid.rows;
+    // OpenMP may grant fewer threads, a single one inside another parallel region.
+    for (size_t t = omp_get_thread_num(); t < threads; t += omp_get_num_threads()) {
+        const size_t r = t % grid.rows, c = t / grid.rows;
         const size_t i0 = pr.M * r / grid.rows, i1 = pr.M * (r + 1) / grid.rows;
         const size_t j0 = columnCut<T>(pr.N, c, grid.cols), j1 = columnCut<T>(pr.N, c + 1, grid.cols);
         probe(int(t), false);
