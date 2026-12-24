@@ -409,6 +409,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * kcMax), *flags = scratch.flags.get<uint8_t>(ncMax * kcMax / 8);
     uint8_t *tables = scratch.tables.get<uint8_t>(roundUp(kcMax, 64) / 8 * (FLIP_ROWS / 8 * 32));
     const Flips flips{scratch.flips.get<uint8_t>(2 * FLIP_ROWS / 8 * ncMax), ncMax};
+    LineQueue &ahead = scratch.ahead;
+    ahead.begin(pr.bytes(i1 - i0, j1 - j0), packedB, kcMax / 4);
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, I8_MR);
@@ -442,7 +444,6 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
 
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
-                    LineQueue &ahead = scratch.ahead;
                     const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
                     ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
                     const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;

@@ -5,6 +5,7 @@
 #include <immintrin.h>
 
 #include "memory.hpp"
+#include "tuning.hpp"
 
 namespace gemm_tuned {
 
@@ -20,17 +21,36 @@ class LineQueue {
     Scratch scratch;
     const char **lines = nullptr;
     size_t count = 0, used = 0, capacity = 0;
+    bool active = true;
 
   public:
+    // Call this once per block of work, before anything else. If all operands
+    // together have only so many bytes, they are in L2 anyway. Then the queue
+    // stays empty, because filling it costs up to 20% of the time of a tiny
+    // product. Kernels still get their lines, all of them harmless.
+    void begin(size_t operandBytes, const void *harmless, size_t longestTake) {
+        static const size_t CACHED = explore("GEMM_CACHED", 512 << 10);
+        active = operandBytes > CACHED;
+        if (!active) {
+            capacity = count = used = 0;
+            lines = scratch.get<const char *>(longestTake);
+            std::fill_n(lines, longestTake, static_cast<const char *>(harmless));
+        }
+    }
+
     // Empties the queue and makes room for that many lines, and for take() to
     // return up to longestTake.
     void restart(size_t lineCount, size_t longestTake) {
+        if (!active)
+            return;
         capacity = lineCount;
         lines = scratch.get<const char *>(lineCount + longestTake);
         count = used = 0;
     }
 
     void addRows(const void *first, size_t strideBytes, size_t rows, size_t rowBytes) {
+        if (!active)
+            return;
         const char *row = static_cast<const char *>(first);
         // One more than fits: rows rarely start at a line.
         const size_t perRow = rowBytes / CACHE_LINE + 1;
@@ -42,7 +62,8 @@ class LineQueue {
     // Must follow the last addRows. Kernels take a fixed number of lines, so the
     // list goes on with one that does no harm.
     void finish(const void *harmless, size_t longestTake) {
-        std::fill_n(lines + count, longestTake, static_cast<const char *>(harmless));
+        if (active)
+            std::fill_n(lines + count, longestTake, static_cast<const char *>(harmless));
     }
 
     const char *const *take(size_t n) {

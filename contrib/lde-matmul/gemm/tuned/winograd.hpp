@@ -121,6 +121,8 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), NR);
     T *packedB = scratch.b.template get<T>((kcMax + W) * (ncMax + NR));
     T *columnTerms = scratch.terms.template get<T>(ncMax + NR + mcMax), *rowTerms = columnTerms + ncMax + NR;
+    LineQueue &ahead = scratch.ahead;
+    ahead.begin(pr.bytes(i1 - i0, j1 - j0), packedB, kcMax);
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
@@ -145,7 +147,6 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                     if (jc == j0)
                         for (size_t x = i; x < i + mr; ++x)
                             rowTerms[x] = rowTerm(a + x * lda, kc);
-                    LineQueue &ahead = scratch.ahead;
                     const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
                     ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2) +
                                       nextRows * (ncMax * sizeof(T) / CACHE_LINE + 1),

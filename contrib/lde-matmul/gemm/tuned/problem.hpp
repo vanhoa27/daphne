@@ -22,6 +22,9 @@ template <typename T> struct Problem {
     const T *b(size_t p, size_t j) const { return transB ? B + j * ldb + p : B + p * ldb + j; }
     T *c(size_t i, size_t j) const { return C + i * ldc + j; }
 
+    // Bytes of all operands of an m x n part of C.
+    size_t bytes(size_t m, size_t n) const { return (m * K + K * n + m * n) * sizeof(T); }
+
     // The same product seen from the other side: C^T = op(B)^T * op(A)^T.
     Problem transposed(T *resultT, size_t skip) const {
         return {N, M, K, B, ldb, !transB, A, lda, !transA, resultT, skip, threads};

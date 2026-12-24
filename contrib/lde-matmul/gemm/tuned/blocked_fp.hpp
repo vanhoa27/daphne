@@ -126,6 +126,8 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     const size_t kcTarget = N <= ncMax ? std::max(L2 / ncMax, size_t(1)) : KC;
     const size_t kcMax = divUp(pr.K, divUp(pr.K, kcTarget));
     T *packedB = scratch.b.get<T>(kcMax * ncMax);
+    LineQueue &ahead = scratch.ahead;
+    ahead.begin(pr.bytes(M, N), packedB, kcMax / 2);
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
@@ -146,7 +148,6 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                 // leave most of the multiply-add latency idle.
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
-                    LineQueue &ahead = scratch.ahead;
                     ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2), kc / 2);
                     const bool lastPanel = r + 1 == rowPanels;
                     const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
