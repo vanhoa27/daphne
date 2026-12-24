@@ -56,6 +56,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "int8_avx512.hpp"
 
+#include "few_columns.hpp"
+
 inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, size_t cols, uint8_t *dst,
                              size_t dstSkip) {
     transposeBytes(src, srcSkip, rows, cols, dst, dstSkip);
