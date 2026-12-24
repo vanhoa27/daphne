@@ -27,9 +27,9 @@ started from. It enters the Nix devshell itself and builds what it needs, but
 the full build above has to have run once.
 
 ```bash
-./judge --record-baseline   # once per machine: v1, OpenBLAS and Eigen
+./judge --record-baseline   # once per machine: v1, OpenBLAS, MKL and Eigen
 ./judge                     # tests, then the one-core score
-./judge --full              # more sizes, thread scaling and the all-cores score
+./judge --full              # more sizes, thread scaling, all cores, AVX2 path
 ```
 
 - The score is the speedup over the baseline, with every value type weighted
@@ -37,8 +37,11 @@ the full build above has to have run once.
 - Only `gemm/tuned/` may differ from the `gemm-baseline-rename` branch.
 - It waits while others use the machine, and gives no score when the baseline
   does not reproduce its recorded time within 3%.
-- Extra compile flags for the tuned kernel, e.g. for AVX-512, go into
-  `gemm/tuned/compile_flags.txt`, one per line.
+- Extra compile flags for the tuned kernel go into
+  `gemm/tuned/compile_flags.txt`, one per line. AVX-512 is not allowed there,
+  only in functions that are selected at run time.
+- The tuned kernel must also run without AVX-512, and take that path when
+  `GEMM_TUNED_ISA=avx2` is set. The judge tests both paths.
 - Every run keeps its scores and Google Benchmark JSON in `judge-results/`,
   which git ignores.
 

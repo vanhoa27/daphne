@@ -3,11 +3,12 @@
 
   ./judge                    tests, then one-core benchmarks: about two minutes
   ./judge --full             adds more sizes and the thread scaling
-  ./judge --record-baseline  measures v1, OpenBLAS and Eigen for later runs
+  ./judge --record-baseline  measures v1, OpenBLAS, MKL and Eigen for later runs
 
 The score is the speedup over v1 (blis_lhs_per_thread): the geometric mean over
 the transpose cases of a shape, then over shapes, then over value types, so
-every type counts the same. One core and all cores are scored separately.
+every type counts the same. One core, all cores and, with --full, the AVX2 code
+path on one core are scored separately.
 
 There is no score if a test fails, a benchmarked result is wrong, files outside
 gemm/tuned/ differ from the locked branch, or the machine is too noisy.
@@ -24,7 +25,7 @@ import subprocess
 import sys
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from math import exp, log
 from pathlib import Path
@@ -42,7 +43,11 @@ TUNED_DIR = "contrib/lde-matmul/gemm/tuned"
 
 TYPES = ["float", "double", "int8_t", "int32_t", "int64_t", "uint8_t", "uint32_t", "uint64_t"]
 V1, TUNED = "gemm_blis_lhs_per_thread", "gemm_tuned"
-REFERENCES = ("openblas_gemm", "eigen_gemm")
+REFERENCES = ("openblas_gemm", "openblas_avx512_gemm", "mkl_gemm", "eigen_gemm", "eigen_avx512_gemm")
+
+# The tuned kernel must take its AVX2 path when this is set. Otherwise a machine
+# with AVX-512 would never test or time what a machine without it runs.
+FORCE_AVX2 = {"GEMM_TUNED_ISA": "avx2"}
 
 ALL_TRANS = ("NN", "NT", "TN", "TT")
 RECTANGLES = ("64x2048x2048", "2048x64x2048", "2048x2048x64")  # MxNxK
@@ -104,6 +109,15 @@ def check_only_tuned_changed():
         die(f"files outside gemm/tuned/ differ from {LOCKED_REF}:\n  " + "\n  ".join(changed))
 
 
+def check_compile_flags():
+    """These flags apply to the whole library, so AVX-512 here would crash it on
+    a CPU without. The kernel has to enable it per function and pick at run time."""
+    flags_file = ROOT / TUNED_DIR / "compile_flags.txt"
+    flags = flags_file.read_text().split() if flags_file.exists() else []
+    if bad := [f for f in flags if f.startswith(("-mavx512", "-mavx10", "-march"))]:
+        die(f"compile_flags.txt must not raise the instruction set of the whole library: {' '.join(bad)}")
+
+
 def build():
     if not (ROOT / "lib/libdaphnelib.so").exists():
         die("DAPHNE is not built yet; run the full build from README.md once")
@@ -125,13 +139,14 @@ def physical_cpus() -> list[list[int]]:
 
 
 def run_tests(cpus: list[int]):
-    # One shard per type width, each on its own cores. They cover both the
-    # signed and the unsigned type, since "int8" also matches "uint8".
-    shards = ["float or double", "int8", "int32", "int64"]
+    # One shard per type width and code path, each on its own cores. They cover
+    # both the signed and the unsigned type, since "int8" also matches "uint8".
+    shards = [(t, isa) for t in ("float or double", "int8", "int32", "int64") for isa in ({}, FORCE_AVX2)]
     width = max(1, len(cpus) // len(shards))
-    env = os.environ | {"DAPHNE_KERNEL_EXT": str(HERE / "matmulKernel-root.json"), "OMP_NUM_THREADS": str(width)}
     procs = []
-    for i, types in enumerate(shards):
+    for i, (types, isa) in enumerate(shards):
+        env = os.environ | isa
+        env |= {"DAPHNE_KERNEL_EXT": str(HERE / "matmulKernel-root.json"), "OMP_NUM_THREADS": str(width)}
         mine = cpus[i * width : (i + 1) * width] or cpus
         procs.append(
             subprocess.Popen(
@@ -141,10 +156,10 @@ def run_tests(cpus: list[int]):
             )
         )
     passed, failures = 0, []
-    for types, proc in zip(shards, procs):
+    for (types, isa), proc in zip(shards, procs):
         output, _ = proc.communicate()
         if proc.returncode:
-            failures.append(f"[{types}]\n{output[-3000:]}")
+            failures.append(f"[{types}{', AVX2 path' if isa else ''}]\n{output[-3000:]}")
         elif match := re.search(r"(\d+) passed", output):
             passed += int(match[1])
     if failures:
@@ -177,7 +192,9 @@ def wait_until_idle(limit: float = 2.0, patience_s: int = 600):
 Key = str  # "series/trans/type/shape/threads", see parse()
 
 
-def run_bench(group: Group, series: tuple[str, ...], cpus: list[int], out: Path, types: str = "[a-z0-9_]+") -> dict[Key, float]:
+def run_bench(
+    group: Group, series: tuple[str, ...], cpus: list[int], out: Path, types: str = "[a-z0-9_]+", extra_env: dict = {}
+) -> dict[Key, float]:
     """Seconds per call, the fastest of the repetitions: other load on the
     machine can only ever add time."""
     name = f"({'|'.join(series)})_({'|'.join(group.trans)})__{types}/"
@@ -187,7 +204,7 @@ def run_bench(group: Group, series: tuple[str, ...], cpus: list[int], out: Path,
     command += ["--benchmark_min_warmup_time=0", "--benchmark_min_time=0.05s"]
     command += [f"--benchmark_out={out}", "--benchmark_out_format=json"]
     # Threads fill the first socket before they spill into the second.
-    env = os.environ | {"OMP_PROC_BIND": "close", "OMP_PLACES": "cores"}
+    env = os.environ | {"OMP_PROC_BIND": "close", "OMP_PLACES": "cores"} | extra_env
     result = subprocess.run(command, env=env, capture_output=True, text=True)
     # A filter without a match leaves an empty file and still exits with 0.
     if result.returncode or not out.stat().st_size:
@@ -223,9 +240,10 @@ def speedups_by_type(times: dict[Key, float], baseline: dict[Key, float], thread
 
 def fingerprint() -> dict[str, str]:
     """What the recorded baseline times depend on."""
-    parts = ["gemm/baseline", "shared", "CMakeLists.txt"]
-    ids = {p: git("rev-parse", f"{LOCKED_REF}:contrib/lde-matmul/{p}") for p in parts}
-    ids["bench"] = git("rev-parse", f"{LOCKED_REF}:contrib/microbenchmarks/gemm_bench.cpp")
+    parts = ["lde-matmul/" + p for p in ("gemm/baseline", "shared", "CMakeLists.txt")]
+    parts += ["microbenchmarks/" + p for p in ("gemm_bench.cpp", "eigen_gemm.hpp", "eigen_avx512.cpp", "CMakeLists.txt")]
+    ids = {p: git("rev-parse", f"{LOCKED_REF}:contrib/{p}") for p in parts}
+    ids["flake.lock"] = git("rev-parse", f"{LOCKED_REF}:flake.lock")
     ids["cpu"] = re.search(r"model name\s*: (.*)", Path("/proc/cpuinfo").read_text())[1]
     return ids
 
@@ -241,14 +259,16 @@ def canary(baseline: dict[Key, float], cpu: int, out: Path) -> float:
     return geomean(seconds / baseline[key] for key, seconds in times.items()) - 1
 
 
-def measure(groups: list[Group], cpus: list[int], baseline: dict[Key, float], canary_cpu: int, out_dir: Path, tag: str):
+def measure(
+    groups: list[Group], cpus: list[int], baseline: dict[Key, float], canary_cpu: int, out_dir: Path, tag: str, env: dict = {}
+) -> dict[Key, float]:
     """Tuned kernel times, measured again once if the machine was not steady."""
     for attempt in range(2):
         wait_until_idle()
         before = canary(baseline, canary_cpu, out_dir / f"{tag}-canary-before.json")
         times: dict[Key, float] = {}
         for i, group in enumerate(groups):
-            times |= run_bench(group, (TUNED,), cpus, out_dir / f"{tag}-{i}.json")
+            times |= run_bench(group, (TUNED,), cpus, out_dir / f"{tag}-{i}.json", extra_env=env)
         after = canary(baseline, canary_cpu, out_dir / f"{tag}-canary-after.json")
         if max(abs(before), abs(after)) <= CANARY_TOLERANCE:
             print(f"noise       v1 is {before:+.1%} before and {after:+.1%} after, off its recorded time")
@@ -257,13 +277,19 @@ def measure(groups: list[Group], cpus: list[int], baseline: dict[Key, float], ca
     die("the machine is too noisy", code=3)
 
 
+def fastest_reference(baseline: dict[Key, float], case: str) -> tuple[str, float]:
+    """Name and seconds of the best library for "trans/type/shape/threads"."""
+    return min(((r, baseline[f"{r}/{case}"]) for r in REFERENCES if f"{r}/{case}" in baseline), key=lambda r: r[1])
+
+
 def print_table(times: dict[Key, float], baseline: dict[Key, float], speedups: dict[str, float], shape: str, threads: int):
     m, n, k = map(int, shape.split("x"))
-    print(f"\n{'':10}{'over v1':>9}{'G/s':>9}{'of reference':>18}   (G/s and reference at {m}, {threads} thread{'s' * (threads > 1)})")
+    print(f"\n{'':10}{'over v1':>9}{'G/s':>9}{'of best library':>18}   (last two at {m}, {threads} thread{'s' * (threads > 1)})")
     for vt in TYPES:
         seconds = times[f"{TUNED}/NN/{vt}/{shape}/{threads}"]
-        name, ref = next((r, baseline[key]) for r in REFERENCES if (key := f"{r}/NN/{vt}/{shape}/{threads}") in baseline)
-        print(f"{vt:10}{speedups[vt]:8.2f}x{2 * m * n * k / seconds / 1e9:9.1f}{ref / seconds:9.0%} {name.split('_')[0]}")
+        name, ref = fastest_reference(baseline, f"NN/{vt}/{shape}/{threads}")
+        rate = 2 * m * n * k / seconds / 1e9
+        print(f"{vt:10}{speedups[vt]:8.2f}x{rate:9.1f}{ref / seconds:9.0%} {name.removesuffix('_gemm')}")
 
 
 def print_scaling(times: dict[Key, float], baseline: dict[Key, float], shape: str):
@@ -271,13 +297,23 @@ def print_scaling(times: dict[Key, float], baseline: dict[Key, float], shape: st
     counts = sorted({int(k.split("/")[4]) for k in times if k.split("/")[3] == shape})
     print(f"{'threads':22}" + "".join(f"{t:7}" for t in counts))
     for vt in ("float", "int64_t"):
-        ref = next(r for r in REFERENCES if f"{r}/NN/{vt}/{shape}/1" in baseline)
-        for label, series, source in (("tuned", TUNED, times), ("v1", V1, baseline), (ref.split("_")[0], ref, baseline)):
+        ref, _ = fastest_reference(baseline, f"NN/{vt}/{shape}/{counts[-1]}")
+        for label, series, source in (
+            ("tuned", TUNED, times), ("v1", V1, baseline), (ref.removesuffix("_gemm"), ref, baseline)
+        ):
             t = [source[f"{series}/NN/{vt}/{shape}/{c}"] for c in counts]
             print(f"{vt + ' ' + label:22}" + "".join(f"{t[0] / s:7.1f}" for s in t))
 
 
 def record_baseline(sockets: list[list[int]], out_dir: Path):
+    for package, variable, library in (
+        ("mkl", "GEMM_MKL_LIB", "libmkl_rt.so"),
+        ("openblas-avx512", "GEMM_OPENBLAS_AVX512_LIB", "libopenblas.so"),
+    ):
+        link = BUILD / package
+        if subprocess.run(["nix", "build", f"{ROOT}#{package}", "--out-link", str(link)]).returncode:
+            die(f"could not build the {package} package in flake.nix")
+        os.environ[variable] = str(link / "lib" / library)
     cpus = [cpu for socket in sockets for cpu in socket]
     plan = [(g, [sockets[0][-1]]) for g in one_core_groups(full=True)]
     plan += [(g, cpus) for g in many_core_groups(len(cpus), len(sockets[0]))]
@@ -285,7 +321,11 @@ def record_baseline(sockets: list[list[int]], out_dir: Path):
     for i, (group, on) in enumerate(plan):
         wait_until_idle()
         print(f"[{i + 1}/{len(plan)}] {', '.join(group.shapes)} on {', '.join(map(str, group.threads))} threads", flush=True)
-        times |= run_bench(group, (V1, *REFERENCES), on, out_dir / f"baseline-{i}.json")
+        times |= run_bench(group, (V1,), on, out_dir / f"baseline-{i}.json")
+        # The score does not use these, and the slow ones would take most of
+        # the time, so the large sizes are measured once.
+        once = replace(group, repetitions=1) if group.shapes in (("4096",), ("8192",)) else group
+        times |= run_bench(once, REFERENCES, on, out_dir / f"references-{i}.json")
     drift = canary(times, sockets[0][-1], out_dir / "baseline-canary.json")
     if abs(drift) > CANARY_TOLERANCE:
         die(f"v1 drifted by {drift:+.1%} while recording; record again", code=3)
@@ -315,7 +355,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--full", action="store_true", help="more sizes and thread scaling")
-    mode.add_argument("--record-baseline", action="store_true", help="measure v1, OpenBLAS and Eigen")
+    mode.add_argument("--record-baseline", action="store_true", help="measure v1 and the libraries")
     args = parser.parse_args()
     enter_devshell()
 
@@ -329,6 +369,7 @@ def main():
 
     started = time.monotonic()
     check_only_tuned_changed()
+    check_compile_flags()
     commit = git("rev-parse", "--short", "HEAD") + ("+dirty" if git("status", "--porcelain", "--", TUNED_DIR) else "")
     baseline = None if args.record_baseline else load_baseline()
     build()
@@ -359,8 +400,14 @@ def main():
         print_table(many, baseline, by_type, "4096x4096x4096", len(cpus))
         print_scaling(times | many, baseline, "4096x4096x4096")
 
+        avx2 = measure(one_core_groups(False), [single], baseline, single, out_dir, "avx2", FORCE_AVX2)
+        by_type = speedups_by_type(avx2, baseline, 1)
+        score |= {"one_core_avx2": geomean(by_type.values()), "one_core_avx2_by_type": by_type}
+
     print()
-    for metric, label in (("one_core", "1 core"), ("all_cores", f"{len(cpus)} cores")):
+    for metric, label in (
+        ("one_core", "1 core"), ("all_cores", f"{len(cpus)} cores"), ("one_core_avx2", "AVX2 only")
+    ):
         if metric in score:
             print(f"SCORE {label:9} {score[metric]:.3f}x over v1   ({best_so_far(metric)})")
     (out_dir / "score.json").write_text(json.dumps(score, indent=1))
