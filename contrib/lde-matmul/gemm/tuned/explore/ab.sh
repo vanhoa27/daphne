@@ -4,8 +4,9 @@
 #
 #   ./ab.sh HEAD . --types=i8 --shapes=1000 [other options of bench]
 #
-# ROUNDS (default 5) sets how often they alternate, PIN the cores (default 11).
-# Prints the best products per cycle of each case for both, and the ratio.
+# ROUNDS (default 3) sets how often they alternate, PIN the cores (default 11).
+# Each run repeats a case three times, because the first call of a large case also
+# pays for the page faults of the scratch memory. Prints the best products per cycle of each case for both, and the ratio.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(git -C "$here" rev-parse --show-toplevel)
@@ -29,9 +30,9 @@ for version in "${versions[@]}"; do
     binaries+=("$out/$name/bench")
 done
 wait
-for ((round = 0; round < ${ROUNDS:-5}; ++round)); do
+for ((round = 0; round < ${ROUNDS:-3}; ++round)); do
     for i in 0 1; do
-        taskset -c "${PIN:-11}" "${binaries[$i]}" --reps=1 --time=0.01 "$@" | sed "s/^/$i /"
+        taskset -c "${PIN:-11}" "${binaries[$i]}" --reps=3 --time=0.01 "$@" | sed "s/^/$i /"
     done
 done | awk -v a="${versions[0]}" -v b="${versions[1]}" '
     { key = $2 " " $3 " " $4 ($5 == 1 ? "" : " t" $5); if (!(key in seen)) { seen[key] = 1; order[++n] = key }
