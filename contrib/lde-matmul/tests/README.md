@@ -16,6 +16,12 @@ The project uses [`uv`](https://docs.astral.sh/uv/) for dependency management, t
   The kernels handle multithreading themselves, so the engine only
   oversubscribes the cores, and it splits a transposed lhs wrongly, so TN and
   TT crash under `--vec`.
+- `test_matmul_blocks.py` covers sizes that cross cache blocks in M, N and K,
+  for every value type, with integers from the full value range. The benchmark
+  only uses small values, so an integer kernel that drops high bits is caught
+  here and nowhere else.
+- several `pytest` runs can go in parallel: `conftest.py` gives each its own
+  directory instead of DaphneLib's shared `~/.daphnelib`.
 - `test_matmul_views.py` slices matrices on the DAPHNE side so the kernels get
   views (row skip larger than the column count). It covers only the value
   types DAPHNE has slice kernels for: double, float, int64 and uint64. Do not

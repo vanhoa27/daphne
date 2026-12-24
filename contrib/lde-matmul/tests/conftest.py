@@ -1,4 +1,16 @@
+import atexit
+import shutil
+import tempfile
+
+import daphne.utils.consts
 import pytest
+
+# DaphneLib writes its script and results to fixed file names in ~/.daphnelib,
+# so two test runs at once read each other's results. Give each run its own
+# directory. The path is copied by name on import, so this has to happen before
+# any test module imports the rest of the library.
+daphne.utils.consts.TMP_PATH = tempfile.mkdtemp(prefix="daphnelib-")
+atexit.register(shutil.rmtree, daphne.utils.consts.TMP_PATH, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
