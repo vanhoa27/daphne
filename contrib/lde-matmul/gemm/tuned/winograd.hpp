@@ -115,10 +115,12 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     // With few rows, loading B takes a large part of the time. Then the next
     // block moves into L2 during the current one, and both have to fit.
     const bool few = i1 - i0 <= FEW;
-    const size_t KC = few ? KCF : blocking.kc, NC = few ? NCF : blocking.nc;
+    const size_t NC = few ? NCF : blocking.nc, ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), NR);
+    // A narrow B leaves room in L2 for a deeper block, and then every tile of C is
+    // loaded and stored less often.
+    const size_t KC = (few ? KCF * NCF : blocking.kc * blocking.nc) / std::min(ncMax, NC);
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
     const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, KC)), 2);
-    const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), NR);
     T *packedB = scratch.b.template get<T>((kcMax + W) * (ncMax + NR));
     T *columnTerms = scratch.terms.template get<T>(ncMax + NR + mcMax), *rowTerms = columnTerms + ncMax + NR;
     LineQueue &ahead = scratch.ahead;

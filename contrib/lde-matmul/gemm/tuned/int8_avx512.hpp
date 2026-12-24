@@ -404,8 +404,10 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     // block moves into L2 during the current one, and both have to fit.
     const bool few = i1 - i0 <= FEW;
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
-    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, few ? KCF : KC)), 8);
     const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, few ? NCF : NC)), I8_NR);
+    // A narrow B can be deeper, see winogradTile.
+    const size_t depth = few ? KCF * NCF / std::min(ncMax, NCF) : KC * NC / std::min(ncMax, NC);
+    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, depth)), 8);
     uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * kcMax), *flags = scratch.flags.get<uint8_t>(ncMax * kcMax / 8);
     uint8_t *tables = scratch.tables.get<uint8_t>(roundUp(kcMax, 64) / 8 * (FLIP_ROWS / 8 * 32));
     const Flips flips{scratch.flips.get<uint8_t>(2 * FLIP_ROWS / 8 * ncMax), ncMax};
