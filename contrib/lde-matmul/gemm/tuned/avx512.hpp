@@ -27,10 +27,7 @@ constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
 // Rows of B the kernels for few rows hold in registers, and how far ahead of
 // them the rows are prefetched.
 constexpr size_t FP_STREAM_DEPTH = 22, INT_STREAM_DEPTH = 24, STREAM_AHEAD_BYTES = 512;
-#ifndef INT_TILE
-#define INT_TILE 5, 4
-#endif
-constexpr size_t INT_TILES[] = {INT_TILE}, INT_MR = INT_TILES[0], INT_NV = INT_TILES[1];
+constexpr size_t INT_MR = 4, INT_NV = 4;
 template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 // For lambdas, which do not take over the target of the region they are in.
@@ -40,7 +37,7 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "copy.hpp"
 
-#include "winograd_row_avx512.hpp"
+#include "winograd_loop_avx512.hpp"
 
 #include "few_rows.hpp"
 

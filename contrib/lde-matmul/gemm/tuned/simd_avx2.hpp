@@ -148,6 +148,19 @@ inline void transposeTile(__m256i (&r)[4]) {
     r[3] = _mm256_permute2x128_si256(t1, t3, 0x31);
 }
 
+// The AVX-512 version starts a tile with an assembly loop. This one leaves all
+// inner indices to the common code.
+template <size_t MR, size_t NV, typename T>
+[[gnu::always_inline]] inline size_t winogradRounds(size_t, const T *, size_t, const T *, __m256i (&acc)[MR][NV],
+                                                    const char *const *) {
+#pragma GCC unroll 32
+    for (size_t i = 0; i < MR; ++i)
+#pragma GCC unroll 8
+        for (size_t v = 0; v < NV; ++v)
+            acc[i][v] = _mm256_setzero_si256();
+    return 0;
+}
+
 // acc[v] += (odd[v] + a[0]) * (even[v] + a[1]) for NV vectors.
 template <typename T, size_t NV>
 [[gnu::always_inline]] inline void winogradRow(const T *a, __m256i (&acc)[NV], const __m256i (&even)[NV],

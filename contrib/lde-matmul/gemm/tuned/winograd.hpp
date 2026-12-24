@@ -21,11 +21,11 @@ void winogradKernel(size_t kc, const T *a, size_t lda, const T *b, const T *rowT
     constexpr size_t W = S::W;
 
     V acc[MR][NV];
-#pragma GCC unroll 32
-    for (size_t i = 0; i < MR; ++i)
-#pragma GCC unroll 8
-        for (size_t v = 0; v < NV; ++v)
-            acc[i][v] = S::zero();
+    const size_t done = winogradRounds(kc, a, lda, b, acc, ahead);
+    kc -= done;
+    a += done;
+    b += done * NV * W;
+    ahead += done;
 
     for (; kc >= 2; kc -= 2, a += 2, b += 2 * NV * W, ahead += 2) {
         fetchLine(ahead[0]);

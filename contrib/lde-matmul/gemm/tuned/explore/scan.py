@@ -5,7 +5,8 @@ cycle, one row per combination and one column per case.
   ./scan.py GEMM_KC=256,384 GEMM_NC=240,480 -- --types=f32 --shapes=1000,2048
 
 Rows run one after another on one core (PIN, default 11), since runs side by
-side would share the L3 and the memory bandwidth. Build bench before.
+side would share the L3 and the memory bandwidth. Builds bench if it is out of
+date.
 """
 
 import itertools
@@ -19,6 +20,10 @@ options = sys.argv[split + 1 :]
 binary = os.path.join(os.environ.get("GEMM_EXPLORE_OUT", f"/tmp/gemm-explore-{os.environ['USER']}"), "bench")
 pin = os.environ.get("PIN", "11")
 column = {"pc": 6, "gs": 7, "ghz": 5}[os.environ.get("SHOW", "pc")]
+
+# Never time a binary that is older than the source.
+build = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "run.sh"), "bench"]
+subprocess.run([*build, "--types=f32", "--shapes=16", "--reps=1", "--time=0.001"], check=True, stdout=subprocess.DEVNULL)
 
 best: dict[str, tuple[float, str]] = {}
 header = False

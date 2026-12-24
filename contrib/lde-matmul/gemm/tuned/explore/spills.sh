@@ -4,6 +4,7 @@
 # the loop indexes with a variable, because it is not unrolled.
 set -euo pipefail
 binary=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}/bench
+"$(dirname "$0")/run.sh" bench --types=f32 --shapes=16 --reps=1 --time=0.001 >/dev/null # builds it if needed
 objdump -d --no-show-raw-insn -C "$binary" | awk '
     /^[0-9a-f]+ </ { name = $0; sub(/^[0-9a-f]+ </, "", name); sub(/\(.*/, "", name); n = 0; delete at
                      kernel = name ~ /avx512::.*Kernel/; next }

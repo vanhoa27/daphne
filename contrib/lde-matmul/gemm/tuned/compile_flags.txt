@@ -2,3 +2,4 @@
 -fno-tree-pre
 -fno-tree-ter
 -fno-tree-sink
+-Wa,-mbranches-within-32B-boundaries
