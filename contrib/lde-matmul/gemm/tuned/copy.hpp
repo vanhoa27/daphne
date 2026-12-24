@@ -55,16 +55,16 @@ struct LineList {
     const uint32_t *next = nullptr, *end = nullptr;
 };
 
-// Lists the lines along the rows, the order memory delivers fastest. May be read
-// up to slack entries past the end.
+// Lists the lines along the rows, the order memory delivers fastest. After the
+// end follow slack entries that repeat the first line.
 inline LineList listLines(size_t rows, size_t rowBytes, size_t strideBytes, Scratch &scratch, size_t slack) {
     if (rows * strideBytes > UINT32_MAX)
-        return {};
+        rows = 0;
     // One more than fits: the first element rarely starts a line.
     const size_t perRow = rowBytes / CACHE_LINE + 1;
     uint32_t *list = scratch.get<uint32_t>(rows * perRow + slack), *out = list;
     for (size_t r = 0; r < rows; ++r)
-        for (size_t l = 0; l < perRow; l += explore("GEMM_TOUCH", 1))
+        for (size_t l = 0; l < perRow; ++l)
             *out++ = static_cast<uint32_t>(r * strideBytes + l * CACHE_LINE);
     std::fill_n(out, slack, 0);
     return {nullptr, list, out};
