@@ -34,6 +34,8 @@ the full build above has to have run once.
 
 - The score is the speedup over the baseline, with every value type weighted
   equally. A failed test or a wrong benchmark result means no score.
+- Integers come from the full range of their type. A faster path for small
+  values is fine, but it does not count: `--full` reports it separately.
 - Only `gemm/tuned/` may differ from the `gemm-baseline-rename` branch.
 - It waits while others use the machine, and gives no score when the baseline
   does not reproduce its recorded time within 5%.
