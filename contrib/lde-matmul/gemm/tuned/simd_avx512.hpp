@@ -16,6 +16,7 @@ template <> struct Simd<float> {
     static V load(const T *p, Mask m) { return _mm512_maskz_loadu_ps(m, p); }
     static V broadcast(const T *p) { return _mm512_set1_ps(*p); }
     static void store(T *p, V v) { _mm512_storeu_ps(p, v); }
+    static void stream(T *p, V v) { _mm512_stream_ps(p, v); }
     static void store(T *p, V v, Mask m) { _mm512_mask_storeu_ps(p, m, v); }
     static V add(V a, V b) { return _mm512_add_ps(a, b); }
     static V fma(V a, V b, V c) { return _mm512_fmadd_ps(a, b, c); }
@@ -33,6 +34,7 @@ template <> struct Simd<double> {
     static V load(const T *p, Mask m) { return _mm512_maskz_loadu_pd(m, p); }
     static V broadcast(const T *p) { return _mm512_set1_pd(*p); }
     static void store(T *p, V v) { _mm512_storeu_pd(p, v); }
+    static void stream(T *p, V v) { _mm512_stream_pd(p, v); }
     static void store(T *p, V v, Mask m) { _mm512_mask_storeu_pd(p, m, v); }
     static V add(V a, V b) { return _mm512_add_pd(a, b); }
     static V fma(V a, V b, V c) { return _mm512_fmadd_pd(a, b, c); }

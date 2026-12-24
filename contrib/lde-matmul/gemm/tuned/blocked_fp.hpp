@@ -32,11 +32,15 @@ template <typename T, size_t MR, size_t NV>
     }
 }
 
+// What a kernel does with its results. Stream is a store that does not read the
+// line first; it needs whole vectors at whole lines.
+enum class Output { Store, Add, Stream };
+
 // C[MR x NV vectors] = A[MR x kc] * B[kc x NV vectors], or += if accumulate is
 // set. A is stored by rows, B is a packed panel. Fetches kc / 2 lines of ahead.
 template <typename T, size_t MR, size_t NV>
 void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
-              bool accumulate, const char *const *ahead) {
+              Output output, const char *const *ahead) {
     using S = Simd<T>;
     using V = typename S::V;
     constexpr size_t W = S::W;
@@ -47,12 +51,13 @@ void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, t
 #pragma GCC unroll 8
         for (size_t v = 0; v < NV; ++v)
             acc[i][v] = S::zero();
-    for (size_t i = 0; i < MR; ++i) {
+    if (output != Output::Stream)
+        for (size_t i = 0; i < MR; ++i) {
 #pragma GCC unroll 8
-        for (size_t v = 0; v < NV; ++v)
-            prefetchWrite(c + i * ldc + v * W);
-        prefetchWrite(c + i * ldc + NV * W - 1);
-    }
+            for (size_t v = 0; v < NV; ++v)
+                prefetchWrite(c + i * ldc + v * W);
+            prefetchWrite(c + i * ldc + NV * W - 1);
+        }
 
     // Two steps per round, because loop overhead competes with the multiply-adds
     // for ports. More steps gain nothing.
@@ -64,6 +69,15 @@ void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, t
     if (kc)
         fpStep(a, lda, b, acc);
 
+    if (output == Output::Stream) {
+#pragma GCC unroll 32
+        for (size_t i = 0; i < MR; ++i, c += ldc)
+#pragma GCC unroll 8
+            for (size_t v = 0; v < NV; ++v)
+                S::stream(c + v * W, acc[i][v]);
+        return;
+    }
+    const bool accumulate = output == Output::Add;
 #pragma GCC unroll 32
     for (size_t i = 0; i < MR; ++i, c += ldc) {
 #pragma GCC unroll 8
@@ -76,7 +90,7 @@ void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, t
 
 template <typename T> struct FpKernels {
     using S = Simd<T>;
-    using Fn = void (*)(size_t, const T *, size_t, const T *, T *, size_t, typename S::Mask, bool, const char *const *);
+    using Fn = void (*)(size_t, const T *, size_t, const T *, T *, size_t, typename S::Mask, Output, const char *const *);
     static constexpr size_t MR = FP_MR, NV = FP_NV;
 
     template <size_t V, size_t... I> static constexpr std::array<Fn, MR> byRows(std::index_sequence<I...>) {
@@ -125,8 +139,11 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
                 transposeInto(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
             }
-            for (size_t jc = j0; jc < j1; jc += ncMax) {
-                const size_t nc = std::min(ncMax, j1 - jc);
+            static const size_t NT = explore("GEMM_NT", 0);
+            const bool stream = NT && pr.K <= kcMax && pr.ldc % (64 / sizeof(T)) == 0;
+            const size_t lead = leadingColumns(pr.c(ic, j0), pr.ldc, j1 - j0, pr.K);
+            for (size_t jc = j0, nc; jc < j1; jc += nc) {
+                nc = std::min(jc == j0 && lead ? lead : ncMax, j1 - jc);
                 packBlock(pr, p0, kc, jc, nc, NV, packedB);
                 // Balanced heights: a last panel of one or two rows would
                 // leave most of the multiply-add latency idle.
@@ -138,15 +155,16 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
                     const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
                     if (AHEAD & 1)
                         ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
-                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
+                    if ((AHEAD & 2) && !stream && !(lastPanel && jc + nc >= j1))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + nc : jc), pr.ldc * sizeof(T), rows,
                                       nc * sizeof(T));
                     ahead.finish(a, kc / 2);
                     for (size_t j = 0; j < nc; j += NR) {
                         const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
                         Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc,
                                                             pr.c(ic + i, jc + j), pr.ldc,
-                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0,
+                                                            S::firstLanes(cols - (vectors - 1) * W),
+                                                            p0 != 0 ? Output::Add : stream && cols == vectors * W && reinterpret_cast<uintptr_t>(pr.c(ic + i, jc + j)) % 64 == 0 ? Output::Stream : Output::Store,
                                                             ahead.take(kc / 2));
                     }
                     i += mr;

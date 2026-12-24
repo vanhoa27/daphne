@@ -27,6 +27,7 @@ template <> struct Simd<float> {
     static V load(const T *p, Mask m) { return _mm256_maskload_ps(p, m); }
     static V broadcast(const T *p) { return _mm256_broadcast_ss(p); }
     static void store(T *p, V v) { _mm256_storeu_ps(p, v); }
+    static void stream(T *p, V v) { _mm256_stream_ps(p, v); }
     static void store(T *p, V v, Mask m) { _mm256_maskstore_ps(p, m, v); }
     static V add(V a, V b) { return _mm256_add_ps(a, b); }
     static V fma(V a, V b, V c) { return _mm256_fmadd_ps(a, b, c); }
@@ -44,6 +45,7 @@ template <> struct Simd<double> {
     static V load(const T *p, Mask m) { return _mm256_maskload_pd(p, m); }
     static V broadcast(const T *p) { return _mm256_broadcast_sd(p); }
     static void store(T *p, V v) { _mm256_storeu_pd(p, v); }
+    static void stream(T *p, V v) { _mm256_stream_pd(p, v); }
     static void store(T *p, V v, Mask m) { _mm256_maskstore_pd(p, m, v); }
     static V add(V a, V b) { return _mm256_add_pd(a, b); }
     static V fma(V a, V b, V c) { return _mm256_fmadd_pd(a, b, c); }

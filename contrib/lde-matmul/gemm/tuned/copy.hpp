@@ -47,6 +47,17 @@ void packBlock(const Problem<T> &pr, size_t p0, size_t kc, size_t jc, size_t nc,
     }
 }
 
+// DAPHNE's matrices start 16 bytes behind a cache line, so every vector of C
+// lies in two lines. Returns how many columns to split off for the others to be
+// aligned, or 0 if that is impossible or, with this many inner indices between
+// two visits to C, not worth an extra strip.
+template <typename T> size_t leadingColumns(const T *c, size_t ldc, size_t N, size_t depth) {
+    static const size_t WORTH = explore("GEMM_ALIGN", 128);
+    constexpr size_t LINE = CACHE_LINE / sizeof(T);
+    const size_t offset = reinterpret_cast<uintptr_t>(c) / sizeof(T) % LINE;
+    return depth > WORTH || ldc % LINE || offset == 0 || N <= 4 * LINE ? 0 : LINE - offset;
+}
+
 // A row skip for cols elements that keeps rows from sharing an L1 set: whole
 // cache lines, and an odd number of them.
 template <typename T> constexpr size_t rowSkipFor(size_t cols) {
