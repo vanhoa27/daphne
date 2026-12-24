@@ -78,11 +78,11 @@ template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t 
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    static const bool SWAP = explore("GEMM_SWAP", 1);
+    static const size_t SWAP = explore("GEMM_SWAP", 1); // 0 is never, 2 is always
     Problem<T> part = pr;
     part.M = i1 - i0;
     part.N = j1 - j0;
-    if (!SWAP || !part.cheaperTransposed())
+    if (SWAP == 0 || (SWAP == 1 && !part.cheaperTransposed()))
         return tileAsStored(pr, i0, i1, j0, j1);
 
     // In pieces, because each needs memory for its transposed result.

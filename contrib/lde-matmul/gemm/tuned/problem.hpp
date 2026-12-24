@@ -30,13 +30,13 @@ template <typename T> struct Problem {
         return {N, M, K, B, ldb, !transB, A, lda, !transA, resultT, skip, threads};
     }
     // Whether the other side is cheaper, although C has to be transposed at the
-    // end. Counts how many elements move, weighted by how much that costs: A is
-    // read in place, or transposed into L3 and read again; B is packed into L2, or
-    // transposed on the way. The weights are measured, but rough.
+    // end. Compares how many elements are moved in either way, relative to packing
+    // B: reading A in place is free, transposing it costs a little more. Fitted to
+    // timing both for all types and transposes on 18 shapes.
     bool cheaperTransposed() const {
         const double inA = double(M) * K, inB = double(N) * K, inC = double(M) * N;
-        const double here = inA * (transA ? 1.8 : 0.3) + inB * (transB ? 1.6 : 1);
-        const double there = inB * (transB ? 0.3 : 1.8) + inA * (transA ? 1 : 1.6) + 1.5 * inC;
+        const double here = (transA ? 1.2 * inA : 0) + (transB ? 0.8 : 1) * inB;
+        const double there = (transB ? 0 : 1.2 * inB) + (transA ? 1 : 0.8) * inA + inC;
         return there < here;
     }
 };
