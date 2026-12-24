@@ -101,6 +101,9 @@ compare filters ./build/contrib/microbenchmarks/bench generic_optimized__int8_t 
 ```
 
 - Without the flags it runs 1024 (or the size set through CMake) on all threads.
+- Integers come from the full range of their type. `--gemm_integers=small` uses
+  0 to 100 instead, where a kernel may take a faster path. Which one was used is
+  in the context of the JSON output.
 - Every benchmark runs 10 repetitions after a 10 s warm-up. Override with
   `--benchmark_repetitions` and `--benchmark_min_warmup_time`.
 - `flops` counts one multiply and one add per inner step, for integers too.

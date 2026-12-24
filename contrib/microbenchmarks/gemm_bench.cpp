@@ -193,6 +193,11 @@ template <typename VT> KernelFn<VT> runtimeBlasKernel(Trans trans, CblasGemmFn<V
     };
 }
 
+// Whether integer operands come from the full range of their type, or only from
+// 0..100. A kernel may be faster if it finds that nothing can overflow, so the
+// speed on small values says little about integers in general.
+bool smallIntegers = false;
+
 struct OperandsBase {
     virtual ~OperandsBase() = default;
 };
@@ -255,7 +260,11 @@ template <typename VT> struct Operands final : OperandsBase {
             if constexpr (std::is_floating_point_v<VT>) {
                 // Operands and x are non-negative, so abx is also the |A||B||x|
                 // of the standard K * eps error bound. Negated to catch NaN.
-                if (!(std::abs(cx - abx[i]) <= double(K + 2) * std::numeric_limits<VT>::epsilon() * abx[i]))
+                const double kernelError = double(K + 2) * std::numeric_limits<VT>::epsilon();
+                // This check sums up to N and K terms itself, in double. For a
+                // double kernel with a small K, that is the larger part.
+                const double checkError = double(2 * N + K) * std::numeric_limits<double>::epsilon();
+                if (!(std::abs(cx - abx[i]) <= (kernelError + checkError) * abx[i]))
                     return false;
             } else if (VT(cx) != VT(abx[i])) {
                 return false;
@@ -273,8 +282,9 @@ template <typename VT> struct Operands final : OperandsBase {
         std::mt19937_64 rng(seed);
         const size_t n = m->getNumRows() * m->getRowSkip();
         VT *values = m->getValues();
+        const bool small = std::is_floating_point_v<VT> || smallIntegers;
         for (size_t i = 0; i < n; ++i)
-            values[i] = VT(rng() % 101);
+            values[i] = VT(small ? rng() % 101 : rng());
     }
 
     // y = op(m) * x, walking m row by row in both cases.
@@ -414,6 +424,12 @@ int main(int argc, char **argv) {
                 threadCounts.push_back(static_cast<int>(parsePositive(t)));
         else
             threadCounts.push_back(omp_get_max_threads());
+
+        const auto integersFlag = takeFlag(args, "gemm_integers").value_or("full");
+        if (integersFlag != "full" && integersFlag != "small")
+            throw std::invalid_argument("--gemm_integers must be full or small");
+        smallIntegers = integersFlag == "small";
+        benchmark::AddCustomContext("gemm_integers", integersFlag);
     } catch (const std::exception &e) {
         std::cerr << "gemm_bench: " << e.what() << '\n';
         return 1;
