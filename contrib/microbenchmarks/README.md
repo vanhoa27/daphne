@@ -90,6 +90,26 @@ sudo nice -n -20 taskset -c 0 ./build/contrib/microbenchmarks/bench
 compare filters ./build/contrib/microbenchmarks/bench generic_optimized__int8_t generic_optimized_2__int8_t
 ```
 
+### GEMM sizes and threads
+
+`gemm_bench` takes shapes and thread counts at run time:
+
+```bash
+# n for a square, MxNxK for op(A) = M x K and op(B) = K x N
+./build/contrib/microbenchmarks/gemm_bench --gemm_shapes=256,1000,64x2048x2048 --gemm_threads=1,12,24 \
+    --benchmark_filter='gemm_(blis_lhs_per_thread|tuned)_NN__float'
+```
+
+- Without the flags it runs 1024 (or the size set through CMake) on all threads.
+- Every benchmark runs 10 repetitions after a 10 s warm-up. Override with
+  `--benchmark_repetitions` and `--benchmark_min_warmup_time`.
+- `flops` counts one multiply and one add per inner step, for integers too.
+- A kernel that computes a wrong result is reported as an error, not timed.
+- The tuned kernel is called through `libgemm_tuned.so`, the library DAPHNE
+  loads. After changing it, only that target needs a rebuild.
+- Thread placement is up to the caller, e.g.
+  `OMP_PROC_BIND=close OMP_PLACES=cores taskset -c 0-23`.
+
 ### Pinning
 
 There is another way to pin the program to the core if you have `cgroups v1` enabled

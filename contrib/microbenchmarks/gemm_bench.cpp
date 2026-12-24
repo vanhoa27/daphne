@@ -1,70 +1,30 @@
 #include <Eigen/Dense>
-#include <Eigen/src/Core/util/Constants.h>
 #include <benchmark/benchmark.h>
 #include <cblas.h>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <format>
+#include <functional>
 #include <gemm.hpp>
-#include <gemm/tuned/gemm.hpp>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <omp.h>
+#include <optional>
+#include <random>
+#include <runtime/local/context/DaphneContext.h>
 #include <runtime/local/datastructures/DenseMatrix.h>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
 
-#define INSTANTIATE_BENCH_ALL_TYPES(FUNC)                                                                              \
-    INSTANTIATE_BENCH(int8_t, FUNC)                                                                                    \
-    INSTANTIATE_BENCH(int32_t, FUNC)                                                                                   \
-    INSTANTIATE_BENCH(int64_t, FUNC)                                                                                   \
-    INSTANTIATE_BENCH(uint8_t, FUNC)                                                                                   \
-    INSTANTIATE_BENCH(uint32_t, FUNC)                                                                                  \
-    INSTANTIATE_BENCH(uint64_t, FUNC)                                                                                  \
-    INSTANTIATE_BENCH(float, FUNC)                                                                                     \
-    INSTANTIATE_BENCH(double, FUNC)
-
-#define INSTANTIATE_BENCH(TYPE, FUNC)                                                                                  \
-    BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, FUNC##__##TYPE, TYPE)(benchmark::State & st) {                            \
-        for (auto _ : st) {                                                                                            \
-            FUNC<TYPE>(this->res, this->lhs, this->rhs);                                                               \
-        }                                                                                                              \
-    }                                                                                                                  \
-    BENCHMARK_REGISTER_F(GemmFixture, FUNC##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
-
-// The BLIS drivers take the transpose case as template arguments. TRANS keeps
-// it in the benchmark name, so the name stays the series key in the results.
-#define INSTANTIATE_BENCH_TRANS_ALL_TYPES(FUNC, TRANS, TA, TB)                                                         \
-    INSTANTIATE_BENCH_TRANS(int8_t, FUNC, TRANS, TA, TB)                                                               \
-    INSTANTIATE_BENCH_TRANS(int32_t, FUNC, TRANS, TA, TB)                                                              \
-    INSTANTIATE_BENCH_TRANS(int64_t, FUNC, TRANS, TA, TB)                                                              \
-    INSTANTIATE_BENCH_TRANS(uint8_t, FUNC, TRANS, TA, TB)                                                              \
-    INSTANTIATE_BENCH_TRANS(uint32_t, FUNC, TRANS, TA, TB)                                                             \
-    INSTANTIATE_BENCH_TRANS(uint64_t, FUNC, TRANS, TA, TB)                                                             \
-    INSTANTIATE_BENCH_TRANS(float, FUNC, TRANS, TA, TB)                                                                \
-    INSTANTIATE_BENCH_TRANS(double, FUNC, TRANS, TA, TB)
-
-#define INSTANTIATE_BENCH_TRANS(TYPE, FUNC, TRANS, TA, TB)                                                             \
-    BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, FUNC##_##TRANS##__##TYPE, TYPE)(benchmark::State & st) {                  \
-        for (auto _ : st) {                                                                                            \
-            FUNC<TYPE, TA, TB>(this->res, this->lhs, this->rhs);                                                       \
-        }                                                                                                              \
-    }                                                                                                                  \
-    BENCHMARK_REGISTER_F(GemmFixture, FUNC##_##TRANS##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
-
-#define INSTANTIATE_BENCH_TUNED_ALL_TYPES(TRANS, TA, TB)                                                               \
-    INSTANTIATE_BENCH_TUNED(int8_t, TRANS, TA, TB)                                                                     \
-    INSTANTIATE_BENCH_TUNED(int32_t, TRANS, TA, TB)                                                                    \
-    INSTANTIATE_BENCH_TUNED(int64_t, TRANS, TA, TB)                                                                    \
-    INSTANTIATE_BENCH_TUNED(uint8_t, TRANS, TA, TB)                                                                    \
-    INSTANTIATE_BENCH_TUNED(uint32_t, TRANS, TA, TB)                                                                   \
-    INSTANTIATE_BENCH_TUNED(uint64_t, TRANS, TA, TB)                                                                   \
-    INSTANTIATE_BENCH_TUNED(float, TRANS, TA, TB)                                                                      \
-    INSTANTIATE_BENCH_TUNED(double, TRANS, TA, TB)
-
-// Calls the entry point DAPHNE runs, so the row measures the exported kernel.
-#define INSTANTIATE_BENCH_TUNED(TYPE, TRANS, TA, TB)                                                                   \
-    BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, gemm_tuned_##TRANS##__##TYPE, TYPE)(benchmark::State & st) {              \
-        for (auto _ : st) {                                                                                            \
-            gemm_tuned::gemm<TYPE>(this->res, this->lhs, this->rhs, TA, TB);                                           \
-        }                                                                                                              \
-    }                                                                                                                  \
-    BENCHMARK_REGISTER_F(GemmFixture, gemm_tuned_##TRANS##__##TYPE)->Repetitions(10)->MinWarmUpTime(10.0);
-
+// Defaults for --gemm_shapes, so builds that fix the size through CMake
+// (contrib/bench/scripts/build-bench.sh) keep working.
 #ifndef LHS_ROWS
 #define LHS_ROWS 1024
 #endif
@@ -73,187 +33,334 @@
 #define RHS_COLS 1024
 #endif
 
-// Google Benchmark constructs every registered fixture up front and keeps it
-// for the whole run, so matrices allocated as members would be resident for
-// every benchmark at once. Allocating in SetUp and freeing in TearDown keeps
-// only the running benchmark's matrices alive.
-template <typename VT> class GemmFixture : public benchmark::Fixture {
-  public:
-    DenseMatrix<VT> *res = nullptr;
-    DenseMatrix<VT> *lhs = nullptr;
-    DenseMatrix<VT> *rhs = nullptr;
+#define GEMM_FOR_ALL_TYPES(X)                                                                                          \
+    X(int8_t)                                                                                                          \
+    X(int32_t)                                                                                                         \
+    X(int64_t)                                                                                                         \
+    X(uint8_t)                                                                                                         \
+    X(uint32_t)                                                                                                        \
+    X(uint64_t)                                                                                                        \
+    X(float)                                                                                                           \
+    X(double)
 
-    void SetUp(::benchmark::State &state) override {
-        res = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
-        lhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
-        rhs = DataObjectFactory::create<DenseMatrix<VT>>(LHS_ROWS, RHS_COLS, false);
+// The tuned kernel is timed through the library DAPHNE loads and the tests
+// check, not through its headers: a copy compiled into this file could differ
+// from it, and would tie the baseline to the tuned kernel's compile flags.
+#define DECLARE_TUNED(VT)                                                                                              \
+    void gemm_tuned__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,   \
+                                      bool transa, bool transb, int kId, DaphneContext *ctx);
+extern "C" {
+GEMM_FOR_ALL_TYPES(DECLARE_TUNED)
+}
 
-        auto lhs_values = lhs->getValues();
-        auto rhs_values = rhs->getValues();
+namespace {
 
-        auto lhs_skip = lhs->getRowSkip();
-        auto rhs_skip = rhs->getRowSkip();
+// op(A) is M x K, op(B) is K x N, the result is M x N.
+struct Shape {
+    size_t M, N, K;
+    bool operator==(const Shape &) const = default;
+};
 
-        for (size_t rows{0}; rows < LHS_ROWS; ++rows) {
-            for (size_t cols{0}; cols < RHS_COLS; ++cols) {
-                lhs_values[rows * lhs_skip + cols] = rand() % 101;
-                rhs_values[rows * rhs_skip + cols] = rand() % 101;
-            }
+struct Trans {
+    const char *name;
+    bool a, b;
+};
+constexpr Trans TRANS_CASES[] = {{"NN", false, false}, {"NT", false, true}, {"TN", true, false}, {"TT", true, true}};
+
+template <typename VT> using KernelFn = std::function<void(DenseMatrix<VT> *&, DenseMatrix<VT> *, DenseMatrix<VT> *)>;
+
+DaphneContext *daphneContext() {
+    static DaphneUserConfig config{};
+    static DaphneContext ctx(config, KernelDispatchMapping::instance(), Statistics::instance(),
+                             PropertyLogger::instance(), StringRefCounter::instance());
+    return &ctx;
+}
+
+template <typename VT> KernelFn<VT> tunedKernel(Trans trans);
+#define DEFINE_TUNED(VT)                                                                                               \
+    template <> KernelFn<VT> tunedKernel<VT>(Trans trans) {                                                            \
+        return [trans](auto *&res, auto *lhs, auto *rhs) {                                                             \
+            gemm_tuned__DenseMatrix_##VT(res, lhs, rhs, trans.a, trans.b, 0, daphneContext());                         \
+        };                                                                                                             \
+    }
+GEMM_FOR_ALL_TYPES(DEFINE_TUNED)
+
+template <typename VT> KernelFn<VT> openblasKernel(Trans trans) {
+    return [trans](DenseMatrix<VT> *&res, DenseMatrix<VT> *lhs, DenseMatrix<VT> *rhs) {
+        const auto ta = trans.a ? CblasTrans : CblasNoTrans;
+        const auto tb = trans.b ? CblasTrans : CblasNoTrans;
+        const size_t K = trans.a ? lhs->getNumRows() : lhs->getNumCols();
+        if constexpr (std::is_same_v<VT, float>)
+            cblas_sgemm(CblasRowMajor, ta, tb, res->getNumRows(), res->getNumCols(), K, 1.0f, lhs->getValues(),
+                        lhs->getRowSkip(), rhs->getValues(), rhs->getRowSkip(), 0.0f, res->getValues(),
+                        res->getRowSkip());
+        else
+            cblas_dgemm(CblasRowMajor, ta, tb, res->getNumRows(), res->getNumCols(), K, 1.0, lhs->getValues(),
+                        lhs->getRowSkip(), rhs->getValues(), rhs->getRowSkip(), 0.0, res->getValues(),
+                        res->getRowSkip());
+    };
+}
+
+template <typename VT> auto eigenMap(DenseMatrix<VT> *m) {
+    using RowMajor = Eigen::Matrix<VT, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    return Eigen::Map<RowMajor, Eigen::Unaligned, Eigen::OuterStride<>>(
+        m->getValues(), m->getNumRows(), m->getNumCols(), Eigen::OuterStride<>(m->getRowSkip()));
+}
+
+template <typename VT> KernelFn<VT> eigenKernel(Trans trans) {
+    return [trans](DenseMatrix<VT> *&res, DenseMatrix<VT> *lhs, DenseMatrix<VT> *rhs) {
+        auto a = eigenMap(lhs), b = eigenMap(rhs), c = eigenMap(res);
+        if (trans.a)
+            trans.b ? void(c.noalias() = a.transpose() * b.transpose()) : void(c.noalias() = a.transpose() * b);
+        else
+            trans.b ? void(c.noalias() = a * b.transpose()) : void(c.noalias() = a * b);
+    };
+}
+
+struct OperandsBase {
+    virtual ~OperandsBase() = default;
+};
+
+// At most one operand set is alive. Consecutive benchmarks on the same shape
+// share it, so kernels are compared on identical data in identical pages, and
+// large shapes are not regenerated for every repetition.
+std::unique_ptr<OperandsBase> liveOperands;
+
+template <typename VT> struct Operands final : OperandsBase {
+    const Shape shape;
+    const Trans trans;
+    DenseMatrix<VT> *lhs, *rhs, *res;
+
+    Operands(Shape s, Trans t) : shape(s), trans(t) {
+        lhs = t.a ? make(s.K, s.M) : make(s.M, s.K);
+        rhs = t.b ? make(s.N, s.K) : make(s.K, s.N);
+        res = make(s.M, s.N);
+        fill(lhs, 1);
+        fill(rhs, 2);
+    }
+    ~Operands() override { DataObjectFactory::destroy(lhs, rhs, res); }
+
+    static Operands &get(Shape s, Trans t) {
+        auto *live = dynamic_cast<Operands *>(liveOperands.get());
+        if (!live || live->shape != s || live->trans.a != t.a || live->trans.b != t.b) {
+            liveOperands.reset();
+            liveOperands = std::make_unique<Operands>(s, t);
+            live = static_cast<Operands *>(liveOperands.get());
         }
-
-        const char *slurm_jobid = std::getenv("SLURM_JOBID");
-        state.SetLabel(slurm_jobid != nullptr ? std::format("matrix:{}:{};job={}", LHS_ROWS, RHS_COLS, slurm_jobid)
-                                              : std::format("matrix:{}:{}", LHS_ROWS, RHS_COLS));
+        return *live;
     }
 
-    void TearDown(::benchmark::State &state) override {
-        DataObjectFactory::destroy(res, lhs, rhs);
-        res = lhs = rhs = nullptr;
+    // The result buffer is reused across kernels. Without this a kernel that
+    // writes nothing would pass on its predecessor's correct result, and one
+    // that accumulates onto the old contents would go unnoticed on zeroes.
+    // All-ones bytes are NaN for the float types.
+    void poisonResult() { std::memset(res->getValues(), 0xFF, res->getNumRows() * res->getRowSkip() * sizeof(VT)); }
+
+    // Freivalds: compare res * x with op(A) * (op(B) * x) for a random x, which
+    // costs O(n^2) and so can run at every timed shape and thread count. It is
+    // a net under the exact element-wise tests, not a replacement for them.
+    bool resultIsCorrect() const {
+        // Unsigned arithmetic wraps like the kernels must, without the UB.
+        using Acc = std::conditional_t<std::is_floating_point_v<VT>, double, uint64_t>;
+        const size_t M = shape.M, N = shape.N, K = shape.K;
+        std::mt19937_64 rng(3);
+        std::vector<Acc> x(N), bx(K, 0), abx(M, 0);
+        for (auto &v : x)
+            // Positive for floats: no cancellation, so the bound below stays tight.
+            v = std::is_floating_point_v<VT> ? Acc(0.5 + double(rng() >> 11) * 0x1p-53) : Acc(rng());
+
+        multiply(rhs, trans.b, x, bx);
+        multiply(lhs, trans.a, bx, abx);
+        for (size_t i = 0; i < M; ++i) {
+            const VT *row = res->getValues() + i * res->getRowSkip();
+            Acc cx = 0;
+            for (size_t j = 0; j < N; ++j)
+                cx += Acc(row[j]) * x[j];
+            if constexpr (std::is_floating_point_v<VT>) {
+                // Operands and x are non-negative, so abx is also the |A||B||x|
+                // of the standard K * eps error bound. Negated to catch NaN.
+                if (!(std::abs(cx - abx[i]) <= double(K + 2) * std::numeric_limits<VT>::epsilon() * abx[i]))
+                    return false;
+            } else if (VT(cx) != VT(abx[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+  private:
+    static DenseMatrix<VT> *make(size_t rows, size_t cols) {
+        return DataObjectFactory::create<DenseMatrix<VT>>(rows, cols, false);
+    }
+
+    static void fill(DenseMatrix<VT> *m, uint64_t seed) {
+        std::mt19937_64 rng(seed);
+        const size_t n = m->getNumRows() * m->getRowSkip();
+        VT *values = m->getValues();
+        for (size_t i = 0; i < n; ++i)
+            values[i] = VT(rng() % 101);
+    }
+
+    // y = op(m) * x, walking m row by row in both cases.
+    template <typename Acc>
+    static void multiply(const DenseMatrix<VT> *m, bool trans, const std::vector<Acc> &x, std::vector<Acc> &y) {
+        for (size_t r = 0; r < m->getNumRows(); ++r) {
+            const VT *row = m->getValues() + r * m->getRowSkip();
+            for (size_t c = 0; c < m->getNumCols(); ++c)
+                trans ? y[c] += Acc(row[c]) * x[r] : y[r] += Acc(row[c]) * x[c];
+        }
     }
 };
 
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NN__float, float)(benchmark::State &st) {
-    for (auto _ : st) {
+template <typename VT>
+void runGemm(benchmark::State &state, const KernelFn<VT> &kernel, Shape shape, Trans trans, int threads) {
+    auto &ops = Operands<VT>::get(shape, trans);
+    ops.poisonResult();
+    // OpenBLAS (OpenMP build) and Eigen both follow the OpenMP setting.
+    omp_set_num_threads(threads);
 
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
+    for (auto _ : state)
+        kernel(ops.res, ops.lhs, ops.rhs);
+
+    if (!ops.resultIsCorrect()) {
+        state.SkipWithError("wrong result");
+        return;
     }
+
+    // One multiply plus one add per inner step; integer kernels are counted the
+    // same way so all value types share an axis.
+    state.counters["flops"] =
+        benchmark::Counter(2.0 * shape.M * shape.N * shape.K, benchmark::Counter::kIsIterationInvariantRate);
+    state.counters["M"] = shape.M;
+    state.counters["N"] = shape.N;
+    state.counters["K"] = shape.K;
+    state.counters["omp_threads"] = threads;
+
+    const char *slurmJob = std::getenv("SLURM_JOBID");
+    state.SetLabel(slurmJob ? std::format("matrix:{}:{};job={}", shape.M, shape.N, slurmJob)
+                            : std::format("matrix:{}:{}", shape.M, shape.N));
 }
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NN__float)->Repetitions(10)->MinWarmUpTime(10.0);
 
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NN__double, double)(benchmark::State &st) {
-    for (auto _ : st) {
+template <typename VT>
+void registerType(const char *typeName, const std::vector<Shape> &shapes, const std::vector<int> &threadCounts) {
+    using namespace gemm_baseline;
+    static const GemmTechnique<VT> techniques[] = {
+        naive<VT>,  naive_simd<VT>, unrolled<VT>,        reordered<VT>,
+        ktiled<VT>, tiled_omp<VT>,  blis_lhs_shared<VT>, blis_lhs_per_thread<VT>};
 
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
+    for (const Shape &shape : shapes)
+        for (const Trans &trans : TRANS_CASES)
+            for (int threads : threadCounts) {
+                // The part up to the type is the series key in stored results.
+                auto add = [&](std::string series, KernelFn<VT> kernel) {
+                    benchmark::RegisterBenchmark(
+                        std::format("GemmFixture<{}>/{}_{}__{}/M:{}/N:{}/K:{}/omp_threads:{}", typeName, series,
+                                    trans.name, typeName, shape.M, shape.N, shape.K, threads),
+                        [=](benchmark::State &state) { runGemm<VT>(state, kernel, shape, trans, threads); })
+                        // Rates and iteration counts would otherwise use the CPU
+                        // time of the main thread alone.
+                        ->UseRealTime();
+                };
+
+                if constexpr (std::is_floating_point_v<VT>)
+                    add("openblas_gemm", openblasKernel<VT>(trans));
+                else
+                    add("eigen_gemm", eigenKernel<VT>(trans));
+                for (const auto &t : techniques) {
+                    const auto fn = trans.a ? (trans.b ? t.tt : t.tn) : (trans.b ? t.nt : t.nn);
+                    if (fn)
+                        add(std::string("gemm_") + t.name,
+                            [fn](auto *&res, auto *lhs, auto *rhs) { fn(res, lhs, rhs); });
+                }
+                // Right after blis_lhs_per_thread, the variant it started from,
+                // so slow drift of the machine hits both alike.
+                add("gemm_tuned", tunedKernel<VT>(trans));
+            }
+}
+
+std::vector<std::string_view> split(std::string_view s, char sep) {
+    std::vector<std::string_view> parts;
+    for (size_t pos; (pos = s.find(sep)) != std::string_view::npos; s.remove_prefix(pos + 1))
+        parts.push_back(s.substr(0, pos));
+    parts.push_back(s);
+    return parts;
+}
+
+size_t parsePositive(std::string_view s) {
+    size_t value = 0;
+    const auto [end, err] = std::from_chars(s.data(), s.data() + s.size(), value);
+    if (err != std::errc() || end != s.data() + s.size() || value == 0)
+        throw std::invalid_argument(std::format("not a positive number: '{}'", s));
+    return value;
+}
+
+Shape parseShape(std::string_view s) {
+    const auto dims = split(s, 'x');
+    if (dims.size() == 1) {
+        const size_t n = parsePositive(dims[0]);
+        return {n, n, n};
     }
+    if (dims.size() != 3)
+        throw std::invalid_argument(std::format("shape must be n or MxNxK: '{}'", s));
+    return {parsePositive(dims[0]), parsePositive(dims[1]), parsePositive(dims[2])};
 }
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NN__double)->Repetitions(10)->MinWarmUpTime(10.0);
 
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NT__float, float)(benchmark::State &st) {
-    for (auto _ : st) {
+// Removes --<name>=<value> from args and returns the value.
+std::optional<std::string> takeFlag(std::vector<std::string> &args, std::string_view name) {
+    const std::string prefix = std::format("--{}=", name);
+    std::optional<std::string> value;
+    std::erase_if(args, [&](const std::string &arg) {
+        if (!arg.starts_with(prefix))
+            return false;
+        value = arg.substr(prefix.size());
+        return true;
+    });
+    return value;
+}
 
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
+} // namespace
+
+int main(int argc, char **argv) {
+    std::vector<std::string> args(argv + 1, argv + argc);
+
+    std::vector<Shape> shapes;
+    std::vector<int> threadCounts;
+    try {
+        const auto shapesFlag = takeFlag(args, "gemm_shapes");
+        if (shapesFlag)
+            for (auto s : split(*shapesFlag, ','))
+                shapes.push_back(parseShape(s));
+        else
+            shapes.push_back({LHS_ROWS, RHS_COLS, RHS_COLS});
+
+        const auto threadsFlag = takeFlag(args, "gemm_threads");
+        if (threadsFlag)
+            for (auto t : split(*threadsFlag, ','))
+                threadCounts.push_back(static_cast<int>(parsePositive(t)));
+        else
+            threadCounts.push_back(omp_get_max_threads());
+    } catch (const std::exception &e) {
+        std::cerr << "gemm_bench: " << e.what() << '\n';
+        return 1;
     }
+
+    // Defaults go first so that the same flag on the command line overrides them.
+    args.insert(args.begin(), {argv[0], "--benchmark_repetitions=10", "--benchmark_min_warmup_time=10"});
+    std::vector<char *> benchArgv;
+    for (auto &arg : args)
+        benchArgv.push_back(arg.data());
+    int benchArgc = static_cast<int>(benchArgv.size());
+
+    // The kernels must get the threads the benchmark name claims.
+    omp_set_dynamic(0);
+
+#define REGISTER_TYPE(VT) registerType<VT>(#VT, shapes, threadCounts);
+    GEMM_FOR_ALL_TYPES(REGISTER_TYPE)
+
+    benchmark::Initialize(&benchArgc, benchArgv.data());
+    if (benchmark::ReportUnrecognizedArguments(benchArgc, benchArgv.data()))
+        return 1;
+    benchmark::RunSpecifiedBenchmarks();
+    benchmark::Shutdown();
+    liveOperands.reset();
 }
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NT__float)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_NT__double, double)(benchmark::State &st) {
-    for (auto _ : st) {
-
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
-    }
-}
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_NT__double)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__float, float)(benchmark::State &st) {
-    for (auto _ : st) {
-
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_sgemm(CblasRowMajor, CblasTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
-    }
-}
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TN__float)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TN__double, double)(benchmark::State &st) {
-    for (auto _ : st) {
-
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
-    }
-}
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TN__double)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__float, float)(benchmark::State &st) {
-    for (auto _ : st) {
-
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_sgemm(CblasRowMajor, CblasTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
-    }
-}
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TT__float)->Repetitions(10)->MinWarmUpTime(10.0);
-
-BENCHMARK_TEMPLATE_DEFINE_F(GemmFixture, openblas_gemm_TT__double, double)(benchmark::State &st) {
-    for (auto _ : st) {
-
-        auto lda = lhs->getRowSkip();
-        auto ldb = rhs->getRowSkip();
-        auto ldc = res->getRowSkip();
-        cblas_dgemm(CblasRowMajor, CblasTrans, CblasTrans, this->lhs->getNumRows(), this->rhs->getNumCols(),
-                    this->lhs->getNumCols(), 1.0f, lhs->getValues(), lda, rhs->getValues(), ldb, 0.0f, res->getValues(),
-                    ldc);
-    }
-}
-BENCHMARK_REGISTER_F(GemmFixture, openblas_gemm_TT__double)->Repetitions(10)->MinWarmUpTime(10.0);
-
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_unrolled_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_NN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NN)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NN, false, false)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NN, false, false)
-INSTANTIATE_BENCH_TUNED_ALL_TYPES(NN, false, false)
-
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_unrolled_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_NT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_NT)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, NT, false, true)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, NT, false, true)
-INSTANTIATE_BENCH_TUNED_ALL_TYPES(NT, false, true)
-
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_unrolled_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_TN)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_TN)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, TN, true, false)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, TN, true, false)
-INSTANTIATE_BENCH_TUNED_ALL_TYPES(TN, true, false)
-
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_reordered_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_naive_simd_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_unrolled_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_ktiled_TT)
-INSTANTIATE_BENCH_ALL_TYPES(gemm_tiled_omp_TT)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_per_thread, TT, true, true)
-INSTANTIATE_BENCH_TRANS_ALL_TYPES(gemm_blis_lhs_shared, TT, true, true)
-INSTANTIATE_BENCH_TUNED_ALL_TYPES(TT, true, true)
-
-BENCHMARK_MAIN();
