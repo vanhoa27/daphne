@@ -19,7 +19,7 @@
 
 namespace gemm_tuned::avx512 {
 
-constexpr size_t FP_MR = 6, FP_NV = 4, FP_DIRECT_MR = 14, FP_DIRECT_NV = 2;
+constexpr size_t FP_MR = 6, FP_NV = 4;
 constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
 
 #ifndef INT_TILE

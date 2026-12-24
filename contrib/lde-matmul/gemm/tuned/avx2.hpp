@@ -13,7 +13,7 @@
 
 namespace gemm_tuned::avx2 {
 
-constexpr size_t FP_MR = 6, FP_NV = 2, FP_DIRECT_MR = 6, FP_DIRECT_NV = 2;
+constexpr size_t FP_MR = 6, FP_NV = 2;
 constexpr size_t FP_L2_BYTES = 256 << 10, FP_KC = 256;
 
 constexpr size_t INT_MR = 4, INT_NV = 2;
