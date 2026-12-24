@@ -144,6 +144,8 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
     T *result = scratch.c.template get<T>(MR * rowC);
     T *columnTerms = scratch.terms.template get<T>(strip + NR + m), *rowTerms = columnTerms + strip + NR;
     bool written[4][4] = {};
+    LineQueue &ahead = scratch.ahead;
+    ahead.begin(SIZE_MAX, sumA, k);
 
     for (const StrassenProduct &product : products) {
         const SumTerms<T> termsOfA(blocksOfA, product.a), termsOfB(blocksOfB, product.b);
@@ -163,7 +165,6 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
                     for (size_t x = 0; x < mr; ++x)
                         rowTerms[i + x] = rowTerm(sumA + x * rowA, k);
 
-                LineQueue &ahead = scratch.ahead;
                 ahead.restart(4 * MR * ((k + width) * sizeof(T) / CACHE_LINE + 2), k);
                 const size_t next = i + mr;
                 if (next < m) {
@@ -178,7 +179,7 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
                                           std::min(MR, M - top), width * sizeof(T));
                     }
                 }
-                ahead.finish(sumA, k);
+                ahead.finish(k);
                 for (size_t j = 0; j < width; j += NR) {
                     const size_t vectors = std::min(NV, (width - j) / W);
                     Kernels::table[vectors - 1][mr - 1](k, sumA, rowA, sumB + j * k, rowTerms + i, columnTerms + j,

@@ -165,7 +165,7 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                             ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb * sizeof(T), nextRows,
                                           ncMax * sizeof(T));
                     }
-                    ahead.finish(a, kc);
+                    ahead.finish(kc);
                     for (size_t j = 0; j < nc; j += NR) {
                         const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
                         Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc, rowTerms + i,

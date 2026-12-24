@@ -36,6 +36,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "few_rows.hpp"
 
+#include "fp_tile_avx2.hpp"
+
 #include "blocked_fp.hpp"
 
 #include "winograd.hpp"

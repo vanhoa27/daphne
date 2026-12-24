@@ -461,7 +461,7 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                         if (p < pr.K)
                             ahead.addRows(pr.b(p, lastBlock ? j0 : jc + ncMax), pr.ldb, nextRows, ncMax);
                     }
-                    ahead.finish(a, kc / 4);
+                    ahead.finish(kc / 4);
                     if (i + mr > flipped)
                         flipMore();
                     INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, panelStep, pr.c(ic + i, jc), pr.ldc, flips,

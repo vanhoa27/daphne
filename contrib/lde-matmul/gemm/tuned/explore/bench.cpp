@@ -5,6 +5,9 @@
 //   ./run.sh bench --shapes=256,1000,64x2048x2048 --types=f32,i64 --trans=NN,TT
 //       --threads=1,24 --reps=3 --time=0.05 --small
 //
+// --cold does what gemm_bench does between two repetitions: one thread goes over all
+// operands for a while, and the others fall asleep. At 24 threads that matters.
+//
 // Operands are allocated and filled like those of gemm_bench. --small draws
 // integers from 0..100 instead of the whole value range.
 // GEMM_TUNED_ISA=avx2 times the AVX2 path.
@@ -33,7 +36,7 @@ struct Options {
     std::vector<std::string> shapes{"1000"}, types{"f32", "f64", "i8", "i32", "i64"}, trans{"NN"}, threads{"1"};
     int reps = 3;
     double time = 0.05;
-    bool fullRange = true;
+    bool fullRange = true, cold = false;
 };
 
 std::vector<std::string> split(const std::string &s, char sep) {
@@ -89,6 +92,18 @@ template <typename T> void run(const Options &opt, const char *type) {
                 double best = 1e30, bestCycles = 0;
                 size_t calls = 1;
                 for (int rep = 0; rep < opt.reps;) {
+                    if (opt.cold) {
+                        T sum = 0;
+                        for (int pass = 0; pass < 2; ++pass) {
+                            for (size_t i = 0; i < M * K; ++i)
+                                sum += a[i];
+                            for (size_t i = 0; i < K * N; ++i)
+                                sum += b[i];
+                        }
+                        volatile T keep = sum;
+                        (void)keep;
+                        std::memset(static_cast<void *>(c.get()), 0xFF, M * N * sizeof(T));
+                    }
                     const uint64_t c0 = cycleCounter.read();
                     const double t0 = now();
                     for (size_t i = 0; i < calls; ++i)
@@ -135,6 +150,8 @@ int main(int argc, char **argv) {
             opt.reps = std::stoi(value);
         else if (key == "--time")
             opt.time = std::stod(value);
+        else if (key == "--cold")
+            opt.cold = true;
         else if (key == "--small")
             opt.fullRange = false;
         else {
