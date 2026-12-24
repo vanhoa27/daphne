@@ -119,10 +119,15 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     static thread_local WinogradScratch scratch;
     static const Blocking blocking{explore("GEMM_KC", INT_BLOCKING<T>.kc), explore("GEMM_NC", INT_BLOCKING<T>.nc)};
     static const size_t MC = explore("GEMM_MC", 1000), AHEAD = explore("GEMM_AHEAD", 3);
+    static const size_t FEW = explore("GEMM_FEW", 192), KCF = explore("GEMM_KCF", 128), NCF = explore("GEMM_NCF", 512);
 
+    // With few rows, loading B takes a large part of the time. Then the next
+    // block moves into L2 during the current one, and both have to fit.
+    const bool few = i1 - i0 <= FEW;
+    const size_t KC = few ? KCF : blocking.kc, NC = few ? NCF : blocking.nc;
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
-    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, blocking.kc)), 2);
-    const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, blocking.nc)), NR);
+    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, KC)), 2);
+    const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), NR);
     T *packedB = scratch.b.template get<T>((kcMax + W) * (ncMax + NR));
     T *columnTerms = scratch.terms.template get<T>(ncMax + NR + mcMax), *rowTerms = columnTerms + ncMax + NR;
 
@@ -150,7 +155,10 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                         for (size_t x = i; x < i + mr; ++x)
                             rowTerms[x] = rowTerm(a + x * lda, kc);
                     LineQueue &ahead = scratch.ahead;
-                    ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2), kc);
+                    const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
+                    ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2) +
+                                      nextRows * (ncMax * sizeof(T) / CACHE_LINE + 1),
+                                  kc);
                     const bool lastPanel = r + 1 == rowPanels;
                     const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
                     if (AHEAD & 1)
@@ -158,6 +166,13 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                     if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
                         ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
                                       nc * sizeof(T));
+                    if (nextRows) {
+                        const bool sameDepth = jc + ncMax < j1;
+                        const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
+                        if (p < pr.K)
+                            ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb * sizeof(T), nextRows,
+                                          ncMax * sizeof(T));
+                    }
                     ahead.finish(a, kc);
                     for (size_t j = 0; j < nc; j += NR) {
                         const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);

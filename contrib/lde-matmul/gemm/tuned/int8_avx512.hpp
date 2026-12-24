@@ -230,9 +230,13 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     static thread_local Int8Scratch scratch;
     static const size_t MC = explore("GEMM_MC", 1008), KC = explore("GEMM_KC", 1024), NC = explore("GEMM_NC", 640);
     static const size_t AHEAD = explore("GEMM_AHEAD", 3);
+    static const size_t FEW = explore("GEMM_FEW", 96), KCF = explore("GEMM_KCF", 256), NCF = explore("GEMM_NCF", 1024);
+    // With few rows, loading B takes a large part of the time. Then the next
+    // block moves into L2 during the current one, and both have to fit.
+    const bool few = i1 - i0 <= FEW;
     const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
-    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, KC)), 8);
-    const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), I8_NR);
+    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, few ? KCF : KC)), 8);
+    const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, few ? NCF : NC)), I8_NR);
     uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * roundUp(kcMax, 4));
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
@@ -288,13 +292,20 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = (mc - i) / (rowPanels - r);
                     LineQueue &ahead = scratch.ahead;
-                    ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2), kc / 4);
+                    const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
+                    ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
                     const bool lastPanel = r + 1 == rowPanels;
                     const size_t next = lastPanel ? 0 : i + mr, rows = std::min(I8_MR, mc - next);
                     if (AHEAD & 1)
                         ahead.addRows(a + next * lda, lda, rows, kc);
                     if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
                         ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc, rows, nc);
+                    if (nextRows) {
+                        const bool sameDepth = jc + ncMax < j1;
+                        const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
+                        if (p < pr.K)
+                            ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb, nextRows, ncMax);
+                    }
                     ahead.finish(a, kc / 4);
                     for (size_t w = 0; w < words; ++w)
                         INT8_KERNELS[mr - 1](kc, a + i * lda, lda, packedB + w * I8_NR * padded,
