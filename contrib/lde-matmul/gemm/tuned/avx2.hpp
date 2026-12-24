@@ -10,6 +10,7 @@
 #include "ahead.hpp"
 #include "memory.hpp"
 #include "problem.hpp"
+#include "strassen_table.hpp"
 #include "tuning.hpp"
 
 namespace gemm_tuned::avx2 {
@@ -27,6 +28,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 #include "blocked_fp.hpp"
 
 #include "winograd.hpp"
+
+#include "strassen.hpp"
 
 #include "int8_avx2.hpp"
 

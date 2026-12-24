@@ -158,3 +158,11 @@ template <typename T, size_t NV>
     for (size_t v = 0; v < NV; ++v)
         acc[v] = S::add(acc[v], S::mul(S::add(odd[v], x), S::add(even[v], y)));
 }
+
+// The terms of one row of A: sum over q of a[2q] * a[2q + 1].
+template <typename T> T rowTerm(const T *a, size_t kc) {
+    T sum = 0;
+    for (size_t q = 0; q < kc / 2; ++q)
+        sum += a[2 * q] * a[2 * q + 1];
+    return sum;
+}

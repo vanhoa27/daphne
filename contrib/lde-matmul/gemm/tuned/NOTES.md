@@ -31,12 +31,25 @@ product is one multiply-add, 2 flops in G/s.
   how often data crosses the L2 border.
 - Streaming stores are no faster than normal ones to DRAM: not worth trying.
 
+With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
+
+| cores | 1 | 4 | 8 | 12 | 24 |
+|---|---|---|---|---|---|
+| GHz, 512-bit | 2.3-3.4 | 2.4-3.0 | 2.2-2.3 | 2.3 | 2.2 |
+| GHz, 256-bit FMA | 3.1 | 3.0 | 2.6 | 2.7 | 2.8 |
+
+- 24 cores peak at 3365 G/s for float (512-bit) against 2120 (256-bit), and at
+  569 G/s for the int64 Winograd step.
+- Memory of node 0, where all operands of the benchmark live: 90 GB/s for the 12
+  cores next to it, 34 GB/s for the other 12.
+
 ## Judge
 
 | commit | 1 core | 24 cores | AVX2 | change |
 |---|---|---|---|---|
 | 85ef266e | 0.991 | 0.995 | 1.002 | untouched copy of v1 |
 | 1ad9a5a9 | 4.555 | | | first AVX-512 engines for all types |
+| 44e5e166 | 5.139 / 4.998 full | 6.394 | 1.562 | memory work: packing order, 6 x 4 tile, fetching ahead. **best/01** |
 
 Since 18:00 on Dec 24 the AVX2 path only has to be correct (Van Hoa), so its
 score is not tuned.
@@ -63,7 +76,24 @@ score is not tuned.
 - **The integer row step in assembly.** GCC reorders integer vector arithmetic,
   then spills. int32: 12.1 -> 12.7 of 12.8 p/c in the bare kernel.
 
+- **Fetching the next rows of A and C while computing** (`ahead.hpp`), a list of
+  lines the kernel prefetches at an even pace. Shapes with small N or K gain
+  10-17% for int32, int64 and double; large squares 0-4%.
+- **Strassen for int32 and int64**, two levels flattened into 49 products. Sums
+  of A are formed row by row in L1, sums of B while packing. It gains far less
+  than the 30% of the operation count: 7-17% for int64, 3-6% for int32. The
+  kernel is as fast as before, but each block of A, B and C is touched 2.9 times
+  per product and lives in L3.
+- **A shuffle for the parity repair of int8**: 16-entry tables looked up for 64
+  rows at once, instead of 256-entry tables looked up row by row. Full-range
+  data at 256: 208 -> 287 G/s, at 1000: 279 -> 321.
+
 ## What did not work
+
+- For few rows (64 x 2048 x 2048, float): fetching the next block of B during the
+  current one (explore/01), reading B in place out of L2 (explore/02), packing
+  panels of B into L1 (explore/03). Each is limited by something else, see the
+  commit messages. It does pay for the slower integer kernels.
 
 - Packing B inside the kernel, while the first rows of A use it (code not kept,
   numbers from Dec 24 18:10): float 64x2048x2048 13.9 -> 15.1 p/c, double 4.6 ->

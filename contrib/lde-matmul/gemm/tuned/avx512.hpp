@@ -11,6 +11,7 @@
 #include "ahead.hpp"
 #include "memory.hpp"
 #include "problem.hpp"
+#include "strassen_table.hpp"
 #include "tuning.hpp"
 
 // Everything between the pragmas may use AVX-512, and nothing outside does, so
@@ -38,6 +39,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 #include "winograd_row_avx512.hpp"
 
 #include "winograd.hpp"
+
+#include "strassen.hpp"
 
 #include "int8_avx512.hpp"
 

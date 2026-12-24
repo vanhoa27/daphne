@@ -84,15 +84,6 @@ template <typename T> struct WinogradKernels {
     static constexpr auto table = all(std::make_index_sequence<NV>{});
 };
 
-// The terms of one row of A: sum over q of a[2q] * a[2q + 1].
-template <typename T> T rowTerm(const T *a, size_t kc) {
-    T sum = 0;
-#pragma omp simd reduction(+ : sum)
-    for (size_t q = 0; q < kc / 2; ++q)
-        sum += a[2 * q] * a[2 * q + 1];
-    return sum;
-}
-
 // The terms of all columns of one packed panel.
 template <typename T> void panelTerms(const T *b, size_t kc, size_t vectors, T *terms) {
     using S = Simd<T>;

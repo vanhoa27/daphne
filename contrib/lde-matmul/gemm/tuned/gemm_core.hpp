@@ -18,12 +18,12 @@ namespace gemm_tuned {
 
 // Splits C into rows x cols tiles, one per thread. A thread copies its rows of
 // A and its columns of B for itself, so the best grid has the least of both.
-struct Grid {
+struct ThreadGrid {
     size_t rows, cols;
 };
 
-inline Grid chooseGrid(size_t threads, size_t M, size_t N) {
-    Grid best{threads, 1};
+inline ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) {
+    ThreadGrid best{threads, 1};
     double bestCost = 1e300;
     for (size_t r = 1; r <= threads; ++r) {
         if (threads % r)
@@ -42,7 +42,7 @@ template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size
     if constexpr (std::is_floating_point_v<T>)
         useAvx512() ? avx512::fpTile(pr, i0, i1, j0, j1) : avx2::fpTile(pr, i0, i1, j0, j1);
     else if constexpr (sizeof(T) >= 4)
-        useAvx512() ? avx512::winogradTile(pr, i0, i1, j0, j1) : avx2::winogradTile(pr, i0, i1, j0, j1);
+        useAvx512() ? avx512::integerTile(pr, i0, i1, j0, j1) : avx2::integerTile(pr, i0, i1, j0, j1);
     else
         useAvx512() ? avx512::int8Tile(pr, i0, i1, j0, j1) : avx2::int8Tile(pr, i0, i1, j0, j1);
 }
@@ -63,7 +63,7 @@ template <typename T> void runThreads(const Problem<T> &pr) {
         tile(pr, 0, pr.M, 0, pr.N);
         return;
     }
-    const Grid grid = chooseGrid(threads, pr.M, pr.N);
+    const ThreadGrid grid = chooseGrid(threads, pr.M, pr.N);
 #pragma omp parallel num_threads(int(threads))
     {
         const size_t t = omp_get_thread_num(), r = t % grid.rows, c = t / grid.rows;

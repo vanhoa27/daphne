@@ -22,9 +22,14 @@ template <typename T> void go(const char *name, size_t M, size_t N, size_t K) {
         b[i] = i % 5;
     memset((void *)c, 0, M * N * sizeof(T));
     printf("%s %zux%zux%zu:", name, M, N, K);
+    // MASK=7 REPS=50 under perf profiles the instructions alone.
+    const int only = std::getenv("MASK") ? std::atoi(std::getenv("MASK")) : -1;
+    const int reps = std::getenv("REPS") ? std::atoi(std::getenv("REPS")) : 4;
     for (int mask = 0; mask < 8; ++mask) {
+        if (only >= 0 && mask != only)
+            continue;
         uint64_t best = ~0ull;
-        for (int rep = 0; rep < 4; ++rep) {
+        for (int rep = 0; rep < reps; ++rep) {
             uint64_t c0 = cyc.r();
             run(Problem<T>{M, N, K, a, mask & 1 ? 0 : K, false, b, mask & 2 ? 0 : N, false, c, mask & 4 ? 0 : N});
             best = std::min(best, cyc.r() - c0);

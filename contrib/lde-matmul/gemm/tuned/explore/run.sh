@@ -6,6 +6,8 @@
 #   ./run.sh bench [options]   times the kernel, see bench.cpp
 #   ./run.sh fuzz [options]    compares it with a naive reference, see fuzz.cpp
 #   ./run.sh operands          what the memory traffic of A, B and C costs
+#   ./run.sh allcore           clock, peak and memory bandwidth with many threads
+#   ./run.sh prefetch_block    what a prefetch leaves in L2
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}
