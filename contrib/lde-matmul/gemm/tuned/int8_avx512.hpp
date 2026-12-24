@@ -394,10 +394,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
             }
             const size_t lowBitSkip = roundUp(mcMax, 64);
 
-            const size_t lead = leadingColumns(pr.c(ic, j0), pr.ldc, j1 - j0, pr.K);
-            for (size_t jc = j0, nc; jc < j1; jc += nc) {
-                nc = std::min(jc == j0 && lead ? lead : ncMax, j1 - jc);
-                const size_t words = divUp(nc, I8_NR), padded = roundUp(kc, 4);
+            for (size_t jc = j0; jc < j1; jc += ncMax) {
+                const size_t nc = std::min(ncMax, j1 - jc), words = divUp(nc, I8_NR), padded = roundUp(kc, 4);
                 const auto vectorsOf = [nc](size_t w) { return int8Vectors(std::min(I8_NR, nc - w * I8_NR)); };
                 ByteRange range;
                 for (size_t w = 0; w < words; ++w)
@@ -432,13 +430,13 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                     const size_t next = lastPanel ? 0 : i + mr, rows = std::min(I8_MR, mc - next);
                     if (AHEAD & 1)
                         ahead.addRows(a + next * lda, lda, rows, kc);
-                    if ((AHEAD & 2) && !(lastPanel && jc + nc >= j1))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + nc : jc), pr.ldc, rows, nc);
+                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc, rows, nc);
                     if (nextRows) {
-                        const bool sameDepth = jc + nc < j1;
+                        const bool sameDepth = jc + ncMax < j1;
                         const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
                         if (p < pr.K)
-                            ahead.addRows(pr.b(p, sameDepth ? jc + nc : j0), pr.ldb, nextRows, ncMax);
+                            ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb, nextRows, ncMax);
                     }
                     ahead.finish(a, kc / 4);
                     // Two products of 255 and 64 still fit 16 bits. With larger

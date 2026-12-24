@@ -134,9 +134,8 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                 transposeInto(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
             }
-            const size_t lead = leadingColumns(pr.c(ic, j0), pr.ldc, j1 - j0, pr.K);
-            for (size_t jc = j0, nc; jc < j1; jc += nc) {
-                nc = std::min(jc == j0 && lead ? lead : ncMax, j1 - jc);
+            for (size_t jc = j0; jc < j1; jc += ncMax) {
+                const size_t nc = std::min(ncMax, j1 - jc);
                 packBlock(pr, p0, kc, jc, nc, Kernels::NV, packedB);
                 for (size_t j = 0; j < nc; j += NR)
                     panelTerms(packedB + j * kc, kc, divUp(std::min(NR, nc - j), W), columnTerms + j);
@@ -155,14 +154,14 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                     const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
                     if (AHEAD & 1)
                         ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
-                    if ((AHEAD & 2) && !(lastPanel && jc + nc >= j1))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + nc : jc), pr.ldc * sizeof(T), rows,
+                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
+                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
                                       nc * sizeof(T));
                     if (nextRows) {
-                        const bool sameDepth = jc + nc < j1;
+                        const bool sameDepth = jc + ncMax < j1;
                         const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
                         if (p < pr.K)
-                            ahead.addRows(pr.b(p, sameDepth ? jc + nc : j0), pr.ldb * sizeof(T), nextRows,
+                            ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb * sizeof(T), nextRows,
                                           ncMax * sizeof(T));
                     }
                     ahead.finish(a, kc);
