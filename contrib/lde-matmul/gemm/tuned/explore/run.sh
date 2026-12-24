@@ -24,7 +24,11 @@ build="${flags[*]} ${GEMM_EXPLORE_FLAGS:-}"
 if [[ ! -x $out/$name || $(cat "$out/$name.flags" 2>/dev/null) != "$build" ]] ||
     [[ -n $(find "$here/.." -maxdepth 2 \( -name '*.hpp' -o -name "$name.cpp" \) -newer "$out/$name") ]]; then
     # shellcheck disable=SC2086
-    g++ "${flags[@]}" ${GEMM_EXPLORE_FLAGS:-} -I"$here/.." -o "$out/$name" "$here/$name.cpp" >&2
+    if ! g++ "${flags[@]}" ${GEMM_EXPLORE_FLAGS:-} -I"$here/.." -o "$out/$name" "$here/$name.cpp" 2>"$out/$name.errors"; then
+        # Templates turn one mistake into hundreds of lines.
+        grep -E 'error|required from here' "$out/$name.errors" | head -n 12 >&2
+        exit 1
+    fi
     echo "$build" >"$out/$name.flags"
 fi
 exec ${PIN:+taskset -c $PIN} "$out/$name" "$@"

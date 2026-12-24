@@ -1,6 +1,16 @@
 // Copying operands for 4- and 8-byte elements. Included once per instruction set,
 // inside its namespace and target region.
 
+template <size_t N> using Constant = std::integral_constant<size_t, N>;
+
+// Calls f with n as a constant, for 1 <= n <= MOST.
+template <size_t MOST, size_t N = 1, class F> [[gnu::always_inline]] inline void withConstant(size_t n, const F &f) {
+    if (n == N)
+        f(Constant<N>{});
+    else if constexpr (N < MOST)
+        withConstant<MOST, N + 1>(n, f);
+}
+
 // Packs kc x nc of op(B) into panels of nv vectors, each with one row per inner
 // index. The last panel may have fewer vectors; missing columns become zero.
 template <typename T>

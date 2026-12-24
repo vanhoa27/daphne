@@ -35,7 +35,7 @@ template <typename T, size_t MR, size_t NV>
 // C[MR x NV vectors] = A[MR x kc] * B[kc x NV vectors], or += if accumulate is
 // set. A is stored by rows, B is a packed panel. Fetches kc / 2 lines of ahead.
 template <typename T, size_t MR, size_t NV>
-void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
+[[gnu::always_inline]] inline void fpTile(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
               bool accumulate, const char *const *ahead) {
     using S = Simd<T>;
     using V = typename S::V;
@@ -74,18 +74,33 @@ void fpKernel(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, t
     }
 }
 
-template <typename T> struct FpKernels {
+// A row of tiles, as wide as the block of B. One call per row instead of one per
+// tile: for 64 inner indices, calling takes 7% of the time of a tile.
+template <typename T, size_t MR>
+void fpKernel(size_t kc, size_t nc, const T *a, size_t lda, const T *packedB, T *c, size_t ldc, bool accumulate,
+              LineQueue &ahead) {
     using S = Simd<T>;
-    using Fn = void (*)(size_t, const T *, size_t, const T *, T *, size_t, typename S::Mask, bool, const char *const *);
-    static constexpr size_t MR = FP_MR, NV = FP_NV;
+    constexpr size_t W = S::W, NR = FP_NV * W;
+    size_t j = 0;
+    for (; j + NR <= nc; j += NR)
+        fpTile<T, MR, FP_NV>(kc, a, lda, packedB + j * kc, c + j, ldc, S::firstLanes(W), accumulate,
+                             ahead.take(kc / 2));
+    if (j == nc)
+        return;
+    const size_t vectors = divUp(nc - j, W);
+    const auto last = S::firstLanes(nc - j - (vectors - 1) * W);
+    withConstant<FP_NV>(vectors, [&]<size_t NV>(Constant<NV>) __attribute__((target(TARGET_ISA))) {
+        fpTile<T, MR, NV>(kc, a, lda, packedB + j * kc, c + j, ldc, last, accumulate, ahead.take(kc / 2));
+    });
+}
 
-    template <size_t V, size_t... I> static constexpr std::array<Fn, MR> byRows(std::index_sequence<I...>) {
-        return {fpKernel<T, I + 1, V>...};
+template <typename T> struct FpKernels {
+    using Fn = void (*)(size_t, size_t, const T *, size_t, const T *, T *, size_t, bool, LineQueue &);
+    static constexpr size_t MR = FP_MR;
+    template <size_t... I> static constexpr std::array<Fn, MR> make(std::index_sequence<I...>) {
+        return {fpKernel<T, I + 1>...};
     }
-    template <size_t... V> static constexpr std::array<std::array<Fn, MR>, NV> all(std::index_sequence<V...>) {
-        return {byRows<V + 1>(std::make_index_sequence<MR>{})...};
-    }
-    static constexpr auto table = all(std::make_index_sequence<NV>{});
+    static constexpr auto table = make(std::make_index_sequence<MR>{});
 };
 
 struct FpScratch {
@@ -94,10 +109,9 @@ struct FpScratch {
 };
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
-template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     using S = Simd<T>;
-    using Kernels = FpKernels<T>;
-    constexpr size_t W = S::W, NV = Kernels::NV, MR = Kernels::MR, NR = NV * W;
+    constexpr size_t W = S::W, NV = FP_NV, MR = FP_MR, NR = NV * W;
     static thread_local FpScratch scratch;
     static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
     static const size_t MC = explore("GEMM_MC", 1024), AHEAD = explore("GEMM_AHEAD", 3);
@@ -142,13 +156,8 @@ template <typename T> void fpTile(const Problem<T> &pr, size_t i0, size_t i1, si
                         ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
                                       nc * sizeof(T));
                     ahead.finish(a, kc / 2);
-                    for (size_t j = 0; j < nc; j += NR) {
-                        const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
-                        Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc,
-                                                            pr.c(ic + i, jc + j), pr.ldc,
-                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0,
-                                                            ahead.take(kc / 2));
-                    }
+                    FpKernels<T>::table[mr - 1](kc, nc, a + i * lda, lda, packedB, pr.c(ic + i, jc), pr.ldc, p0 != 0,
+                                                ahead);
                     i += mr;
                 }
             }

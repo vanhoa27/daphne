@@ -61,7 +61,7 @@ template <typename T> ThreadGrid chooseGrid(size_t threads, size_t M, size_t N) 
 
 template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     if constexpr (std::is_floating_point_v<T>)
-        useAvx512() ? avx512::fpTile(pr, i0, i1, j0, j1) : avx2::fpTile(pr, i0, i1, j0, j1);
+        useAvx512() ? avx512::fpDriver(pr, i0, i1, j0, j1) : avx2::fpDriver(pr, i0, i1, j0, j1);
     else if constexpr (sizeof(T) >= 4)
         useAvx512() ? avx512::integerTile(pr, i0, i1, j0, j1) : avx2::integerTile(pr, i0, i1, j0, j1);
     else

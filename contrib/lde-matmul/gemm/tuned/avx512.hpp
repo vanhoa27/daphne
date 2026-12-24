@@ -33,6 +33,9 @@ constexpr size_t FP_STREAM_DEPTH = 22, INT_STREAM_DEPTH = 24, STREAM_AHEAD_BYTES
 constexpr size_t INT_TILES[] = {INT_TILE}, INT_MR = INT_TILES[0], INT_NV = INT_TILES[1];
 template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
+// For lambdas, which do not take over the target of the region they are in.
+#define TARGET_ISA "avx512f,avx512bw,avx512dq,avx512vl,bmi2,prfchw"
+
 #include "simd_avx512.hpp"
 
 #include "copy.hpp"
@@ -48,6 +51,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 #include "strassen.hpp"
 
 #include "int8_avx512.hpp"
+
+#undef TARGET_ISA
 
 } // namespace gemm_tuned::avx512
 

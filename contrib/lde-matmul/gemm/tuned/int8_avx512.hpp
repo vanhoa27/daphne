@@ -61,9 +61,9 @@ template <size_t NV>
 // Bit j of flips[i] tells whether column j of row i needs 128 added. Fetches
 // kc / 4 lines of ahead.
 template <size_t MR, size_t NV>
-void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8_t *c, size_t ldc, __mmask64 columns,
+[[gnu::always_inline]] inline void int8TileKernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8_t *c, size_t ldc, __mmask64 columns,
                 const uint64_t *flips, size_t flipStride, bool add, const char *const *ahead) {
-    __m512i acc[MR][NV], y[NV];
+    __m512i acc[MR][NV];
 #pragma GCC unroll 8
     for (size_t i = 0; i < MR; ++i)
 #pragma GCC unroll 4
@@ -72,6 +72,7 @@ void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8
 
     for (; kc >= 4; kc -= 4, a += 4, b += 64 * NV, ++ahead) {
         fetchLine(*ahead);
+        __m512i y[NV];
 #pragma GCC unroll 4
         for (size_t v = 0; v < NV; ++v)
             y[v] = _mm512_load_si512(b + v * 64);
@@ -84,6 +85,8 @@ void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8
     // The last step may cover fewer than 4 inner indices. B is padded with
     // zeros there, but A may end right behind them.
     if (kc) {
+        __m512i y[NV];
+#pragma GCC unroll 4
         for (size_t v = 0; v < NV; ++v)
             y[v] = _mm512_load_si512(b + v * 64);
 #pragma GCC unroll 8
@@ -119,16 +122,34 @@ void int8Kernel(size_t kc, const uint8_t *a, size_t lda, const uint8_t *b, uint8
     }
 }
 
-using Int8Kernel = void (*)(size_t, const uint8_t *, size_t, const uint8_t *, uint8_t *, size_t, __mmask64,
-                            const uint64_t *, size_t, bool, const char *const *);
-template <size_t NV, size_t... I> constexpr std::array<Int8Kernel, I8_MR> int8KernelRow(std::index_sequence<I...>) {
-    return {int8Kernel<I + 1, NV>...};
-}
-inline constexpr std::array<Int8Kernel, I8_MR> INT8_KERNELS[4] = {
-    int8KernelRow<1>(std::make_index_sequence<I8_MR>{}), int8KernelRow<2>(std::make_index_sequence<I8_MR>{}),
-    int8KernelRow<3>(std::make_index_sequence<I8_MR>{}), int8KernelRow<4>(std::make_index_sequence<I8_MR>{})};
-
 constexpr uint64_t firstBytes(size_t n) { return ~uint64_t(0) >> (64 - n); }
+
+constexpr size_t int8Vectors(size_t cols) { return cols > 48 ? 4 : divUp(cols, 16); }
+
+// A row of tiles, as wide as the block of B, whose panels are panelStep apart.
+// flips has a word per tile, or is null.
+template <size_t MR>
+void int8Kernel(size_t kc, size_t nc, const uint8_t *a, size_t lda, const uint8_t *packedB, size_t panelStep,
+                uint8_t *c, size_t ldc, const uint64_t *flips, size_t flipStride, bool add, LineQueue &ahead) {
+    size_t j = 0, w = 0;
+    for (; j + I8_NR <= nc; j += I8_NR, ++w)
+        int8TileKernel<MR, 4>(kc, a, lda, packedB + w * panelStep, c + j, ldc, ~uint64_t(0),
+                              flips ? flips + w : nullptr, flipStride, add, ahead.take(kc / 4));
+    if (j == nc)
+        return;
+    withConstant<4>(int8Vectors(nc - j), [&]<size_t NV>(Constant<NV>) __attribute__((target(TARGET_ISA))) {
+        int8TileKernel<MR, NV>(kc, a, lda, packedB + w * panelStep, c + j, ldc, firstBytes(nc - j),
+                               flips ? flips + w : nullptr, flipStride, add, ahead.take(kc / 4));
+    });
+}
+
+using Int8Kernel = void (*)(size_t, size_t, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *, size_t,
+                            const uint64_t *, size_t, bool, LineQueue &);
+template <size_t... I> constexpr std::array<Int8Kernel, I8_MR> int8KernelTable(std::index_sequence<I...>) {
+    return {int8Kernel<I + 1>...};
+}
+inline constexpr auto INT8_KERNELS = int8KernelTable(std::make_index_sequence<I8_MR>{});
+
 
 // Transposes up to 16 x 16 bytes. Masks keep it inside source and destination.
 inline void transposeBytes16(const uint8_t *src, size_t stride, size_t rows, size_t cols, uint8_t *dst,
@@ -182,8 +203,6 @@ inline __m512i interleaveLane(const __m512i (&r)[4], int v) {
     y = _mm512_inserti32x4(y, _mm_unpacklo_epi16(b, d), 2);
     return _mm512_inserti32x4(y, _mm_unpackhi_epi16(b, d), 3);
 }
-
-constexpr size_t int8Vectors(size_t cols) { return cols > 48 ? 4 : divUp(cols, 16); }
 
 // The smallest and largest signed byte seen, per lane.
 struct ByteRange {
@@ -443,11 +462,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                     // values in B, it depends on these rows of A.
                     if (!flips && largestB > 64 && 2 * largestB * largestByte(a + i * lda, lda, mr, kc) > 32767)
                         startSplitting(i);
-                    for (size_t w = 0; w < words; ++w)
-                        INT8_KERNELS[vectorsOf(w) - 1][mr - 1](kc, a + i * lda, lda, packedB + w * I8_NR * padded,
-                                             pr.c(ic + i, jc + w * I8_NR), pr.ldc,
-                                             firstBytes(std::min(I8_NR, nc - w * I8_NR)),
-                                             flips ? flips + (i - firstFlipped) * words + w : nullptr, words, p0 != 0, ahead.take(kc / 4));
+                    INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, I8_NR * padded, pr.c(ic + i, jc), pr.ldc,
+                                         flips ? flips + (i - firstFlipped) * words : nullptr, words, p0 != 0, ahead);
                     i += mr;
                 }
             }
