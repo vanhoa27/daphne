@@ -402,6 +402,38 @@ for floats. It is only done if no thread gets an additional vector, which would 
 - At 4096 all threads finish within 3%. At 2048 the last one takes 6 to 12% longer, a
   different one each time. Sharing work dynamically would cost more than that.
 
+## First calls
+
+Until noon of Dec 25 I only measured repeated calls. A first call on 24 threads took 25 to 40
+ms longer, whatever its size: int8 at 4096 60 instead of 23 ms. The judge times some large
+products once, and so does everybody who multiplies only once.
+
+Every buffer had its own mapping, two to five per thread. Mapping memory, trimming it and
+asking for huge pages all need a lock of the process for writing. A page fault holds it for
+reading while the kernel clears the page, up to 1 ms for a huge one on a core that just woke
+up at 1 GHz. So 24 threads went through one by one.
+
+| 24 threads, first touch of 2 MiB each | ms |
+|---|---|
+| each maps its own memory and asks for huge pages | 21 |
+| the same, small pages | 3.6 |
+| one mapping for all, made before | 1.0 |
+| the same, and a thread_local object with a destructor | 11 |
+| the same, and a pthread key instead | 1.0 |
+
+Now `memory.hpp` reserves address space for all threads once, and all buffers of a thread come
+from its slice. First calls in ms, before and after:
+
+| | 1000 | 2048 | 4096 |
+|---|---|---|---|
+| double, first of the process | 29 to 36 -> 5.6 | 54 to 58 -> 25 | 145 to 151 -> 115 to 120 |
+| float | 30 to 35 -> 1.3 | 46 to 49 -> 13 | 92 to 94 -> 60 to 77 |
+| int8 | 31 to 35 -> 0.6 | 36 to 39 -> 3.4 to 5.3 | 57 to 62 -> 36 to 38 |
+| int32 | 23 -> 2.8 | 45 to 51 -> 24 to 26 | 131 to 139 -> 119 to 127 |
+
+What is left at 2048 is mostly the clock, see below. `explore/run.sh memory first 2048` shows
+these times, `memory` alone is a stress test.
+
 ## Threads and the clock
 
 A single call on 24 cores after a pause is 10 to 25% slower than one in a row of

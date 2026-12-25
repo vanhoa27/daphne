@@ -19,7 +19,8 @@ template <typename T> struct Blocks {
     Blocks(const T *matrix, size_t matrixSkip, size_t rows, size_t columns, size_t side, size_t blockRows,
            size_t blockColumns, Scratch &scratch) {
         const size_t copySkip = rowSkipFor<T>(blockColumns), copySize = blockRows * copySkip;
-        T *copy = nullptr;
+        const size_t whole = std::min(side, rows / blockRows) * std::min(side, columns / blockColumns);
+        T *copy = whole < side * side ? scratch.template get<T>((side * side - whole) * copySize) : nullptr;
         for (size_t r = 0; r < side; ++r)
             for (size_t c = 0; c < side; ++c) {
                 const size_t top = r * blockRows, left = c * blockColumns;
@@ -27,9 +28,6 @@ template <typename T> struct Blocks {
                 skip[r][c] = matrixSkip;
                 if (top + blockRows <= rows && left + blockColumns <= columns)
                     continue;
-                // At most the last row and the last column of blocks.
-                if (!copy)
-                    copy = scratch.template get<T>((2 * side - 1) * copySize);
                 const size_t height = top < rows ? std::min(blockRows, rows - top) : 0;
                 const size_t width = left < columns ? std::min(blockColumns, columns - left) : 0;
                 std::fill_n(copy, copySize, T(0));
@@ -129,7 +127,7 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
     using S = Simd<T>;
     using Kernels = WinogradKernels<T>;
     constexpr size_t W = S::W, MR = Kernels::MR, NV = Kernels::NV, NR = NV * W;
-    static thread_local StrassenScratch scratch;
+    static constinit thread_local StrassenScratch scratch;
     static const size_t L2 = explore("GEMM_SL2", 576 << 10) / sizeof(T);
 
     const size_t m = divUp(M, side), n = roundUp(divUp(N, side), W), k = roundUp(divUp(K, side), 2);
@@ -211,7 +209,7 @@ struct StrassenCopies {
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread, with
 // Strassen's algorithm if the tile is large enough for it.
 template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    static thread_local StrassenCopies copies;
+    static constinit thread_local StrassenCopies copies;
     static const size_t LEVELS = explore("GEMM_LEVELS", 2), LEAF = explore("GEMM_LEAF", sizeof(T) == 4 ? 500 : 320),
                         SMALLEST = explore("GEMM_SMALLEST", 224);
     constexpr size_t W = Simd<T>::W;

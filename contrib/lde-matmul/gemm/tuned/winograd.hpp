@@ -107,7 +107,7 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     using S = Simd<T>;
     using Kernels = WinogradKernels<T>;
     constexpr size_t W = S::W, MR = Kernels::MR, NR = Kernels::NR;
-    static thread_local WinogradScratch scratch;
+    static constinit thread_local WinogradScratch scratch;
     static const Blocking blocking{explore("GEMM_KC", INT_BLOCKING<T>.kc), explore("GEMM_NC", INT_BLOCKING<T>.nc)};
     static const size_t MC = explore("GEMM_MC", 1000), AHEAD = explore("GEMM_AHEAD", 3);
     static const size_t FEW = explore("GEMM_FEW", 192), KCF = explore("GEMM_KCF", 128), NCF = explore("GEMM_NCF", 512);
@@ -129,6 +129,8 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
         const EvenCut heights(mc, rowPanels);
+        // Rows of the next block of B to fetch during a row of tiles.
+        const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
             const T *a = pr.a(ic, p0);
@@ -150,7 +152,6 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                     if (jc == j0)
                         for (size_t x = i; x < i + mr; ++x)
                             rowTerms[x] = rowTerm(a + x * lda, kc);
-                    const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
                     ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2) +
                                       nextRows * (ncMax * sizeof(T) / CACHE_LINE + 1),
                                   kc);

@@ -169,7 +169,7 @@ template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t 
                                (driver == Driver::STREAM && pr.K > (std::is_floating_point_v<T> ? FP_STREAM_DEPTH
                                                                                                 : INT_STREAM_DEPTH));
     if (severalPasses && pr.threads > 1 && M * N * sizeof(T) <= 1 << 20) {
-        static thread_local Scratch scratch;
+        static constinit thread_local Scratch scratch;
         Problem<T> alone = pr;
         alone.M = M;
         alone.N = N;

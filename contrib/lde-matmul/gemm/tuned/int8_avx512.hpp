@@ -406,7 +406,7 @@ struct Int8Scratch {
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    static thread_local Int8Scratch scratch;
+    static constinit thread_local Int8Scratch scratch;
     static const size_t MC = explore("GEMM_MC", 1008), KC = explore("GEMM_KC", 1024), NC = explore("GEMM_NC", 640);
     static const size_t AHEAD = explore("GEMM_AHEAD", 3);
     static const size_t FEW = explore("GEMM_FEW", 96), KCF = explore("GEMM_KCF", 256), NCF = explore("GEMM_NCF", 1024);
@@ -427,6 +427,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, I8_MR);
         const EvenCut heights(mc, rowPanels);
+        // Rows of the next block of B to fetch during a row of tiles.
+        const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0), groups = divUp(kc, 8), panelStep = I8_NR * roundUp(kc, 4);
             const uint8_t *a = pr.a(ic, p0);
@@ -463,7 +465,6 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
 
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const size_t mr = heights[r];
-                    const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
                     ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
                     const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
                     // The flips need rows of A earlier than the kernel does.

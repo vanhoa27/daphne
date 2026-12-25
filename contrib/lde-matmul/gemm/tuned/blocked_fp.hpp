@@ -86,7 +86,7 @@ struct FpScratch {
 template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     using S = Simd<T>;
     constexpr size_t W = S::W, NV = FP_NV, MR = FP_MR, NR = NV * W;
-    static thread_local FpScratch scratch;
+    static constinit thread_local FpScratch scratch;
     static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
     static const size_t MC = explore("GEMM_MC", 1024);
 

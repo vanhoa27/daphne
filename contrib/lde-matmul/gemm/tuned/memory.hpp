@@ -1,9 +1,14 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <new>
+#include <pthread.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include <vector>
 
 namespace gemm_tuned {
 
@@ -66,49 +71,153 @@ size_t columnsToLine(const T *c, size_t ldc, size_t columns, size_t W, size_t ve
     return usual >= vectorsForOneMore || divUp(columns - toLine, W) < usual ? toLine : W;
 }
 
-// Scratch memory that outlives the call. A fresh buffer per call costs a page
-// fault for every 4 KiB of packed data, which is more than packing it. On huge
-// pages, a whole cache block needs one TLB entry.
+// For tests: every scratch buffer ends right before a page that cannot be used.
+#ifdef GEMM_TUNED_GUARDED
+constexpr bool GUARDED = true;
+#else
+constexpr bool GUARDED = false;
+#endif
+
+// Address space without memory: pages do not count before they are used. On huge pages, a
+// whole cache block needs one TLB entry. That is only a hint, without them everything still
+// works. Returns nullptr if there is not enough.
+inline char *reserveMemory(size_t bytes) {
+    void *start = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (start == MAP_FAILED)
+        return nullptr;
+    madvise(start, bytes, MADV_HUGEPAGE);
+    return static_cast<char *>(start);
+}
+
+// Memory that a thread keeps until it ends. It only grows. See Slices for where it is from.
+class Arena {
+    // At the start of a reservation that belongs to this thread alone.
+    struct Reservation {
+        size_t bytes;
+        Reservation *before;
+    };
+    char *slice = nullptr;
+    Reservation *last = nullptr;
+    char *next = nullptr, *end = nullptr;
+
+    void grow(size_t bytes);
+
+  public:
+    char *take(size_t bytes) {
+        if (bytes > size_t(end - next))
+            grow(bytes);
+        char *taken = next;
+        next += bytes;
+        return taken;
+    }
+    void release();
+};
+// Without a destructor: registering one for each of 24 threads takes 10 ms.
+inline constinit thread_local Arena arena;
+
+// One reservation for all threads, cut into slices.
+//
+// Reserving memory needs a lock of the whole process, and the kernel also holds that while
+// it clears a fresh page, up to 1 ms for a huge one if the core comes out of its sleep. When
+// every buffer of every thread was a reservation of its own, 24 threads waited for each
+// other for 40 ms in a first call, longer than 4096 x 4096 x 4096 takes for bytes.
+class Slices {
+    std::mutex access;
+    std::vector<char *> unused;
+    pthread_key_t ending;
+
+    Slices() {
+        pthread_key_create(&ending, [](void *ended) { static_cast<Arena *>(ended)->release(); });
+        const size_t count = 16 + size_t(std::max(sysconf(_SC_NPROCESSORS_CONF), 48L));
+        if (char *start = reserveMemory(count * BYTES + HUGE_PAGE)) {
+            start += -reinterpret_cast<uintptr_t>(start) % HUGE_PAGE;
+            for (size_t i = count; i-- > 0;)
+                unused.push_back(start + i * BYTES);
+        }
+    }
+
+  public:
+    static constexpr size_t BYTES = size_t(256) << 20;
+
+    // Never destroyed, because threads may outlive the end of main().
+    static Slices &get() {
+        static Slices &slices = *new Slices;
+        return slices;
+    }
+
+    // For this thread, whose arena is released when it ends. Or nullptr, if none is left.
+    char *take() {
+        pthread_setspecific(ending, &arena);
+        const std::lock_guard<std::mutex> guard(access);
+        if (unused.empty())
+            return nullptr;
+        char *slice = unused.back();
+        unused.pop_back();
+        return slice;
+    }
+
+    void giveBack(char *slice) {
+        madvise(slice, BYTES, MADV_DONTNEED);
+        if (GUARDED)
+            mprotect(slice, BYTES, PROT_READ | PROT_WRITE);
+        const std::lock_guard<std::mutex> guard(access);
+        unused.push_back(slice);
+    }
+};
+
+inline void Arena::grow(size_t bytes) {
+    if (!slice && (slice = Slices::get().take())) {
+        next = slice;
+        end = slice + Slices::BYTES;
+        if (bytes <= Slices::BYTES)
+            return;
+    }
+    // Without a slice, address space may be limited.
+    const size_t least = bytes + 2 * HUGE_PAGE;
+    size_t size = std::max(slice ? Slices::BYTES : 0, 2 * least);
+    char *start;
+    while (!(start = reserveMemory(size))) {
+        if (size == least)
+            throw std::bad_alloc();
+        size = std::max(size / 4, least);
+    }
+    last = new (start) Reservation{size, last};
+    next = start + sizeof(Reservation);
+    next += -reinterpret_cast<uintptr_t>(next) % HUGE_PAGE;
+    end = start + size;
+}
+
+inline void Arena::release() {
+    if (slice)
+        Slices::get().giveBack(slice);
+    while (last) {
+        Reservation *const reservation = last;
+        last = reservation->before;
+        munmap(reservation, reservation->bytes);
+    }
+    *this = Arena();
+}
+
+// Scratch memory that outlives the call. A fresh buffer per call costs a page fault for
+// every 4 KiB of packed data, which is more than packing it.
 class Scratch {
     char *base = nullptr;
     size_t capacity = 0;
 
-    void release() {
-        if (base)
-            munmap(base, capacity);
-        base = nullptr;
-        capacity = 0;
-    }
-
   public:
-    Scratch() = default;
-    Scratch(const Scratch &) = delete;
-    Scratch &operator=(const Scratch &) = delete;
-    ~Scratch() { release(); }
-
-    // Valid until the next call. The contents are not preserved.
+    // Valid until the next call. The contents are not preserved. The start is aligned to
+    // cache lines.
     template <typename T> T *get(size_t count) {
-        const size_t bytes = roundUp(count * sizeof(T), HUGE_PAGE);
+        const size_t bytes = count * sizeof(T);
         if (bytes > capacity) {
-            release();
-            // mmap aligns to 4 KiB only: map one huge page more, then return
-            // the parts in front of and behind the aligned range.
-            const size_t mapped = bytes + HUGE_PAGE;
-            void *raw = mmap(nullptr, mapped, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-            if (raw == MAP_FAILED)
-                throw std::bad_alloc();
-            const auto start = reinterpret_cast<uintptr_t>(raw);
-            const uintptr_t aligned = roundUp(start, HUGE_PAGE);
-            if (aligned != start)
-                munmap(raw, aligned - start);
-            if (const size_t tail = start + mapped - (aligned + bytes))
-                munmap(reinterpret_cast<void *>(aligned + bytes), tail);
-            base = reinterpret_cast<char *>(aligned);
-            capacity = bytes;
-            // Only a hint: without huge pages everything still works.
-            madvise(base, capacity, MADV_HUGEPAGE);
+            // Twice as much as before at least, so that what is left behind stays small.
+            const size_t grown = roundUp(std::max(bytes, 2 * capacity), 4096);
+            base = arena.take(grown + (GUARDED ? 4096 : 0));
+            capacity = grown;
+            if (GUARDED)
+                mprotect(base + grown, 4096, PROT_NONE);
         }
-        return reinterpret_cast<T *>(base);
+        return reinterpret_cast<T *>(GUARDED ? base + capacity - roundUp(bytes, CACHE_LINE) : base);
     }
 };
 

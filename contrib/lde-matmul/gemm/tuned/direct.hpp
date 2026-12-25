@@ -45,7 +45,7 @@ template <> struct DirectSums<uint8_t> {
 template <typename T>
 [[gnu::noinline]] const T *copyStrip(size_t kc, size_t nv, const T *b, size_t ldb, typename DirectSums<T>::Mask last) {
     using S = DirectSums<T>;
-    static thread_local Scratch scratch;
+    static constinit thread_local Scratch scratch;
     T *const copy = scratch.get<T>(kc * nv * S::W), *dst = copy;
     for (size_t p = 0; p < kc; ++p, b += ldb, dst += nv * S::W) {
 #pragma GCC unroll 1
@@ -160,7 +160,7 @@ template <typename T> void direct(const Problem<T> &pr, size_t i0, size_t i1, si
                                       S::firstLanes(N - (nv - 1) * W), false);
 
     if (pr.transB) {
-        static thread_local Scratch scratch;
+        static constinit thread_local Scratch scratch;
         ldb = roundUp(N, CACHE_LINE / sizeof(T));
         T *rows = scratch.get<T>(pr.K * ldb);
         transposeExactly(b, pr.ldb, N, pr.K, rows, ldb);

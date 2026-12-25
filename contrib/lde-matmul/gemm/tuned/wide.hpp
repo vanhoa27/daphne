@@ -183,7 +183,7 @@ template <typename T> void wideDriver(const Problem<T> &pr, size_t i0, size_t i1
     using S = Simd<T>;
     constexpr bool INTEGER = std::is_integral_v<T>;
     constexpr size_t W = S::W, NV = WIDE_NV<T>, NR = NV * W;
-    static thread_local WideScratch scratch;
+    static constinit thread_local WideScratch scratch;
     static const size_t DEPTH = explore("GEMM_WKC", 0), SUMS = explore("GEMM_WT", 512 << 10) / sizeof(T);
 
     const size_t M = i1 - i0, N = j1 - j0, m = roundUp(M, W);

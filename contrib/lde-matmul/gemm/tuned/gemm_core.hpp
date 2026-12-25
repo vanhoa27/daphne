@@ -169,7 +169,7 @@ template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size
         return tileAsStored(pr, i0, i1, j0, j1);
 
     // In pieces, because each needs memory for its transposed result.
-    static thread_local Scratch scratch;
+    static constinit thread_local Scratch scratch;
     static const size_t LARGEST = explore("GEMM_PIECE", 1024);
     const size_t rows = evenPart(M, LARGEST), cols = evenPart(N, LARGEST);
     const size_t skip = avx512::rowSkipFor<T>(rows);
@@ -217,7 +217,7 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
     const size_t lead = leadToLines(pr, grid.cols);
 
     // The copies of all tiles, one depth after the other.
-    static thread_local Scratch scratch;
+    static constinit thread_local Scratch scratch;
     const size_t skip = avx512::rowSkipFor<T>(divUp(divUp(pr.N, COLUMN_UNIT<T>), grid.cols) * COLUMN_UNIT<T>);
     const size_t copySize = roundUp(divUp(pr.M, grid.rows) * skip, 4096 / sizeof(T));
     T *const copies = grid.depths > 1 ? scratch.get<T>((grid.depths - 1) * tiles * copySize) : nullptr;

@@ -123,7 +123,7 @@ struct StreamScratch {
 template <class Kernels, typename T = typename Kernels::Element>
 void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     constexpr size_t W = Simd<T>::W, DEPTH = Kernels::DEPTH;
-    static thread_local StreamScratch scratch;
+    static constinit thread_local StreamScratch scratch;
     static const size_t STRIP = explore("GEMM_STRIP", 384 << 10) / sizeof(T), SMC = explore("GEMM_SMC", 0);
 
     const size_t N = j1 - j0, groups = divUp(pr.K, DEPTH);

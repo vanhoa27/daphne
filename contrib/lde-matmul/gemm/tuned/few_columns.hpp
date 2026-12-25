@@ -287,7 +287,7 @@ template <typename T> void fewColumns(const Problem<T> &pr, size_t i0, size_t i1
     }
     constexpr bool BYTES = sizeof(T) == 1;
     constexpr size_t W = 64 / sizeof(T);
-    static thread_local DotScratch scratch;
+    static constinit thread_local DotScratch scratch;
     static const size_t L2 = explore("GEMM_DOTL2", 128 << 10) / sizeof(T);
 
     const size_t N = j1 - j0, groups = divUp(N, DOT_COLUMNS), ncMax = divUp(N, groups);
