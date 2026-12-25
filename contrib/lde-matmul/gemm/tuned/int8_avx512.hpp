@@ -128,9 +128,10 @@ template <size_t MR, size_t NV>
             y[v] = _mm512_load_si512(b + v * 64);
 #pragma GCC unroll 8
         for (size_t i = 0; i < MR; ++i) {
-            uint32_t four = 0;
-            std::memcpy(&four, a + i * lda, kc);
-            int8Row(_mm512_set1_epi32(static_cast<int>(four)), y, acc[i]);
+            // Not memcpy: with a variable length that is a call, and all sums would
+            // have to be saved around it.
+            const __m128i four = _mm_maskz_loadu_epi8(__mmask16((1 << kc) - 1), a + i * lda);
+            int8Row(_mm512_broadcastd_epi32(four), y, acc[i]);
         }
     }
 
