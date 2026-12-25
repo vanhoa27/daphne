@@ -1,25 +1,25 @@
 // Written by explore/drivers.py. See choose.hpp for the meaning.
-// 0.987 of the speed of the fastest driver, on average.
-template <> inline constexpr Fastest FASTEST<float> = {
-    {{"ppppppsspwpp", "ppppppsspwpp", "ppppppsspwpp"}, {"ddddddddpppp", "dddwpppppppp", "spwwpwwpwppp"}},
-    {{"ssssssssssss", "ssssssssssss", "ssssssssssss"}, {"ddddddddpppp", "dsswswwwwwpp", "ssswswwwwwwp"}},
-    {{"sssssssspppp", "sssssssspppp", "sssssssspppp"}, {"dddsspddpppp", "ssssswwwwppp", "ssswwwwwwwpp"}},
-    {{"ssspsspppppp", "ssspsspppppp", "ssspsspppppp"}, {"ddddppddpppp", "dsswpwwpwppp", "ssswwwwwwwpp"}}};
 // 0.986 of the speed of the fastest driver, on average.
+template <> inline constexpr Fastest FASTEST<float> = {
+    {{"ppppppsspdpp", "ppppppsspdpp", "ppppppsspdpp"}, {"dddddddddddd", "dddddddppppp", "spwwdwwpwppp"}},
+    {{"dddsssssssss", "dddsssssssss", "dddsssssssss"}, {"ddddddddddpp", "ddddddwdwwpp", "ssswswwwwwwp"}},
+    {{"dddddddddppp", "dddddddddppp", "dddddddddppp"}, {"dddddddddddp", "ddddddwwwdpp", "ssswwwwwwwpp"}},
+    {{"dddddddddppp", "dddddddddppp", "dddddddddppp"}, {"dddddddddddp", "ddddpwwdwppp", "ssswwwwwwwpp"}}};
+// 0.983 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<double> = {
-    {{"dspppddwpssp", "dspppddwpssp", "dspppddwpssp"}, {"ddddddddpppp", "dwwwwwpppppp", "wwwwwwwppppp"}},
-    {{"ssssssssssss", "ssssssssssss", "ssssssssssss"}, {"dddddwddpppp", "ssswwwwwwwpp", "ssswswwwwwwp"}},
-    {{"sssssssssppp", "sssssssssppp", "sssssssssppp"}, {"ddddwwddpppp", "ssswwwwwwppp", "ssswwwwwwwpp"}},
-    {{"ssspsspppppp", "ssspsspppppp", "ssspsspppppp"}, {"dddwwwddpppp", "swwwwwwppppp", "swwwwwwwwwpp"}}};
+    {{"sdppddddddsp", "sdppddddddsp", "sdppddddddsp"}, {"dddddddddddd", "dddwwwpppppp", "wwwwwwwppppp"}},
+    {{"ddssssssssss", "ddssssssssss", "ddssssssssss"}, {"ddddddddddpp", "dddwwwwwwwpp", "ssswswwwwwwp"}},
+    {{"sddddddssppp", "sddddddssppp", "sddddddssppp"}, {"dddddddddddp", "dddwwwwdwpdp", "ssswwwwwwwpp"}},
+    {{"dddddddppppp", "dddddddppppp", "dddddddppppp"}, {"dddddddddddp", "dddwwwwdddpp", "swwwwwwwwwpp"}}};
 // 0.992 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<uint32_t> = {
-    {{"ppppppdpssww", "ppppppdpssww", "ppppppdpssww"}, {"dddddppppppp", "sspppppppppp", "sspwpppppppp"}},
-    {{"ssspppppwdss", "ssspppppwdss", "ssspppppwdss"}, {"dssssssspppp", "sssssssppppp", "sssssppppppp"}},
-    {{"sssdppssppwp", "sssdppssppwp", "sssdppssppwp"}, {"dssssssspppp", "sssssssppppp", "sssssppppppp"}},
-    {{"sssddpdpwpds", "sssddpdpwpds", "sssddpdpwpds"}, {"dddppppppppp", "sssppppppppp", "sssppppppppp"}}};
+    {{"ppppppddddwd", "ppppppddddwd", "ppppppddddwd"}, {"dddddddppppp", "ddddddpppppp", "ddpwdppppppp"}},
+    {{"ssspppppwpss", "ssspppppwpss", "ssspppppwpss"}, {"dddssssspppp", "dddddssppppp", "sssssppppppp"}},
+    {{"sssppddspdwp", "sssppddspdwp", "sssppddspdwp"}, {"ddsssssspppp", "ddddsdsppppp", "sssssppppppp"}},
+    {{"ssdddddddddd", "ssdddddddddd", "ssdddddddddd"}, {"ddddddpppppp", "ddddddpppppp", "sssppppppppp"}}};
 // 0.993 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<uint64_t> = {
-    {{"ssssdwpsddpd", "ssssdwpsddpd", "ssssdwpsddpd"}, {"ddsppppppppp", "sspppppppppp", "swpwpwpppppp"}},
-    {{"sssppddwpspd", "sssppddwpspd", "sssppddwpspd"}, {"sssssspppppp", "ssssswwppppp", "ssssswwwwwww"}},
-    {{"ssspppdwwsss", "ssspppdwwsss", "ssspppdwwsss"}, {"sssssspppppp", "sssssssppppp", "ssssswwwwwpw"}},
-    {{"sssdpppddpwd", "sssdpppddpwd", "sssdpppddpwd"}, {"ddpppppppppp", "sssspppppppp", "sssspwpppppp"}}};
+    {{"ssssswpsdspp", "ssssswpsdspp", "ssssswpsdspp"}, {"dddppppppppp", "dddppppppppp", "swpwpwpppppp"}},
+    {{"sssppspwpspw", "sssppspwpspw", "sssppspwpspw"}, {"dssssspppppp", "dsssswwppppp", "ssssswwwwwww"}},
+    {{"sssppppwwsss", "sssppppwwsss", "sssppppwwsss"}, {"dssssspppppp", "sssssssppppp", "ssssswwwwwpw"}},
+    {{"ssspppdwdddd", "ssspppdwdddd", "ssspppdwdddd"}, {"dddppppppppp", "ddddpppppppp", "sssspwpppppp"}}};

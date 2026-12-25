@@ -156,8 +156,10 @@ def check(name, count):
         print(f"  {speed:.2f} at {m}x{n}x{k} ({n * k * size >> 10} KiB of B), better is {letter}")
 
 
-subprocess.run([os.path.join(here, "run.sh"), "bench", "--types=f32", "--shapes=16", "--reps=1", "--time=0.001"], check=True, stdout=subprocess.DEVNULL)
-if "--check" in sys.argv:
-    check(sys.argv[2], int(sys.argv[3]))
-else:
-    write(sys.argv[1:] or TYPES)
+if __name__ == "__main__":
+    build = [os.path.join(here, "run.sh"), "bench", "--types=f32", "--shapes=16", "--reps=1", "--time=0.001"]
+    subprocess.run(build, check=True, stdout=subprocess.DEVNULL)
+    if "--check" in sys.argv:
+        check(sys.argv[2], int(sys.argv[3]))
+    else:
+        write(sys.argv[1:] or TYPES)

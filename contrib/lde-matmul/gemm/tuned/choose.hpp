@@ -65,18 +65,28 @@ template <typename T> bool dotsSaveTransposing(size_t M, size_t N, size_t K) {
     return M <= 300 && N <= 32 && COST.saved(M, vectorsFor<T>(N), N, K) > -TRANSPOSE * float(K * N);
 }
 
-// When preparing anything costs more than it gains. Fitted to 5000 shapes per type.
+// When preparing anything costs more than it gains. Fitted to some 7000 shapes per type.
 struct SmallLimits {
-    // For any number of rows: KiB of each operand, and the depth.
-    size_t kibOfA, kibOfB, kibOfC, depth;
+    // KiB of each operand, for any number of rows.
+    size_t kibOfA, kibOfB, kibOfC;
     // Few rows, and KiB of B. Only for what FASTEST below does not cover.
     size_t rows, kibForRows;
 };
 template <typename T>
-constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{1000, 160, 200, SIZE_MAX, 48, 800}
-                              : sizeof(T) == 1            ? SmallLimits{1000, 2, 128, 32, 8, 128}
-                              : sizeof(T) == 4            ? SmallLimits{1000, 8, 1000, SIZE_MAX, 12, 400}
-                                                          : SmallLimits{1000, 4, 1000, SIZE_MAX, 8, 200};
+constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{1000, 160, 200, 48, 800}
+                              : sizeof(T) == 4            ? SmallLimits{1000, 8, 1000, 12, 400}
+                                                          : SmallLimits{1000, 4, 1000, 8, 200};
+
+// The same for bytes. Their packed kernel is four times as fast as the direct one, but it
+// adds up products in two parts, which only pays off for enough inner indices. Fitted to
+// 1500 shapes, 0.994 of the faster driver on average.
+inline bool directForBytes(size_t M, size_t N, size_t K) {
+    const size_t bytesOfB = K * N, bytesOfC = M * N;
+    const bool small = M * K * roundUp(N, 64) <= 64000 || (bytesOfB <= 1 << 10 && bytesOfC <= 128 << 10 && K <= 32);
+    const bool flat = K <= 4 ? bytesOfB <= 20 << 10 : K <= 10 && bytesOfC <= 256 << 10;
+    const bool few = M <= 8 && bytesOfB <= 128 << 10 && (K >= 8 || bytesOfC <= 64 << 10);
+    return small || flat || few;
+}
 
 // The fastest driver for up to 128 rows, if B is stored by rows of 4- or 8-byte
 // elements: (s)tream, (w)ide, (p)acked or (d)irect. One letter per number of rows, up to
@@ -137,22 +147,26 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
     if (!pr.transA && !pr.transB && dotsBeatPacked<T>(N, pr.K))
         return dotsBeatDirect(pr, M, N) ? Driver::DOTS : Driver::DIRECT;
 
+    if constexpr (sizeof(T) == 1)
+        return directForBytes(M, N, pr.K) ? Driver::DIRECT : Driver::PACKED;
+
     constexpr SmallLimits MOST = SMALL<T>;
     const size_t bytesOfA = M * pr.K * sizeof(T), bytesOfB = pr.K * N * sizeof(T), bytesOfC = M * N * sizeof(T);
     // A transposed B has to be copied anyway, which makes packing cheaper for integers. And
     // in a part of a wide matrix, short rows of B take more lines, and more pages.
     const bool half = pr.transB ? std::is_integral_v<T> : pr.ldb >= 2 * N;
-    if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && bytesOfA <= MOST.kibOfA << 10 &&
-        pr.K <= MOST.depth)
+    if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && bytesOfA <= MOST.kibOfA << 10)
+        return Driver::DIRECT;
+    if (M <= 8 && bytesOfB <= 16 << 10)
         return Driver::DIRECT;
     // Flat products of integers are streamed in one pass over C. For floats that only pays
     // if C comes from far away and there is hardly anything to compute, since their packed
     // kernel is fast enough otherwise. Fitted to 400 shapes per type.
-    if (sizeof(T) > 1 && M > 8)
+    if (M > 8)
         if (std::is_integral_v<T> ? pr.K <= INT_STREAM_DEPTH && N >= 100
                                   : pr.K <= 10 && pr.M * pr.N * sizeof(T) > 4 << 20)
             return Driver::STREAM;
-    if (sizeof(T) > 1 && !pr.transB)
+    if (!pr.transB)
         return M <= std::end(FASTEST_ROWS)[-1] ? fastestForFewRows(pr, M, N) : Driver::PACKED;
     // Direct goes over C column by column, which is bad if C is all there is to load.
     const bool few = M <= MOST.rows && bytesOfB <= MOST.kibForRows << 10 && (pr.K >= 8 || bytesOfC <= 64 << 10);
@@ -169,10 +183,13 @@ template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t 
     // Two drivers go over C several times. If other threads write the same rows, the cache
     // lines at the borders of the tile move back and forth each time: float 64x64x3000 ran
     // at a quarter of the speed on 24 threads. So the tile is computed elsewhere.
-    const bool severalPasses = (driver == Driver::DIRECT && pr.K > DirectTiles<T>::KC) ||
-                               (driver == Driver::STREAM && pr.K > (std::is_floating_point_v<T> ? FP_STREAM_DEPTH
-                                                                                                : INT_STREAM_DEPTH));
-    if (severalPasses && pr.threads > 1 && M * N * sizeof(T) <= 1 << 20) {
+    const auto severalPasses = [&] {
+        if (driver == Driver::STREAM)
+            return pr.K > (std::is_floating_point_v<T> ? FP_STREAM_DEPTH : INT_STREAM_DEPTH);
+        const size_t copied = depthOfCopies<T>(M, N, pr.K, pr.transB ? roundUp(N, CACHE_LINE / sizeof(T)) : pr.ldb);
+        return driver == Driver::DIRECT && pr.K > (copied ? copied : stripVectors() / DirectTiles<T>::NV);
+    };
+    if (pr.threads > 1 && M * N * sizeof(T) <= 1 << 20 && severalPasses()) {
         static constinit thread_local Scratch scratch;
         Problem<T> alone = pr;
         alone.M = M;
