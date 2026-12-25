@@ -130,15 +130,16 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     const EvenCut depths(pr.K, groups);
     // The kernel moves along all of its rows of C at once, and the hardware prefetcher
     // follows only 32. So it gets fewer at a time if loading C is what takes the time:
-    // from memory, or with very few inner indices. Otherwise that is no gain, since
-    // B is read again for each chunk. For 8-byte elements, 24 rows of C with as many
-    // of B are too much already.
-    const bool slowC = groups == 1 && (pr.K <= 10 || pr.M * pr.N * sizeof(T) > 8 << 20);
-    const size_t mcMax = evenPart(i1 - i0, SMC ? SMC : slowC ? (sizeof(T) == 4 ? 24 : 16) : SIZE_MAX);
+    // with very few inner indices, or if C is not in L2, for integers in memory. Otherwise
+    // that is no gain, since B is read again for each chunk.
+    constexpr bool FLOATS = std::is_floating_point_v<T>;
+    const bool fewInner = pr.K <= 10, farC = pr.M * pr.N * sizeof(T) > (FLOATS ? 800 << 10 : 8 << 20);
+    const size_t chunk = (sizeof(T) == 4 ? 24 : 16) + (FLOATS && !fewInner ? 8 : 0);
+    const size_t mcMax = evenPart(i1 - i0, SMC ? SMC : groups == 1 && (fewInner || farC) ? chunk : SIZE_MAX);
     const size_t ncMax = roundUp(divUp(N, divUp(mcMax * N, STRIP)), W);
     const size_t rowB = rowSkipFor<T>(groups == 1 ? N : ncMax);
     // Every vector of C is loaded and stored only for these few inner indices.
-    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, std::is_floating_point_v<T> ? 8 : 48);
+    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, FLOATS ? 8 : 48);
     // Compact, because rows a multiple of 4 KiB apart would share an L1 set, and
     // the kernel goes over all of them for every vector of B.
     T *a = scratch.a.template get<T>(mcMax * pr.K), *terms = scratch.terms.template get<T>(mcMax * groups);

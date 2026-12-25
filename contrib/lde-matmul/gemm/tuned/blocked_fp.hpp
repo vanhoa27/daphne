@@ -17,11 +17,20 @@
 
 // A row of tiles, as wide as the block of B. One call per row instead of one per
 // tile: for 64 inner indices, calling takes 7% of the time of a tile.
+//
+// If first is not zero, so many columns come before the full tiles in one of their own,
+// with a panel of one vector.
 template <typename T, size_t MR, bool BY_COLUMNS>
-void fpKernel(size_t kc, size_t nc, const T *a, size_t lda, const T *packedB, T *c, size_t ldc, bool accumulate,
-              RowsAhead &ahead) {
+void fpKernel(size_t kc, size_t first, size_t nc, const T *a, size_t lda, const T *packedB, T *c, size_t ldc,
+              bool accumulate, RowsAhead &ahead) {
     using S = Simd<T>;
     constexpr size_t W = S::W, NR = FP_NV * W;
+    if (first) {
+        fpTile<T, MR, 1, BY_COLUMNS>(kc, a, lda, packedB, c, ldc, S::firstLanes(first), accumulate, ahead.take());
+        packedB += kc * W;
+        c += first;
+        nc -= first;
+    }
     size_t j = 0;
     for (; j + NR <= nc; j += NR)
         fpTile<T, MR, FP_NV, BY_COLUMNS>(kc, a, lda, packedB + j * kc, c + j, ldc, S::firstLanes(W), accumulate,
@@ -36,7 +45,7 @@ void fpKernel(size_t kc, size_t nc, const T *a, size_t lda, const T *packedB, T 
 }
 
 template <typename T, bool BY_COLUMNS> struct FpKernels {
-    using Fn = void (*)(size_t, size_t, const T *, size_t, const T *, T *, size_t, bool, RowsAhead &);
+    using Fn = void (*)(size_t, size_t, size_t, const T *, size_t, const T *, T *, size_t, bool, RowsAhead &);
     static constexpr size_t MR = FP_MR;
     template <size_t... I> static constexpr std::array<Fn, MR> make(std::index_sequence<I...>) {
         return {fpKernel<T, I + 1, BY_COLUMNS>...};
@@ -77,7 +86,12 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     const size_t ncMax = roundUp(evenPart(N, ncTarget), NR);
     const size_t kcTarget = N <= ncMax ? std::max(divide(L2, ncMax), size_t(1)) : KC;
     const size_t kcMax = evenPart(pr.K, kcTarget);
-    T *packedB = scratch.b.get<T>(kcMax * ncMax);
+    // A tile loads and stores its part of C once for kc inner indices. Doing that in whole
+    // cache lines pays off if there are not too many of them, or enough columns to make up
+    // for one more vector.
+    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, std::max(size_t(8), kcMax / 4));
+    const size_t firstColumns = toLine < W ? toLine : 0;
+    T *packedB = scratch.b.get<T>(kcMax * (ncMax + W));
     RowsAhead &ahead = scratch.ahead;
     // Otherwise everything is in L2 anyway.
     static const size_t CACHED = explore("GEMM_CACHED", 512 << 10);
@@ -95,11 +109,15 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                 transposeInto(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
             }
-            for (size_t jc = j0; jc < j1; jc += ncMax) {
-                const size_t nc = std::min(ncMax, j1 - jc), vectors = divUp(nc, W);
-                packBlock(pr, p0, kc, jc, nc, NV, packedB);
+            for (size_t jc = j0, nc; jc < j1; jc += nc) {
+                const size_t first = jc == j0 ? firstColumns : 0;
+                nc = std::min(ncMax + first, j1 - jc);
+                const size_t vectors = divUp(nc, W);
+                if (first)
+                    packBlock(pr, p0, kc, jc, first, NV, packedB);
+                packBlock(pr, p0, kc, jc + first, nc - first, NV, packedB + (first ? kc * W : 0));
                 // First the tall tiles, if C is so narrow, then the usual ones.
-                const size_t tall = vectors <= FP_TALL_NV && !byColumns ? 24 / vectors : 0;
+                const size_t tall = vectors <= FP_TALL_NV && !byColumns && !first ? 24 / vectors : 0;
                 const size_t tallTiles = tall ? divide(mc, tall) : 0, rest = mc - tallTiles * tall;
                 const size_t rowPanels = tallTiles + divUp(rest, MR);
                 const EvenCut heights(rest, rowPanels - tallTiles);
@@ -112,17 +130,17 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                                               byColumns   ? 1
                                               : tallTiles ? std::min(rowOfA, 3 * CACHE_LINE)
                                                           : rowOfA};
-                ahead.plan(useful, divUp(nc, NR), kc / 2, nextOfA, {pr.ldc * sizeof(T), height, nc * sizeof(T)});
+                ahead.plan(useful, divUp(nc - first, NR) + (first > 0), kc / 2, nextOfA, {pr.ldc * sizeof(T), height, nc * sizeof(T)});
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                     const bool isTall = r < tallTiles;
                     const size_t mr = isTall ? tall : heights[r - tallTiles];
-                    const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
+                    const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + nc >= j1;
                     if (!lastPanel) {
                         // Always the same number of rows, or it takes a new plan.
                         const size_t next = std::min(i + mr, mc - std::min(mc, MR));
                         ahead.next(byColumns ? a + next + std::min(mc, MR) - 1 : a + next * lda, pr.c(ic + next, jc));
                     } else if (!lastBlock)
-                        ahead.next(a, pr.c(ic, jc + ncMax));
+                        ahead.next(a, pr.c(ic, jc + nc));
                     else if (p0 + kcMax < pr.K)
                         ahead.next(copyA ? a : pr.a(ic, p0 + kcMax), pr.c(ic, j0));
                     else
@@ -139,7 +157,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                             continue;
                         }
                     const auto &kernels = byColumns ? FpKernels<T, true>::table : FpKernels<T, false>::table;
-                    kernels[mr - 1](kc, nc, rows, lda, packedB, c, pr.ldc, p0 != 0, ahead);
+                    kernels[mr - 1](kc, first, nc, rows, lda, packedB, c, pr.ldc, p0 != 0, ahead);
                 }
             }
         }

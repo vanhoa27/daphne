@@ -24,9 +24,14 @@ import sys
 
 TYPES = {"f32": ("float", 4), "f64": ("double", 8), "i32": ("uint32_t", 4), "i64": ("uint64_t", 8)}
 DRIVERS = {"d": 2, "s": 3, "w": 4, "p": 5}  # see enum Driver
-ROWS = [3, 5, 6, 8, 10, 13, 16, 19, 22, 24, 28, 32, 40, 48, 56, 64, 80, 96, 128]
-SIZES = [900 << 10, 5 << 20, 16 << 20]
-LONG_ROW, COLLIDING = 300, 512
+# These groups choose best for shapes that the table was not fitted to. Finer ones have too
+# few shapes each: 19 groups of rows or a third size make it worse. The depth of the stream
+# driver matters most.
+ROWS = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 128]
+SIZES = [900 << 10, 10 << 20]
+STREAM_DEPTH = {"f32": 22, "f64": 22, "i32": 24, "i64": 24}
+LONG_ROW, COLLIDING, SAME_SET = 300, 512, 2048
+KINDS = 4
 # Above the first limit, only the drivers that have a chance are timed.
 FEW_PRODUCTS, MOST_PRODUCTS = 3e8, 1.6e9
 
@@ -50,22 +55,23 @@ def cycles(name, shapes, driver, variable, rounds=2):
     return best
 
 
-def group(size, shape):
+def group(name, shape):
     M, N, K = shape
-    kind = 0 if N < LONG_ROW else 2 if N * size % COLLIDING == 0 else 1
-    return kind, sum(N * K * size >= s for s in SIZES), sum(M > r for r in ROWS)
+    size = TYPES[name][1]
+    kind = 3 if N * size % SAME_SET == 0 else 0 if N < LONG_ROW else 2 if N * size % COLLIDING == 0 else 1
+    return kind, int(K > STREAM_DEPTH[name]), sum(N * K * size >= s for s in SIZES), sum(M > r for r in ROWS)
 
 
 def random_shapes(size, count, seed):
-    """Rows evenly up to 128, columns and bytes of B evenly on a logarithmic scale. In
-    every third one, rows of B collide."""
+    """Rows evenly up to 128, columns and bytes of B evenly on a logarithmic scale. In two
+    of four, rows of B collide."""
     rng = random.Random(seed)
     shapes = set()
     while len(shapes) < count:
         m = rng.randint(2, 128)
         n = round(math.exp(rng.uniform(math.log(50), math.log(5000))))
-        if len(shapes) % 3 == 0:
-            n = max(1, round(n * size / COLLIDING)) * COLLIDING // size
+        if unit := {0: COLLIDING, 1: SAME_SET}.get(len(shapes) % 4):
+            n = max(1, round(n * size / unit)) * unit // size
         k = round(math.exp(rng.uniform(math.log(16 << 10), math.log(60 << 20))) / size / n)
         if 1 <= k <= 20000 and m * n * k <= MOST_PRODUCTS:
             shapes.add((m, n, k))
@@ -85,7 +91,7 @@ def measure(name, shapes, variable):
 
 
 def table(name, size):
-    shapes = random_shapes(size, 4000, seed=1)
+    shapes = random_shapes(size, 5000, seed=1)
     kept = os.path.join(os.environ.get("KEEP", ""), f"drivers-{name}.json")
     if "KEEP" in os.environ and os.path.exists(kept):
         with open(kept) as file:
@@ -102,15 +108,22 @@ def table(name, size):
         for letter, time in times.items():
             # Squared, too: rather a small loss everywhere than sometimes a large one.
             lost = math.log(time / min(times.values()))
-            loss[group(size, shape)][letter] += lost + 2 * lost**2
+            loss[group(name, shape)][letter] += lost + 2 * lost**2
     # Neighbouring groups of rows count a little. That halves the number of bad choices,
     # which come from groups with few shapes.
     best = {}
-    for kind, s, r in list(loss):
-        near = [(loss[kind, s, q], 1.0 if q == r else 0.1) for q in (r - 1, r, r + 1) if (kind, s, q) in loss]
-        best[kind, s, r] = min(DRIVERS, key=lambda letter: sum(weight * l[letter] for l, weight in near))
-    words = [["".join(best.get((kind, s, r), "p") for r in range(len(ROWS))) for s in range(4)] for kind in range(3)]
-    reached = [min(times.values()) / times[best[group(size, s)]] for s, times in timed.items()]
+    for g in list(loss):
+        near = [(loss[*g[:-1], r], 1.0 if r == g[-1] else 0.1) for r in range(g[-1] - 1, g[-1] + 2) if (*g[:-1], r) in loss]
+        best[g] = min(DRIVERS, key=lambda letter: sum(weight * l[letter] for l, weight in near))
+
+    def letter(kind, deep, s, r):
+        # Few inner indices and much of B are so many columns that no shape has them.
+        found = [best[kind, deep, q, r] for q in range(s, -1, -1) if (kind, deep, q, r) in best]
+        return found[0] if found else "p"
+
+    word = lambda *g: "".join(letter(*g, r) for r in range(len(ROWS)))
+    words = [[[word(kind, deep, s) for s in range(len(SIZES) + 1)] for deep in range(2)] for kind in range(KINDS)]
+    reached = [min(times.values()) / times[best[group(name, s)]] for s, times in timed.items()]
     print(f"{name}: {len(shapes)} shapes, {geomean(reached):.3f} of the fastest driver, {min(reached):.2f} at worst", file=sys.stderr)
     return words, geomean(reached)
 
@@ -121,7 +134,8 @@ def write(names):
         cpp, size = TYPES[name]
         words, reached = table(name, size)
         print(f"// {reached:.3f} of the speed of the fastest driver, on average.")
-        rows = ",\n    ".join("{" + ", ".join(f'"{w}"' for w in kind) + "}" for kind in words)
+        braces = lambda parts: "{" + ", ".join(parts) + "}"
+        rows = ",\n    ".join(braces(braces(f'"{w}"' for w in depth) for depth in kind) for kind in words)
         print(f"template <> inline constexpr Fastest FASTEST<{cpp}> = {{\n    {rows}}};")
 
 

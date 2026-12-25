@@ -157,6 +157,19 @@ score is not tuned.
   the compiler saved all sums around it. 257: 45.3 -> 49.3, 64x64x67: 28.0 -> 34.4.
 - **Fewer divisions**. A 64-bit division takes 40 cycles, and there was one per row of
   tiles: 8% of the time at 32 (float).
+- **Dividing the inner indices among threads, too**, if C is small and K large. Each group
+  of threads adds up its own copy of C. See "Threads".
+- **Tiles of 24 sums for narrow ones** (`fp_tall_avx512.hpp`, also in `wide.hpp`). A tile
+  of 6 x 2 vectors issues 27 micro-operations for 6 cycles of arithmetic, more than the 4
+  per cycle that the CPU can. 24 x 1, 12 x 2 and 8 x 3 spread the overhead over more
+  multiply-adds: 5 to 11% for few rows or columns.
+- **Fetching each row of B into L1 two rows ahead** in the driver for few rows, although it
+  is in L2. See "Rows in the same L1 set".
+- **Fetching the start of the next block of rows** at the end of a strip: up to 14% for B
+  with 200 to 400 columns. The prefetches ran past the end of the rows before.
+- **Writing whole cache lines of C.** See "Alignment".
+- **Tiles in assembly for small products** (`fp_direct_avx512.hpp`), +5 to 8% for random
+  shapes with sides up to 400. Scalar additions compete with multiply-adds for ports.
 
 ## What did not work
 
@@ -202,6 +215,13 @@ score is not tuned.
 - Prefetching only every second or third line and leaving the rest to the hardware. The
   L2 streamer leaves gaps, and the pair prefetcher ignores software prefetches.
 - An even pace of prefetches for the integer kernels: they load too little to care.
+- Copying strips of B that collide in L1, before or during a tile (explore/12).
+- Transposing with 128-bit lanes inserted from memory, which takes half of the shuffles.
+  20 to 25% slower: the traffic from L2 is the limit, and it reads every line four times.
+- Loading B without masks in the stream driver. A masked load takes a slot of port 0 or 5,
+  but these ports are idle with few rows, and the compiler then spills 22 pointers.
+- Prefetching the destination while packing: -5 to -8% of the packing time, 0.3% in total.
+- Other block sizes for floats. KC of 320 to 480 and 512 to 832 KiB for B are within 1%.
 
 ## The two speeds of int64
 
@@ -246,9 +266,41 @@ What works is to compute C^T = B^T A^T with 32 rows of B at a time, in place, mo
 along the rows (`wide.hpp`). 24 rows are as good, 48 much worse. If the rows are a
 multiple of 4 KiB apart they share an L1 set, and most of the gain is lost.
 
-What does not: prefetching whole blocks ahead (explore/01), B in place with a deep
+### Rows in the same L1 set
+
+At row skips of 4 KiB, this was still 15 to 25% slower than at neighbouring sizes. All 48
+rows of a block share one set with 8 ways, so a line is gone when the next tile needs its
+other half. Counters: twice as many L1 misses, no more L2 misses. An L2 hit takes 14
+cycles, and the core sees some 30 cycles ahead, so why would that hurt? Because the front
+end issues 3.3 of at most 4 micro-operations per cycle. After every hiccup it takes 100
+cycles until the scheduler is full again, and until then each miss costs time.
+
+So the cure is to ask earlier: a prefetch into L1 two rows ahead, +5 to 16%. Copying B to
+where it does not collide only moves the same wait into the copy.
+
+What does not work: prefetching whole blocks ahead (explore/01), B in place with a deep
 block (02), panels in L1 (03), computing while packing (05), copying the next strip
-inside the kernel (07), and copying strips to L1 just before use.
+inside the kernel (07, 12), and copying strips to L1 just before use.
+
+## Alignment
+
+Large blocks from malloc start 16 bytes behind a page, so every 64-byte vector along the
+rows of B or C touches two lines. In L1 that is nearly free. But a line whose other half
+is needed later may have to come from L2 twice, and worse if rows collide. Aligned
+operands (`bench --offset=0`) show what there is to gain, products per cycle:
+
+| | 64 | 1000x1000x16 | 2000x2000x8 | 2000x2000x48 | 1000 |
+|---|---|---|---|---|---|
+| float, 16 bytes behind / aligned | 24.7 / 27.1 | 17.6 / 20.5 | 10.0 / 12.8 | 26.3 / 28.6 | 1% |
+| double | 10.5 / 13.5 | 9.1 / 10.8 | 4.1 / 4.7 | 12.4 / 13.5 | 2% |
+
+Integers gain less, int8 nothing. Drivers now let the first vector end at a line of C.
+That takes one more vector per row, so it needs either enough columns or few inner indices.
+
+I found this late, because the benchmark hid it: malloc takes later blocks from the heap,
+with an offset that depends on all shapes before. This is also why drivers that work in
+place varied by 5 to 7% between processes. In an earlier test (explore/06), alignment
+seemed to gain nothing for the same reason.
 
 ## Small products
 
@@ -264,6 +316,17 @@ inside the kernel (07), and copying strips to L1 just before use.
 Depth of blocks: the columns of B that one tile uses have to stay in L1 for the next
 rows of tiles, 100 inner indices of 192 bytes. At 200 without blocks the direct kernel
 reaches 0.77 of the packed one, with blocks 0.95.
+
+Later, tiles in assembly for floats. At 48, ports 0 and 5 were busy for 88% of the time,
+but 13% of that were the compiler's pointer additions and masked loads. What matters at
+these sizes:
+
+- One pointer for up to nine rows of A, with skips of 1, 2, 3, 4, 5, 7 and 8 rows.
+- A multiply-add with an indexed operand from memory is two micro-operations. With a
+  single vector per row that doubles the count, so there the compiler's tiles are better.
+- A 32 KiB buffer on the stack costs 13 cycles per call, even if it is not used.
+- Tiny products fit a single tile. Going there directly saves a third: 8 x 8 x 8 double
+  146 -> 113 cycles, 10 x 10 x 10 float 217 -> 143.
 
 ## Choosing a driver
 
@@ -283,8 +346,8 @@ What I learned about measuring:
   on random ones: 22 or 44 inner indices suit a driver that 23 do not.
 - Compare the **whole thing with the version before**, not only drivers with each other.
   The 60 cycles above were invisible in the second kind of comparison.
-- Drivers that read operands in place vary by 5 to 7% between two processes, with the
-  physical pages they get. Single pairs of runs mean nothing there.
+- Drivers that read operands in place vary by 5 to 7% between two processes, mostly with
+  the alignment of the operands (see above), and with the physical pages they get.
 - The judge measures wall time. Two runs of the same code differ by up to 15% in a case
   when others use the machine, because the clock changes. Cycles do not.
 
@@ -296,6 +359,23 @@ accounts for only 1.5 GB of the writes. The rest should be the directory in memo
 that the other socket reads costs a write as well. If many threads share the rows of A,
 they find them in L3: 2.2 GB read with one row of 24 threads. The grid of threads takes
 that into account, but speed hardly depends on it, 0 to 4%.
+
+## Threads
+
+The grid of threads (rows x columns x parts of the inner indices) comes from an estimate in
+`chooseGrid`: arithmetic, plus a cost per byte of A, B and C that a thread touches, plus a
+fixed cost per thread. The costs are fitted to forced grids on some 100 random shapes per
+type (explore/grids.py). It reaches 94 to 96% of the best grid.
+
+- Parts of the inner indices: with 40 random shapes on 24 threads, float +17%, double +18%,
+  int8 +11%, int32 +9%, int64 +7%. Cubes do not use it.
+- Drivers that go over C several times slowed down to a quarter with neighbours in the same
+  rows: float 64x64x3000. The lines at the borders of the tiles move between the caches each
+  time. Such a tile is computed in private memory now.
+- I suspected that neighbours work on the same lines at the same time, and let every other
+  column of threads go upwards. No difference, it was the number of passes.
+- At 4096 all threads finish within 3%. At 2048 the last one takes 6 to 12% longer, a
+  different one each time. Sharing work dynamically would cost more than that.
 
 ## Threads and the clock
 

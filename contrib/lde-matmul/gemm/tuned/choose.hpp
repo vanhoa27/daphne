@@ -80,17 +80,18 @@ constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{160, 96,
 
 // The fastest driver for up to 128 rows, if B is stored by rows of 4- or 8-byte
 // elements: (s)tream, (w)ide, (p)acked or (d)irect. One letter per number of rows, up to
-// 3, 5, 6 and so on, one word per size of B: in L2, small or large part of L3, memory.
-// Measured by explore/drivers.py, which prints this table. Letters alternate where it
-// matters whether the rows fill whole vectors.
-constexpr size_t FASTEST_ROWS[] = {3, 5, 6, 8, 10, 13, 16, 19, 22, 24, 28, 32, 40, 48, 56, 64, 80, 96, 128};
-constexpr size_t FASTEST_BYTES[] = {900 << 10, 5 << 20, 16 << 20};
+// 4, 8, 12 and so on, one word per size of B: in L2, in L3, in memory. The first three are
+// for inner indices that the stream driver takes in one pass over C, the others for more.
+// Measured by explore/drivers.py, which prints this table.
+constexpr size_t FASTEST_ROWS[] = {4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 128};
+constexpr size_t FASTEST_BYTES[] = {900 << 10, 10 << 20};
 struct Fastest {
+    using Words = const char *[2][std::size(FASTEST_BYTES) + 1];
     // The hardware prefetcher needs long rows of B. Rows a multiple of 512 bytes apart
-    // share few sets of L1.
-    const char *shortRows[4], *longRows[4], *collidingRows[4];
+    // share eight sets of L1 or fewer, and at 2 or 4 KiB, two or one.
+    Words shortRows, longRows, collidingRows, sameSetRows;
 };
-constexpr size_t LONG_ROW = 300, COLLIDING_BYTES = 512;
+constexpr size_t LONG_ROW = 300, COLLIDING_BYTES = 512, SAME_SET_BYTES = 2048;
 template <typename T> inline constexpr Fastest FASTEST = {};
 #include "fastest.hpp"
 
@@ -103,10 +104,13 @@ template <typename T> Driver fastestForFewRows(const Problem<T> &pr, size_t M, s
         ++size;
     while (M > FASTEST_ROWS[rows])
         ++rows;
-    const auto &words = N < LONG_ROW                                  ? FASTEST<T>.shortRows
-                        : pr.ldb * sizeof(T) % COLLIDING_BYTES == 0 ? FASTEST<T>.collidingRows
-                                                                      : FASTEST<T>.longRows;
-    switch (words[size][rows]) {
+    const size_t skip = pr.ldb * sizeof(T);
+    const auto &words = skip % SAME_SET_BYTES == 0    ? FASTEST<T>.sameSetRows
+                        : N < LONG_ROW                ? FASTEST<T>.shortRows
+                        : skip % COLLIDING_BYTES == 0 ? FASTEST<T>.collidingRows
+                                                      : FASTEST<T>.longRows;
+    const bool deep = pr.K > (std::is_floating_point_v<T> ? FP_STREAM_DEPTH : INT_STREAM_DEPTH);
+    switch (words[deep][size][rows]) {
     case 's':
         return Driver::STREAM;
     case 'w':
@@ -140,10 +144,12 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
     const bool half = pr.transB ? std::is_integral_v<T> : pr.ldb >= 2 * N;
     if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && pr.K <= MOST.depth)
         return Driver::DIRECT;
-    // Flat products are streamed in one pass over C. For floats that only pays if C
-    // comes from memory, since their packed kernel is fast enough otherwise.
+    // Flat products of integers are streamed in one pass over C. For floats that only pays
+    // if C comes from far away and there is hardly anything to compute, since their packed
+    // kernel is fast enough otherwise. Fitted to 400 shapes per type.
     if (sizeof(T) > 1 && M > 8)
-        if (std::is_integral_v<T> ? pr.K <= INT_STREAM_DEPTH : pr.K <= 14 && pr.M * pr.N * sizeof(T) > 12 << 20)
+        if (std::is_integral_v<T> ? pr.K <= INT_STREAM_DEPTH && N >= 100
+                                  : pr.K <= 10 && pr.M * pr.N * sizeof(T) > 4 << 20)
             return Driver::STREAM;
     if (sizeof(T) > 1 && !pr.transB)
         return M <= std::end(FASTEST_ROWS)[-1] ? fastestForFewRows(pr, M, N) : Driver::PACKED;
