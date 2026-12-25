@@ -103,6 +103,11 @@ score is not tuned.
   than the 30% of the operation count: 7-17% for int64, 3-6% for int32. The
   kernel is as fast as before, but each block of A, B and C is touched 2.9 times
   per product and lives in L3.
+- **Strassen for int8** (`strassen_bytes.hpp`), since Dec 25 18:30. I had put it off as worth 3 to
+  6%, by estimating the traffic. It is 16% at 2048, 57.4 -> 66.7 p/c, more than the kernel
+  reaches alone: one level from 960 on, two from 1440, blocks of up to 1250 rows. With 2 to 12
+  threads 6 to 13%, if each has a large enough tile, with 24 nothing. Sums of B are formed 8 rows
+  at a time and packed out of L1, sums of A 48 rows at a time.
 - **int8 for full-range values** (`int8_avx512.hpp`). vpmaddubsw saturates, so B
   is split into 7 bits and a flag, and 128 * parity(lowBits(A) * flags) is added
   at the end. That repair costs 3% now, 14% in the first version. What made the
