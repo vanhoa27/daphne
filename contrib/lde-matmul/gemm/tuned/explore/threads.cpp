@@ -55,7 +55,8 @@ template <typename T> void go(size_t n, int threads, const std::string &before) 
         double sum = 0;
         std::printf("  start/end %% of threads %2d..:", s);
         for (int t = s; t < std::min(threads, s + 12); ++t) {
-            std::printf(" %2.0f/%-3.0f", 100 * (bestBegin[t] - bestStart) / best, 100 * (bestEnd[t] - bestStart) / best);
+            std::printf(" %2.0f/%-3.0f", 100 * (bestBegin[t] - bestStart) / best,
+                        100 * (bestEnd[t] - bestStart) / best);
             sum += (bestEnd[t] - bestBegin[t]) / best;
         }
         std::printf("  busy %.0f%%\n", 100 * sum / std::min(12, threads - s));

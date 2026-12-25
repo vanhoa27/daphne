@@ -229,11 +229,9 @@ class RowShare {
 
     bool shared() const { return team; }
     bool helps() const { return team && member == team->members; }
-    // Where to start with n things that all threads of a team have to load.
-    size_t startOf(size_t n, size_t unit) const {
-        static const size_t TURN = explore("GEMM_TURN", 1);
-        return TURN && team && !helps() ? n * member / team->members / unit * unit : 0;
-    }
+    // Where to start with n things that all threads of a team have to load. Then each loads a part
+    // of them from memory, and finds the rest in the caches of the others.
+    size_t startOf(size_t n) const { return team && !helps() ? n * member / team->members : 0; }
     size_t firstRow() const { return first; }
     size_t lastRow() const { return last; }
     bool owns(const Rows &rows) const { return rows.begin >= first && rows.end <= last; }
@@ -372,7 +370,8 @@ class CopiedRows {
             copy(rows.begin, rows.count(), others);
             return others;
         }
-        const size_t row = (rows.begin - share.first) % share.blockRows, chunk = share.team ? share.chunk : rows.count();
+        const size_t row = (rows.begin - share.first) % share.blockRows,
+                     chunk = share.team ? share.chunk : rows.count();
         for (size_t x = 0; x < rows.count();) {
             const size_t left = rows.count() - x, count = left < 2 * chunk ? left : chunk;
             uint32_t &mark = copiedFor[(row + x) / chunk];

@@ -90,8 +90,7 @@ void transposeInto(const T *src, size_t stride, size_t rows, size_t cols, T *dst
 }
 
 // Copies rows x cols, up to W elements past the end of each row.
-template <typename T>
-void copyRows(const T *src, size_t stride, size_t rows, size_t cols, T *dst, size_t dstStride) {
+template <typename T> void copyRows(const T *src, size_t stride, size_t rows, size_t cols, T *dst, size_t dstStride) {
     using S = Simd<T>;
     constexpr size_t W = S::W;
     const size_t whole = (cols - 1) / W * W;

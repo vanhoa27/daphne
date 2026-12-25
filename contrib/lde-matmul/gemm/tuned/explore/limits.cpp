@@ -39,9 +39,7 @@ struct Cycles {
     }
 } cycles;
 
-double now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct Result {
     double cyclesPerCall, ghz;
@@ -106,8 +104,8 @@ void fma256() {
         REG a = SET(3), b = SET(5);                                                                                    \
         asm volatile("" : "+v"(a), "+v"(b));                                                                           \
         for (int s = 0; s < STEPS; ++s) {                                                                              \
-            BODY(r0) BODY(r1) BODY(r2) BODY(r3) BODY(r4) BODY(r5) BODY(r6) BODY(r7) BODY(r8) BODY(r9) BODY(r10)        \
-                BODY(r11)                                                                                              \
+            BODY(r0)                                                                                                   \
+            BODY(r1) BODY(r2) BODY(r3) BODY(r4) BODY(r5) BODY(r6) BODY(r7) BODY(r8) BODY(r9) BODY(r10) BODY(r11)       \
         }                                                                                                              \
     }
 
@@ -221,9 +219,9 @@ int main() {
         void (*fn)();
         double productsPerOp;
     };
-    const Op ops[] = {{"f32 fma 256", fma256, 8},           {"f32 fma 512", fma512, 16},
-                      {"i8  maddubs+add 512", i8_512, 64},  {"i32 mullo+add 512", i32_512, 16},
-                      {"i32 winograd 512", i32w_512, 32},   {"i64 mullo+add 512", i64_512, 8},
+    const Op ops[] = {{"f32 fma 256", fma256, 8},          {"f32 fma 512", fma512, 16},
+                      {"i8  maddubs+add 512", i8_512, 64}, {"i32 mullo+add 512", i32_512, 16},
+                      {"i32 winograd 512", i32w_512, 32},  {"i64 mullo+add 512", i64_512, 8},
                       {"i64 winograd 512", i64w_512, 16}};
     std::printf("%-22s%8s%14s%10s\n", "inner step", "GHz", "products/cyc", "G/s");
     for (const Op &op : ops) {

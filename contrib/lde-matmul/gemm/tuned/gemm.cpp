@@ -20,7 +20,7 @@
 // Symbol names are the kernelFuncName entries kernel-gen.py writes for the
 // tuned technique: keep both in sync.
 #define DEFINE_GEMM_TUNED_KERNEL(VT)                                                                                   \
-    void gemm_tuned__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs, \
+    void gemm_tuned__DenseMatrix_##VT(DenseMatrix<VT> *&res, const DenseMatrix<VT> *lhs, const DenseMatrix<VT> *rhs,   \
                                       bool transa, bool transb, int kId, DCTX(ctx)) {                                  \
         try {                                                                                                          \
             GEMM_PAPI_BEGIN("gemm_tuned_" #VT)                                                                         \

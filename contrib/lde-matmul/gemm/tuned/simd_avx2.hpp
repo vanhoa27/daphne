@@ -7,12 +7,8 @@ template <typename ElementT> struct Simd;
 alignas(64) inline constexpr int32_t LANES32[16] = {-1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0};
 alignas(64) inline constexpr int64_t LANES64[8] = {-1, -1, -1, -1, 0, 0, 0, 0};
 
-inline __m256i firstLanes32(size_t n) {
-    return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(LANES32 + 8 - n));
-}
-inline __m256i firstLanes64(size_t n) {
-    return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(LANES64 + 4 - n));
-}
+inline __m256i firstLanes32(size_t n) { return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(LANES32 + 8 - n)); }
+inline __m256i firstLanes64(size_t n) { return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(LANES64 + 4 - n)); }
 
 template <> struct Simd<float> {
     using T = float;

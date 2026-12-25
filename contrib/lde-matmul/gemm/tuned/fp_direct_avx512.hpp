@@ -24,7 +24,8 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
     const size_t skip = lda * sizeof(T), left = kc - 1;
     const T *a9 = a + 9 * lda, *a18 = a + 18 * lda;
     size_t rounds = (kc - 2) / 2;
-    asm volatile(R"(
+    asm volatile(
+        R"(
         .altmacro
         .macro INSTRUCTIONS el, lanes
             .macro MULTIPLY_ADD x, y, z
@@ -222,12 +223,12 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
         .endr
         .noaltmacro
     )"
-                 : [rounds] "+r"(rounds), [a] "+r"(a), [a9] "+r"(a9), [a18] "+r"(a18), [b] "+r"(b)
-                 : [skip] "r"(skip), [skip3] "r"(3 * skip), [skip5] "r"(5 * skip), [skip7] "r"(7 * skip),
-                   [ldb] "r"(ldb * sizeof(T)), [ldb5] "r"(FETCH ? 5 * ldb * sizeof(T) : 0), [left] "m"(left), [c] "m"(c),
-                   [skip_c] "rm"(ldc * sizeof(T)), [accumulate] "m"(accumulate), [fetch] "i"(int(FETCH)), [last] "Yk"(last),
-                   [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)), [by_columns] "i"(int(BY_COLUMNS))
-                 : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
-                   "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
-                   "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28");
+        : [rounds] "+r"(rounds), [a] "+r"(a), [a9] "+r"(a9), [a18] "+r"(a18), [b] "+r"(b)
+        : [skip] "r"(skip), [skip3] "r"(3 * skip), [skip5] "r"(5 * skip), [skip7] "r"(7 * skip),
+          [ldb] "r"(ldb * sizeof(T)), [ldb5] "r"(FETCH ? 5 * ldb * sizeof(T) : 0), [left] "m"(left), [c] "m"(c),
+          [skip_c] "rm"(ldc * sizeof(T)), [accumulate] "m"(accumulate), [fetch] "i"(int(FETCH)), [last] "Yk"(last),
+          [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)), [by_columns] "i"(int(BY_COLUMNS))
+        : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9", "zmm10",
+          "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20", "zmm21", "zmm22",
+          "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28");
 }

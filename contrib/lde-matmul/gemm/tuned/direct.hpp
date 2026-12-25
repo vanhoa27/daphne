@@ -36,9 +36,7 @@ template <> struct DirectSums<uint8_t> {
     static V add(V x, V y) { return _mm512_add_epi16(x, y); }
     static V mulAdd(V x, V y, V sum) { return _mm512_add_epi16(sum, _mm512_mullo_epi16(x, y)); }
     static void store(uint8_t *p, V v, Mask m) { _mm512_mask_cvtepi16_storeu_epi8(p, m, v); }
-    static void store(uint8_t *p, V v) {
-        _mm256_storeu_si256(reinterpret_cast<__m256i *>(p), _mm512_cvtepi16_epi8(v));
-    }
+    static void store(uint8_t *p, V v) { _mm256_storeu_si256(reinterpret_cast<__m256i *>(p), _mm512_cvtepi16_epi8(v)); }
 };
 
 // Copies kc rows of nv vectors, so that they are aligned and next to each other.
@@ -129,8 +127,8 @@ struct DirectTiles<T> {
 
 template <typename T, bool BY_COLUMNS, bool FETCH> struct DirectKernels {
     using Tiles = DirectTiles<T>;
-    using Fn = void (*)(size_t, const T *, size_t, size_t, const T *, size_t, T *, size_t,
-                        typename DirectSums<T>::Mask, bool);
+    using Fn = void (*)(size_t, const T *, size_t, size_t, const T *, size_t, T *, size_t, typename DirectSums<T>::Mask,
+                        bool);
     using Rows = std::array<Fn, *std::max_element(Tiles::MOST_ROWS, std::end(Tiles::MOST_ROWS))>;
     template <size_t V, size_t... I> static constexpr Rows rows(std::index_sequence<I...>) {
         return {Tiles::template tile<I + 1, V, BY_COLUMNS, FETCH>...};

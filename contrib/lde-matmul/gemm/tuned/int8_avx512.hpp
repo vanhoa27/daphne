@@ -42,10 +42,10 @@ inline void transposeBytesInLanes(__m512i (&r)[4]) {
 [[gnu::always_inline]] inline __m512i mergeSums(const __m512i (&sums)[4]) {
     const __m512i once = _mm512_set1_epi16(1), up = _mm512_set1_epi16(256), lowest = _mm512_set1_epi32(0xFF);
     // Bitwise choice: low ? x : y.
-    const __m512i low = _mm512_ternarylogic_epi32(lowest, _mm512_madd_epi16(sums[0], once),
-                                                  _mm512_madd_epi16(sums[1], up), 0xCA);
-    const __m512i high = _mm512_ternarylogic_epi32(lowest, _mm512_madd_epi16(sums[2], once),
-                                                   _mm512_madd_epi16(sums[3], up), 0xCA);
+    const __m512i low =
+        _mm512_ternarylogic_epi32(lowest, _mm512_madd_epi16(sums[0], once), _mm512_madd_epi16(sums[1], up), 0xCA);
+    const __m512i high =
+        _mm512_ternarylogic_epi32(lowest, _mm512_madd_epi16(sums[2], once), _mm512_madd_epi16(sums[3], up), 0xCA);
     return _mm512_mask_blend_epi16(ODD_WORDS, low, _mm512_slli_epi32(high, 16));
 }
 
@@ -85,8 +85,7 @@ constexpr uint64_t firstBytes(size_t n) { return ~uint64_t(0) >> (64 - n); }
 constexpr size_t int8Vectors(size_t cols) { return cols > 48 ? 4 : divUp(cols, 16); }
 
 // acc += x * y for four consecutive inner indices, x being one row of A.
-template <size_t NV>
-[[gnu::always_inline]] inline void int8Row(__m512i x, const __m512i (&y)[NV], __m512i (&acc)[NV]) {
+template <size_t NV> [[gnu::always_inline]] inline void int8Row(__m512i x, const __m512i (&y)[NV], __m512i (&acc)[NV]) {
 #pragma GCC unroll 4
     for (size_t v = 0; v < NV; ++v)
         acc[v] = _mm512_add_epi16(acc[v], _mm512_maddubs_epi16(x, y[v]));
@@ -317,8 +316,8 @@ inline void packInt8Block(const Problem<uint8_t> &pr, size_t p0, size_t kc, size
                 const size_t depth = std::min<size_t>(8, kc - p - half);
 #pragma GCC unroll 8
                 for (size_t q = 0; q < 8; ++q)
-                    r[q] = q < depth ? _mm512_maskz_loadu_epi8(firstBytes(cols), rows[half + q])
-                                     : _mm512_setzero_si512();
+                    r[q] =
+                        q < depth ? _mm512_maskz_loadu_epi8(firstBytes(cols), rows[half + q]) : _mm512_setzero_si512();
                 storeSplit(r, p + half, depth, int8Vectors(cols), packedB + w * panelStep, flags + w * flagStep);
             }
         }
@@ -454,9 +453,11 @@ inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, siz
                     size_t lda = pr.lda;
                     if (pr.transA) {
                         lda = scratch.a.skip();
-                        a = scratch.a.get<uint8_t>(share, rows, step / blocksOfB, [&](size_t row, size_t count, uint8_t *to) __attribute__((target(TARGET_ISA))) {
-                            transposeBytes(pr.a(row, p0), pr.lda, kc, count, to, lda);
-                        });
+                        a = scratch.a.get<uint8_t>(share, rows, step / blocksOfB,
+                                                   [&](size_t row, size_t count, uint8_t *to)
+                                                       __attribute__((target(TARGET_ISA))) {
+                                                           transposeBytes(pr.a(row, p0), pr.lda, kc, count, to, lda);
+                                                       });
                     }
 
                     // Adds the flips of the next rows.
@@ -483,7 +484,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, siz
                                         rows.end + FLIP_ROWS + I8_MR <= share.lastRow();
                     for (size_t panel = 0, i = 0; panel < rowPanels; ++panel, ++r) {
                         const size_t mr = heights[panel];
-                        ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
+                        ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1),
+                                      kc / 4);
                         const bool lastPanel = panel + 1 == rowPanels && !goesOn;
                         // The flips need rows of A earlier than the kernel does.
                         const size_t early = i + FLIP_ROWS;
@@ -503,8 +505,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, siz
                         ahead.finish(kc / 4);
                         if (i + mr > flipped)
                             flipMore();
-                        INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, panelStep, pr.c(rows.begin + i, jc), pr.ldc,
-                                             flips, i, p0 != 0, ahead);
+                        INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, panelStep, pr.c(rows.begin + i, jc),
+                                             pr.ldc, flips, i, p0 != 0, ahead);
                         i += mr;
                     }
                     share.finish(rows);

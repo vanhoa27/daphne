@@ -51,7 +51,9 @@ template <typename T> size_t shortDepth(const Problem<T> &pr, size_t i0, size_t 
     const auto bitsOf = [](const T *first, size_t skip, bool trans, size_t rows, size_t cols) {
         // Large elements usually show in the first few.
         const uint64_t start = magnitudeBits(first, skip, 1, std::min<size_t>(trans ? rows : cols, 16));
-        return start >> 15 ? start : trans ? magnitudeBits(first, skip, cols, rows) : magnitudeBits(first, skip, rows, cols);
+        return start >> 15 ? start
+               : trans     ? magnitudeBits(first, skip, cols, rows)
+                           : magnitudeBits(first, skip, rows, cols);
     };
     const uint64_t inA = bitsOf(pr.a(i0, 0), pr.lda, pr.transA, M, pr.K);
     if (inA >> 15)
@@ -71,7 +73,9 @@ template <typename T> bool startsSmall(const Problem<T> &pr) {
         return false;
     else
         return (magnitudeBits(pr.A, 0, 1, std::min<size_t>(pr.transA ? pr.M : pr.K, 16)) |
-                magnitudeBits(pr.B, 0, 1, std::min<size_t>(pr.transB ? pr.K : pr.N, 16))) >> 15 == 0;
+                magnitudeBits(pr.B, 0, 1, std::min<size_t>(pr.transB ? pr.K : pr.N, 16))) >>
+                   15 ==
+               0;
 }
 
 // The low 16 bits of n elements, which do not reach further than whole vectors of dst.

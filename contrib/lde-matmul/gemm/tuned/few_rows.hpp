@@ -81,11 +81,12 @@ void intStreamKernel(size_t M, size_t n, size_t first, const T *a, const T *rowT
         const T *x = a;
         T *y = c + j;
         for (size_t i = 0; i < M; ++i, x += DEPTH, y += ldc) {
-            auto sum = S::sub(accumulate ? S::load(y, mask) : S::zero(), S::add(columnTerm, S::broadcast(rowTerms + i)));
+            auto sum =
+                S::sub(accumulate ? S::load(y, mask) : S::zero(), S::add(columnTerm, S::broadcast(rowTerms + i)));
 #pragma GCC unroll 16
             for (size_t p = 0; p + 1 < DEPTH; p += 2)
-                sum = S::add(sum, S::mul(S::add(row[p + 1], S::broadcast(x + p)),
-                                         S::add(row[p], S::broadcast(x + p + 1))));
+                sum = S::add(sum,
+                             S::mul(S::add(row[p + 1], S::broadcast(x + p)), S::add(row[p], S::broadcast(x + p + 1))));
             if constexpr (DEPTH % 2)
                 sum = S::add(sum, S::mul(row[DEPTH - 1], S::broadcast(x + DEPTH - 1)));
             S::store(y, sum, mask);
@@ -173,7 +174,8 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
                     b = groups > 1 ? transposed : transposed + (jc - j0);
                     ldb = rowB;
                 }
-                Kernels::table[depth - 1](M, nc, first, a + M * p0, terms + g * M, b, ldb, pr.c(ic, jc), pr.ldc, p0 != 0);
+                Kernels::table[depth - 1](M, nc, first, a + M * p0, terms + g * M, b, ldb, pr.c(ic, jc), pr.ldc,
+                                          p0 != 0);
                 p0 += depth;
             }
         }

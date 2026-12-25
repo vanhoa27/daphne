@@ -138,7 +138,8 @@ int main(int argc, char **argv) {
         ++cases;
         if (!test(shape, seed + unsigned(cases))) {
             ++failed;
-            std::printf("wrong: %zu rows, %zu members, %zu teams, blocks of %zu, %zu steps, %zu products, unit %zu, keepers %u\n",
+            std::printf("wrong: %zu rows, %zu members, %zu teams, blocks of %zu, %zu steps, %zu products, unit %zu, "
+                        "keepers %u\n",
                         shape.rows, shape.members, shape.teams, shape.blockRows, shape.stepsPerBlock, shape.products,
                         shape.unit, shape.keepers);
         }

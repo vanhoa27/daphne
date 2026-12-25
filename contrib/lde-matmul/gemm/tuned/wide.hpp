@@ -107,7 +107,8 @@ template <typename T, size_t MR, size_t NV, bool FETCH>
 
 // terms[j] += sum over q of B[2q, j] * B[2q + 1, j], for one vector of columns.
 template <typename T>
-[[gnu::always_inline]] inline void addTermsOfB(size_t kc, const T *b, size_t ldb, typename Simd<T>::Mask mask, T *terms) {
+[[gnu::always_inline]] inline void addTermsOfB(size_t kc, const T *b, size_t ldb, typename Simd<T>::Mask mask,
+                                               T *terms) {
     using S = Simd<T>;
     auto sum = S::load(terms, mask);
     for (size_t q = 0; q < kc / 2; ++q, b += 2 * ldb)
@@ -219,7 +220,8 @@ template <typename T> void wideDriver(const Problem<T> &pr, size_t i0, size_t i1
         }
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const T *next = p0 + kcMax < pr.K ? pr.b(p0 + kcMax, jc) : pr.b(0, jc + ncMax < j1 ? jc + ncMax : j0);
-            kernel(std::min(kcMax, pr.K - p0), nc, m, pr.b(p0, jc), pr.ldb, packedA + p0 * m, t, p0 != 0, termsOfB, next);
+            kernel(std::min(kcMax, pr.K - p0), nc, m, pr.b(p0, jc), pr.ldb, packedA + p0 * m, t, p0 != 0, termsOfB,
+                   next);
         }
         if constexpr (INTEGER)
             for (size_t j = 0; j < nc; ++j) {

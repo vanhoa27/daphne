@@ -72,9 +72,7 @@ size_t residentKib() {
     return 0;
 }
 
-double now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 template <typename T> void first(const char *type, size_t n) {
     Product<T> product(n, n, n);

@@ -172,11 +172,10 @@ int main(int argc, char **argv) {
         bool (*check)(size_t, const char *);
     };
     std::vector<Type> selected;
-    for (const Type &t : {
-             Type{"f32", check<float>}, Type{"f64", check<double>},
+    for (const Type &t : {Type{"f32", check<float>}, Type{"f64", check<double>},
 #ifndef FLOATS_ONLY
-             Type{"i8", check<int8_t>}, Type{"i32", check<int32_t>}, Type{"i64", check<int64_t>},
-             Type{"u8", check<uint8_t>}, Type{"u32", check<uint32_t>}, Type{"u64", check<uint64_t>}
+                          Type{"i8", check<int8_t>}, Type{"i32", check<int32_t>}, Type{"i64", check<int64_t>},
+                          Type{"u8", check<uint8_t>}, Type{"u32", check<uint32_t>}, Type{"u64", check<uint64_t>}
 #endif
          })
         if (("," + types + ",").find("," + std::string(t.name) + ",") != std::string::npos)

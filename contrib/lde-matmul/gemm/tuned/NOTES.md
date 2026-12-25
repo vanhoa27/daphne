@@ -63,6 +63,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 363a606c | 5.544 full | 7.284 | 1.699 | threads: cheaper first calls, better grids for small products, cuts at cache lines, A copied at 64 KiB. **best/07** |
 | 11cc8d4f | 5.500 full | 7.314 | 1.723 | direct driver fetches B ahead, new driver table. v1 itself ran 2% slow. **best/08** |
 | 9392716b | 5.584 full | 7.876 | 1.683 | Strassen for int8 and with all threads together, threads share rows. **best/09** |
+| 729e4cfc | 5.523 full | 7.899 | 1.653 | threads copy transposed operands together, which the judge does not see. v1 ran 1 to 3% slow. **best/10** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
@@ -222,7 +223,11 @@ score is not tuned.
   hardware follows the rows of C already.
 - Prefetching packed B into L1 gained nothing in the compiled float kernel. In the
   assembly one it is worth 1 to 2%.
-- Streaming stores: 2 bytes per cycle at every size, slower than normal stores.
+- Streaming stores: 2 bytes per cycle at every size, slower than normal stores. With threads they
+  could help flat products, where nearly all time goes into loading and storing C: 2525x5648x27
+  double gets a speedup of only 4 on 24 threads. But 24 threads on two sockets write 114 MiB in 2.9
+  ms either way. Only 12 threads next to the memory gain, 2.6 -> 1.6 ms, and the kernel does not know
+  where C is.
 - The whole integer tile in assembly (explore/08): +0.6%, so the start and end of a tile
   are not where the time goes.
 - Forming Strassen's sums of B in between, with the kernel fetching them (explore/09). A

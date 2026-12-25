@@ -84,7 +84,8 @@ template <typename T> ThreadGrid estimateGrid(size_t most, size_t M, size_t N, s
         // A small part of B stays in L2 from one call to the next, or needs no packing.
         // Nothing is computed while B is packed, which hurts the fast float kernels most.
         const bool smallB = cols * depth * BYTES <= 250 << 10;
-        const double perB = (std::is_floating_point_v<T> ? (smallB ? 0.014 : 0.26) : (smallB ? 0.13 : 0.18)) + far * 3.7 / r;
+        const double perB =
+            (std::is_floating_point_v<T> ? (smallB ? 0.014 : 0.26) : (smallB ? 0.13 : 0.18)) + far * 3.7 / r;
         // C is loaded again for every further block of inner indices. Then copies are added.
         const double perC = 0.09 + 0.4 * std::max(0.0, depth / 384 - 1) + (d > 1 ? 1.4 : 0);
         // The hardware prefetcher runs past the end of a row into the columns of the next
@@ -181,10 +182,9 @@ template <typename T> class Teams {
     };
 
     Teams(const Problem<T> &problem, const ThreadGrid &threadGrid)
-        : pr(problem), grid(threadGrid),
-          skip((divUp(divUp(pr.N, COLUMN_UNIT<T>), grid.cols) | 1) * COLUMN_UNIT<T>),
-          elements(roundUp(pr.M * skip, 4096 / sizeof(T))),
-          copies(memoryFor((grid.depths - 1) * grid.cols * elements)), lead(leadToLines(pr, grid.cols)) {}
+        : pr(problem), grid(threadGrid), skip((divUp(divUp(pr.N, COLUMN_UNIT<T>), grid.cols) | 1) * COLUMN_UNIT<T>),
+          elements(roundUp(pr.M * skip, 4096 / sizeof(T))), copies(memoryFor((grid.depths - 1) * grid.cols * elements)),
+          lead(leadToLines(pr, grid.cols)) {}
 
     size_t count() const { return grid.cols * grid.depths; }
     size_t members() const { return grid.rows; }

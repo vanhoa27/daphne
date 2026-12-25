@@ -135,7 +135,8 @@ template <typename T> struct DotKernels {
     template <size_t N, size_t... R> static constexpr std::array<Fn, ROWS> byRows(std::index_sequence<R...>) {
         return {(R < dotRows(N) ? dotKernel<T, std::min(R + 1, dotRows(N)), N> : nullptr)...};
     }
-    template <size_t... N> static constexpr std::array<std::array<Fn, ROWS>, DOT_COLUMNS> all(std::index_sequence<N...>) {
+    template <size_t... N>
+    static constexpr std::array<std::array<Fn, ROWS>, DOT_COLUMNS> all(std::index_sequence<N...>) {
         return {byRows<N + 1>(std::make_index_sequence<ROWS>{})...};
     }
     static constexpr auto table = all(std::make_index_sequence<DOT_COLUMNS>{});
@@ -172,7 +173,8 @@ constexpr size_t dotRowsOfBytes(size_t columns) {
 }
 
 template <size_t R, size_t N>
-void dotKernelOfBytes(size_t kc, const uint8_t *a, size_t lda, const uint8_t *packedB, uint8_t *c, size_t ldc, bool add) {
+void dotKernelOfBytes(size_t kc, const uint8_t *a, size_t lda, const uint8_t *packedB, uint8_t *c, size_t ldc,
+                      bool add) {
     __m512i sums[R][N], flips[R];
 #pragma GCC unroll 8
     for (size_t i = 0; i < R; ++i) {
@@ -187,7 +189,8 @@ void dotKernelOfBytes(size_t kc, const uint8_t *a, size_t lda, const uint8_t *pa
         const __m512i flags = _mm512_load_si512(packedB + N * 64);
 #pragma GCC unroll 8
         for (size_t i = 0; i < R; ++i) {
-            rows[i] = valid == ~uint64_t(0) ? _mm512_loadu_si512(a + i * lda) : _mm512_maskz_loadu_epi8(valid, a + i * lda);
+            rows[i] =
+                valid == ~uint64_t(0) ? _mm512_loadu_si512(a + i * lda) : _mm512_maskz_loadu_epi8(valid, a + i * lda);
             _mm_prefetch(reinterpret_cast<const char *>(a + (R + i) * lda), _MM_HINT_T1);
             _mm_prefetch(reinterpret_cast<const char *>(a + i * lda) + DOT_AHEAD_BYTES, _MM_HINT_T0);
             // All ones where a is odd.
@@ -246,7 +249,8 @@ inline void packColumnsOfBytes(const Problem<uint8_t> &pr, size_t p0, size_t kc,
             const __m512i x = _mm512_load_si512(dst + c * 64), twice = _mm512_add_epi8(x, x);
             _mm512_store_si512(dst + c * 64, choose(top, twice, x));
             // Shifts the flags so far to the left and appends the one in bit 7.
-            const __m512i flag = _mm512_and_si512(_mm512_srli_epi16(_mm512_xor_si512(x, twice), 7), _mm512_set1_epi8(1));
+            const __m512i flag =
+                _mm512_and_si512(_mm512_srli_epi16(_mm512_xor_si512(x, twice), 7), _mm512_set1_epi8(1));
             flags = _mm512_or_si512(_mm512_add_epi8(flags, flags), flag);
         }
         _mm512_store_si512(dst + nc * 64, flags);

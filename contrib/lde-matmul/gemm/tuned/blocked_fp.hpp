@@ -35,7 +35,7 @@ void fpKernel(size_t kc, size_t first, size_t nc, const T *a, size_t lda, const 
     size_t j = 0;
     for (; j + NR <= nc; j += NR)
         fpTile<T, MR, FP_NV, BY_COLUMNS>(kc, a, lda, packedB + j * kc, c + j, ldc, S::firstLanes(W), accumulate,
-                             ahead.take());
+                                         ahead.take());
     if (j == nc)
         return;
     const size_t vectors = divUp(nc - j, W);
@@ -147,10 +147,11 @@ template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_
                     size_t lda = pr.lda;
                     if (copyA) {
                         lda = scratch.a.skip();
-                        a = scratch.a.get<T>(share, rows, step / blocksOfB, [&](size_t row, size_t count, T *to) __attribute__((target(TARGET_ISA))) {
-                            pr.transA ? transposeInto(pr.a(row, p0), pr.lda, count, kc, to, lda)
-                                      : copyRows(pr.a(row, p0), pr.lda, count, kc, to, lda);
-                        });
+                        a = scratch.a.get<T>(share, rows, step / blocksOfB,
+                                             [&](size_t row, size_t count, T *to) __attribute__((target(TARGET_ISA))) {
+                                                 pr.transA ? transposeInto(pr.a(row, p0), pr.lda, count, kc, to, lda)
+                                                           : copyRows(pr.a(row, p0), pr.lda, count, kc, to, lda);
+                                             });
                     }
                     // First the tall tiles, if C is so narrow, then the usual ones.
                     const size_t tall = vectors <= FP_TALL_NV && !byColumns && !first ? 24 / vectors : 0;
@@ -169,7 +170,8 @@ template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_
                     ahead.plan(useful, divUp(nc - first, NR) + (first > 0), kc / 2, nextOfA,
                                {pr.ldc * sizeof(T), height, nc * sizeof(T)});
                     // The rows after a chunk are most likely the next chunk.
-                    const bool goesOn = share.shared() && !copyA && rows.end + MR <= share.lastRow() && share.owns(rows);
+                    const bool goesOn =
+                        share.shared() && !copyA && rows.end + MR <= share.lastRow() && share.owns(rows);
                     for (size_t r = 0, i = 0; r < rowPanels; ++r) {
                         const bool isTall = r < tallTiles;
                         const size_t mr = isTall ? tall : heights[r - tallTiles];
@@ -190,7 +192,8 @@ template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_
                         if constexpr (FP_TALL_NV > 0)
                             if (isTall) {
                                 const auto last = S::firstLanes(nc - (vectors - 1) * W);
-                                withConstant<FP_TALL_NV>(vectors, [&]<size_t V>(Constant<V>) __attribute__((target(TARGET_ISA))) {
+                                withConstant<FP_TALL_NV>(vectors, [&]<size_t V>(
+                                                                      Constant<V>) __attribute__((target(TARGET_ISA))) {
                                     fpTallTile<T, V>(kc, tileOfA, lda, packedB, c, pr.ldc, last, p0 != 0, ahead.take());
                                 });
                                 continue;

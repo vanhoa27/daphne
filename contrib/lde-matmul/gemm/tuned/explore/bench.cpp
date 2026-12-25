@@ -69,15 +69,14 @@ struct CycleCounter {
     }
 } cycleCounter;
 
-double now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 template <typename T> struct Matrix {
     std::unique_ptr<char, decltype(&std::free)> block;
     T *first;
     Matrix(size_t n, size_t offset)
-        : block(static_cast<char *>(std::aligned_alloc(4096, (n * sizeof(T) + offset + 4095) / 4096 * 4096)), &std::free),
+        : block(static_cast<char *>(std::aligned_alloc(4096, (n * sizeof(T) + offset + 4095) / 4096 * 4096)),
+                &std::free),
           first(reinterpret_cast<T *>(block.get() + offset)) {}
     T *get() const { return first; }
     T &operator[](size_t i) const { return first[i]; }
@@ -103,7 +102,8 @@ template <typename T> void run(const Options &opt, const char *type) {
         std::memset(c.get(), 0xFF, M * (N + more) * sizeof(T));
         for (const auto &trans : opt.trans) {
             const bool ta = trans[0] == 'T', tb = trans[1] == 'T';
-            const gemm_tuned::Problem<T> problem{M, N, K, a.get(), (ta ? M : K) + more, ta, b.get(), (tb ? K : N) + more, tb, c.get(), N + more};
+            const gemm_tuned::Problem<T> problem{
+                M, N, K, a.get(), (ta ? M : K) + more, ta, b.get(), (tb ? K : N) + more, tb, c.get(), N + more};
             for (const auto &t : opt.threads) {
                 omp_set_num_threads(std::stoi(t));
                 double best = 1e30, bestCycles = 0;
@@ -173,8 +173,7 @@ int main(int argc, char **argv) {
             const auto offsets = split(value, ',');
             for (size_t i = 0; i < 3; ++i)
                 opt.offset[i] = std::stoul(offsets[std::min(i, offsets.size() - 1)]);
-        }
-        else if (key == "--cold")
+        } else if (key == "--cold")
             opt.cold = true;
         else if (key == "--small")
             opt.fullRange = false;

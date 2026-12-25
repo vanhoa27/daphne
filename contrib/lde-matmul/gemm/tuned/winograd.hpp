@@ -157,11 +157,14 @@ template <typename T> void winogradTile(const Problem<T> &pr, RowShare &share, s
                     size_t lda = pr.lda;
                     if (pr.transA) {
                         lda = scratch.a.skip();
-                        a = scratch.a.template get<T>(share, rows, step / blocksOfB, [&](size_t row, size_t count, T *to) __attribute__((target(TARGET_ISA))) {
-                            transposeInto(pr.a(row, p0), pr.lda, count, kc, to, lda);
-                        });
+                        a = scratch.a.template get<T>(share, rows, step / blocksOfB,
+                                                      [&](size_t row, size_t count, T *to)
+                                                          __attribute__((target(TARGET_ISA))) {
+                                                              transposeInto(pr.a(row, p0), pr.lda, count, kc, to, lda);
+                                                          });
                     }
-                    const bool goesOn = share.shared() && !pr.transA && rows.end + MR <= share.lastRow() && share.owns(rows);
+                    const bool goesOn =
+                        share.shared() && !pr.transA && rows.end + MR <= share.lastRow() && share.owns(rows);
                     for (size_t panel = 0, i = 0; panel < rowPanels; ++panel, ++r) {
                         const size_t mr = heights[panel];
                         // Right before their use, when these rows are in L2 already.
@@ -175,8 +178,8 @@ template <typename T> void winogradTile(const Problem<T> &pr, RowShare &share, s
                         const bool lastPanel = panel + 1 == rowPanels && !goesOn;
                         const size_t next = lastPanel ? 0 : i + mr, height = goesOn ? MR : std::min(MR, mc - next);
                         if (AHEAD & 1)
-                            ahead.addRows(lastPanel && !pr.transA ? pr.a(ic, p0) : a + next * lda, lda * sizeof(T), height,
-                                          kc * sizeof(T));
+                            ahead.addRows(lastPanel && !pr.transA ? pr.a(ic, p0) : a + next * lda, lda * sizeof(T),
+                                          height, kc * sizeof(T));
                         if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
                             ahead.addRows(lastPanel ? pr.c(ic, jc + ncMax) : pr.c(rows.begin + next, jc),
                                           pr.ldc * sizeof(T), height, nc * sizeof(T));

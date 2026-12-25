@@ -38,7 +38,7 @@ constexpr Event EVENTS[] = {
     {"L2 reads", PERF_TYPE_RAW, 0x2124},
     {"writes", PERF_TYPE_RAW, 0x2224},
     {"prefetches", PERF_TYPE_RAW, 0x3824},
-    {"throttled", PERF_TYPE_RAW, 0x4028},     // core_power.throttle
+    {"throttled", PERF_TYPE_RAW, 0x4028}, // core_power.throttle
 };
 constexpr size_t COUNT = std::size(EVENTS);
 
@@ -83,9 +83,7 @@ void read(uint64_t (&counts)[COUNT]) {
     }
 }
 
-double now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 template <typename T> void go(size_t n, int threads, bool cold, bool median) {
     T *a = new T[n * n], *b = new T[n * n], *c = new T[n * n];
@@ -135,8 +133,9 @@ template <typename T> void go(size_t n, int threads, bool cold, bool median) {
     std::sort(calls.begin(), calls.end(), [](const Call &x, const Call &y) { return x.seconds < y.seconds; });
     const Call &call = calls[median ? calls.size() / 2 : 0];
     const ThreadGrid grid = chooseGrid<T>(threads, n, n, n);
-    std::printf("n=%zu, %d threads, grid %zu x %zu x %zu: %.1f us = %.0f G/s\nthread  begin    end   GHz   IPC  throttled", n,
-                threads, grid.rows, grid.cols, grid.depths, call.seconds * 1e6, 2.0 * n * n * n / call.seconds * 1e-9);
+    std::printf(
+        "n=%zu, %d threads, grid %zu x %zu x %zu: %.1f us = %.0f G/s\nthread  begin    end   GHz   IPC  throttled", n,
+        threads, grid.rows, grid.cols, grid.depths, call.seconds * 1e6, 2.0 * n * n * n / call.seconds * 1e-9);
     for (size_t e = 2; e + 1 < COUNT; ++e)
         std::printf(" %11s", EVENTS[e].name);
     std::puts("");

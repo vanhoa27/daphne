@@ -260,13 +260,11 @@ void strassen(const Problem<T> &pr, const StrassenCut &cut, const std::array<Str
                 while (const Rows rows = share.take(step)) {
                     if (!packed) {
                         kernel.startBlock(kc, width);
-                        // Every thread of a team starts somewhere else, and finds what the
-                        // others have loaded in the caches of its socket.
-                        const size_t groups = divUp(kc, ROWS_OF_B), first = share.startOf(groups, 1);
+                        const size_t groups = divUp(kc, ROWS_OF_B), first = share.startOf(groups);
                         const size_t complete = B.complete(product.b, left, width, Kernel::NR);
                         for (size_t g = 0; g < groups; ++g) {
                             const size_t p = (first + g) % groups * ROWS_OF_B, count = std::min(ROWS_OF_B, kc - p);
-                            SumTerms<T> sum;
+                            SumTerms<T> sum{};
                             for (size_t from = 0, to = complete ? complete : width;; from = to, to = width) {
                                 B.select(product.b, p0 + p, left + from, count, to - from, copies, sum);
                                 kernel.packRows(formB, sum, p, count, from, to);
@@ -281,7 +279,7 @@ void strassen(const Problem<T> &pr, const StrassenCut &cut, const std::array<Str
                     const CutWithEvenEnd groups(rows.count(), ROWS);
                     for (size_t top = rows.begin, g = 0, height; top < rows.end; top += height, ++g) {
                         height = groups[g];
-                        SumTerms<T> sum;
+                        SumTerms<T> sum{};
                         for (size_t from = 0, to = complete ? complete : kc;; from = to, to = kc) {
                             A.select(product.a, top, p0 + from, height, to - from, copies, sum);
                             formA(sum, 0, height, to - from, to - from, 0, rowsOfA + from, skipA);
@@ -422,8 +420,8 @@ template <typename T> StrassenPlan planStrassen(size_t M, size_t N, size_t K, si
         double fixed, row, column, depth;
     };
     constexpr Cost COSTS[2][2] = {{{1.0, 15, 7, 3}, {1.0, 24, 20, 12}}, {{0.96, 27, 17, 17}, {0.95, 42, 44, 28}}};
-    static const double MARGIN = double(explore("GEMM_MARGIN", 98)) / 100;
-    double least = FORCED < SIZE_MAX ? 1e9 : threads > 1 ? MARGIN : 1;
+    // With several threads, a gain that is too small to be sure of may be a loss after a pause.
+    double least = FORCED < SIZE_MAX ? 1e9 : threads > 1 ? 0.98 : 1;
     for (size_t levels = 1; levels <= 2; ++levels) {
         if (FORCED < SIZE_MAX && FORCED != levels)
             continue;

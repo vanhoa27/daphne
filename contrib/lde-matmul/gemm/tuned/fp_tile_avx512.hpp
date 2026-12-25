@@ -20,7 +20,8 @@ template <typename T, size_t MR, size_t NV, bool BY_COLUMNS>
     T *c3 = c + 3 * ldc;
     ptrdiff_t line;
     size_t rounds = kc / 2;
-    asm volatile(R"(
+    asm volatile(
+        R"(
         .altmacro
         .macro INSTRUCTIONS el
             .macro MULTIPLY_ADD x, y, z
@@ -154,13 +155,12 @@ template <typename T, size_t MR, size_t NV, bool BY_COLUMNS>
         .endr
         .noaltmacro
     )"
-                 : [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead.offsets),
-                   [line] "=&r"(line)
-                 : [kc] "r"(kc), [base] "r"(ahead.base), [lda] "r"(lda * sizeof(T)), [c] "r"(c), [c3] "r"(c3), [ldc] "r"(ldc * sizeof(T)),
-                   [accumulate] "r"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)),
-                   [by_columns] "i"(int(BY_COLUMNS)),
-                   [distance] "i"(FP_AHEAD_BYTES)
-                 : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
-                   "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
-                   "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28");
+        :
+        [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead.offsets), [line] "=&r"(line)
+        : [kc] "r"(kc), [base] "r"(ahead.base), [lda] "r"(lda * sizeof(T)), [c] "r"(c), [c3] "r"(c3),
+          [ldc] "r"(ldc * sizeof(T)), [accumulate] "r"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV),
+          [size] "i"(sizeof(T)), [by_columns] "i"(int(BY_COLUMNS)), [distance] "i"(FP_AHEAD_BYTES)
+        : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9", "zmm10",
+          "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20", "zmm21", "zmm22",
+          "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28");
 }
