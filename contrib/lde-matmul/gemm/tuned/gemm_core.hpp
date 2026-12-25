@@ -68,7 +68,8 @@ template <typename T> ThreadGrid estimateGrid(size_t most, size_t M, size_t N, s
         return {rows, std::max((THREADS ? THREADS : most) / rows / DEPTHS, size_t(1)), DEPTHS};
     }
     // Starting threads and waiting for the last one.
-    const auto overheadOf = [](double threads) { return 6600 + 33 * threads * threads; };
+    static const double START = double(explore("GEMM_START", 1));
+    const auto overheadOf = [](double threads) { return START * (6600 + 33 * threads * threads); };
 
     // All in floating point: a 64-bit integer division takes 40 cycles, and a small
     // product only a few thousand.

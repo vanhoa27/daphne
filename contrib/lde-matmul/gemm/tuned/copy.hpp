@@ -96,6 +96,22 @@ void transposeInto(const T *src, size_t stride, size_t rows, size_t cols, T *dst
     }
 }
 
+// Copies rows x cols, up to W elements past the end of each row.
+template <typename T>
+void copyRows(const T *src, size_t stride, size_t rows, size_t cols, T *dst, size_t dstStride) {
+    using S = Simd<T>;
+    constexpr size_t W = S::W;
+    const size_t whole = (cols - 1) / W * W;
+    const auto last = S::firstLanes(cols - whole);
+    for (size_t i = 0; i < rows; ++i, src += stride, dst += dstStride) {
+        for (size_t j = 0; j < whole; j += W) {
+            _mm_prefetch(reinterpret_cast<const char *>(src + 2 * stride + j), _MM_HINT_T0);
+            S::store(dst + j, S::load(src + j));
+        }
+        S::store(dst + whole, S::load(src + whole, last));
+    }
+}
+
 // Copies the transpose of rows x cols of src to dst, and writes nothing else there.
 template <typename T>
 void transposeExactly(const T *src, size_t srcSkip, size_t rows, size_t cols, T *dst, size_t dstSkip) {

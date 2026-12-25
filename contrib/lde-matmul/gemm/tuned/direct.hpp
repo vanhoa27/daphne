@@ -195,12 +195,11 @@ template <typename T> void direct(const Problem<T> &pr, size_t i0, size_t i1, si
         // With enough rows of C, copying a strip pays off: first if its rows share few
         // sets of L1, or are on more pages than the first TLB has entries. Later also
         // just to go deeper and save a pass over C.
-        const size_t block = std::min(pr.K, Tiles::KC);
+        static const size_t KC = explore("GEMM_DKC", Tiles::KC);
+        const size_t block = std::min(pr.K, KC), inPlace = FLOATS ? std::min(KC, DEPTH_IN_PLACE[nv - 1]) : KC;
         const bool conflicts = (ldb * sizeof(T) % 512 == 0 && block >= 32) || block * ldb * sizeof(T) > 64 << 12;
-        const bool copy = FLOATS && !narrow && ((M >= 24 && conflicts) || (M >= 64 && block > DEPTH_IN_PLACE[nv - 1]));
-        const size_t kcMax = copy        ? evenPart(pr.K, Tiles::KC)
-                             : down == 1 ? pr.K
-                                         : evenPart(pr.K, FLOATS ? DEPTH_IN_PLACE[nv - 1] : Tiles::KC);
+        const bool copy = FLOATS && !narrow && ((M >= 24 && conflicts) || (M >= 64 && block > inPlace));
+        const size_t kcMax = copy ? evenPart(pr.K, KC) : down == 1 ? pr.K : evenPart(pr.K, inPlace);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
             const T *strip = b + p0 * ldb + j;

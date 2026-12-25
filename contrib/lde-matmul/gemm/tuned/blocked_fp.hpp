@@ -12,8 +12,9 @@
 //
 // A is read in place. That works for any row skip because the tile is only 6 rows
 // high: rows a multiple of 4 KiB apart share one L1 set of 8 lines. The taller
-// 14 x 2 tile has to copy A then, which costs more than it gains. A transposed A is
-// copied unless readsByColumns() says otherwise.
+// 14 x 2 tile has to copy A then, which costs more than it gains. Only at 64 KiB, where
+// they also share a set of L2, A is copied. A transposed A is, unless readsByColumns() says
+// otherwise.
 
 // A row of tiles, as wide as the block of B. One call per row instead of one per
 // tile: for 64 inner indices, calling takes 7% of the time of a tile.
@@ -66,6 +67,16 @@ template <typename T> bool readsByColumns(const Problem<T> &pr, size_t cols) {
     return pr.transA && !collide && (pr.K <= 48 || (cols <= 130 && pr.K <= 400));
 }
 
+// Whether rows of A fall into about the same sets of L2, because their distance is close to
+// a multiple of 64 KiB. The packed block of B takes most of the ways there already. If a row
+// is used for enough columns, a compact copy costs less than fetching it again and again:
+// double at 8192 11.2 -> 13.0 products per cycle, float at 16384 22.8 -> 26.6.
+template <typename T> bool rowsShareL2(const Problem<T> &pr, size_t cols) {
+    static const size_t SETS = explore("GEMM_SETS", 64 << 10), FROM = explore("GEMM_COPYFROM", 200);
+    const size_t beyond = pr.lda * sizeof(T) % SETS;
+    return !pr.transA && std::min(beyond, SETS - beyond) <= 512 && cols >= FROM;
+}
+
 struct FpScratch {
     Scratch b, a;
     RowsAhead ahead;
@@ -80,7 +91,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     static const size_t MC = explore("GEMM_MC", 1024);
 
     const size_t M = i1 - i0, N = j1 - j0;
-    const bool byColumns = readsByColumns(pr, N), copyA = pr.transA && !byColumns;
+    const bool byColumns = readsByColumns(pr, N), copyA = pr.transA ? !byColumns : rowsShareL2(pr, N);
     const size_t mcMax = copyA ? evenPart(M, MC) : M;
     const size_t ncTarget = std::min(N, std::max(NR, divide(L2, std::min(pr.K, KC))));
     const size_t ncMax = roundUp(evenPart(N, ncTarget), NR);
@@ -106,7 +117,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
             if (copyA) {
                 lda = rowSkipFor<T>(kcMax);
                 T *rows = scratch.a.get<T>((mcMax + W) * lda);
-                transposeInto(a, pr.lda, mc, kc, rows, lda);
+                pr.transA ? transposeInto(a, pr.lda, mc, kc, rows, lda) : copyRows(a, pr.lda, mc, kc, rows, lda);
                 a = rows;
             }
             for (size_t jc = j0, nc; jc < j1; jc += nc) {
