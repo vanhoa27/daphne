@@ -59,10 +59,14 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 712a63cd | 5.427 full | 6.920 | 1.711 | dot products for few columns, integers in place for few rows. **best/04**, but int32 NN is 17% too slow from 200 rows on, fixed right after |
 | b6517374 | 5.384 full | 6.912 | 1.691 | cheaper copies of transposed operands, number of threads by estimate |
 | a4ede57e | 5.402 full | 7.083 | 1.681 | even prefetches, table of drivers, small and flat products. **best/05** |
+| 0985793b | 5.539 full | 6.838 | 1.716 | whole cache lines of C, small products in assembly, tall tiles. **best/06** |
 
-The last two one-core scores suffer from a lower clock. Counted in cycles, best/05 is
+The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
-int8 0.8%, int64 0.1%. What it gains most are shapes the judge does not have.
+int8 0.8%, int64 0.1%. What it gains most are shapes the judge does not have. The number
+for 24 cores scatters: single cases by 20%, the score by a few percent. best/05 and best/06
+are equally fast there if they run in turns (12 cases, 5 rounds: 0.99 by the medians, 1.03 by
+the best runs).
 
 Since 18:00 on Dec 24 the AVX2 path only has to be correct (Van Hoa), so its
 score is not tuned.
