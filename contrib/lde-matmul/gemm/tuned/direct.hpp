@@ -7,53 +7,6 @@
 // nothing. It keeps tiles of C in registers and goes over the rows of B in place.
 // Only a transposed B has to be copied.
 
-// When the direct driver is faster than the others. Fitted to 5000 shapes per type,
-// with 1 to 300 rows, 1 to 1500 columns and inner indices. The choice reaches 99% of
-// the better way on average.
-struct DirectLimits {
-    // With few rows: how many, and up to how many KiB of B, which has to stay in L2.
-    // It matters less for up to 6 rows.
-    size_t rows, kibOfB, kibForSix;
-    // With any number of rows: up to how many KiB of B and C, and to what depth.
-    size_t smallB, smallC, smallK;
-};
-template <typename T>
-constexpr DirectLimits DIRECT_LIMITS = std::is_same_v<T, float>    ? DirectLimits{32, 800, 1600, 48, 32, SIZE_MAX}
-                                       : std::is_same_v<T, double> ? DirectLimits{32, 800, 1600, 48, 32, SIZE_MAX}
-                                       : sizeof(T) == 1            ? DirectLimits{8, 128, 256, 2, 128, 32}
-                                       : sizeof(T) == 4            ? DirectLimits{20, 800, 800, 16, 128, SIZE_MAX}
-                                                                   : DirectLimits{24, 128, 256, 4, 128, SIZE_MAX};
-
-template <typename T> bool directIsFaster(size_t M, size_t N, size_t K, bool transB) {
-    constexpr DirectLimits MOST = DIRECT_LIMITS<T>;
-    static const size_t DIRECT = explore("GEMM_DIRECT", 1); // 0 is never, 2 is always
-    if (DIRECT != 1)
-        return DIRECT;
-    const size_t bytesOfB = K * N * sizeof(T), bytesOfC = M * N * sizeof(T);
-    // A transposed B has to be copied, and could as well be packed.
-    const size_t half = transB ? 1 : 0;
-    // A large C with only a few inner indices has to be computed along its rows.
-    if (M <= MOST.rows >> half && bytesOfB <= (M <= 6 ? MOST.kibForSix : MOST.kibOfB) << 10 &&
-        (K >= 8 || bytesOfC <= 64 << 10))
-        return true;
-    return bytesOfB <= MOST.smallB << 10 >> half && bytesOfC <= MOST.smallC << 10 && K <= MOST.smallK;
-}
-
-// The same against dot products, where those are the best of the other ways, see
-// few_columns.hpp. They use all lanes for a narrow C, but pack B and have to add up
-// the lanes of every sum.
-template <typename T> bool directBeatsDots(size_t M, size_t N, size_t K) {
-    static const size_t DIRECT = explore("GEMM_DIRECT", 1);
-    if (DIRECT != 1)
-        return DIRECT;
-    // Cycles per row of C and inner index: direct for one vector, dot for one element.
-    constexpr float VECTOR = std::is_floating_point_v<T> ? 0.45f : sizeof(T) == 1 ? 1.7f : sizeof(T) == 4 ? 1.65f : 2.4f;
-    constexpr float ELEMENT = std::is_floating_point_v<T> ? sizeof(T) / 128.f : sizeof(T) == 1 ? 0.02f : sizeof(T) == 4 ? 0.09f : 0.25f;
-    constexpr size_t LANES = sizeof(T) == 1 ? 32 : 64 / sizeof(T);
-    const float n = N, k = K, saved = VECTOR * k * float(divUp(N, LANES)) - n * (ELEMENT * k + 4);
-    return K * N * sizeof(T) <= DIRECT_LIMITS<T>.kibOfB << 10 && float(M) * saved <= 250 + k * n;
-}
-
 // How the sums of a tile are formed. W is the number of columns per vector.
 template <typename T> struct DirectSums : Simd<T> {
     using S = Simd<T>;

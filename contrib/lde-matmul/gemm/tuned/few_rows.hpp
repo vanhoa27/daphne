@@ -9,8 +9,7 @@
 //
 // The price is one load and store of C for every DEPTH inner indices, out of L2 if
 // the rows are long: about 9 cycles, where the multiply-adds of a float row take
-// 11. So this only pays for up to 16 rows of floats, 8 of int32 and 24 of int64;
-// for more, the packed kernels are faster.
+// 11. So this only pays for few rows, or if DEPTH is not exceeded.
 
 // C[ROWS x 1] += A[ROWS x DEPTH] * row[DEPTH x 1], for as many times ROWS as fit
 // into the M rows left. Neighbouring multiply-adds belong to different rows, so
@@ -123,40 +122,54 @@ template <class Kernels, typename T = typename Kernels::Element>
 void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     constexpr size_t W = Simd<T>::W, DEPTH = Kernels::DEPTH;
     static thread_local StreamScratch scratch;
-    static const size_t STRIP = explore("GEMM_STRIP", 384 << 10) / sizeof(T);
+    static const size_t STRIP = explore("GEMM_STRIP", 384 << 10) / sizeof(T), SMC = explore("GEMM_SMC", 0);
 
-    const size_t M = i1 - i0, N = j1 - j0;
-    const size_t ncMax = roundUp(divUp(N, divUp(M * N, STRIP)), W), groups = divUp(pr.K, DEPTH);
+    const size_t N = j1 - j0, groups = divUp(pr.K, DEPTH);
     const EvenCut depths(pr.K, groups);
+    // The kernel moves along all of its rows of C at once, and the hardware prefetcher
+    // follows only 32. So it gets fewer at a time if loading C is what takes the time:
+    // from memory, or with very few inner indices. Otherwise that is no gain, since
+    // B is read again for each chunk. For 8-byte elements, 24 rows of C with as many
+    // of B are too much already.
+    const bool slowC = groups == 1 && (pr.K <= 10 || pr.M * pr.N * sizeof(T) > 8 << 20);
+    const size_t mcMax = evenPart(i1 - i0, SMC ? SMC : slowC ? (sizeof(T) == 4 ? 24 : 16) : SIZE_MAX);
+    const size_t ncMax = roundUp(divUp(N, divUp(mcMax * N, STRIP)), W);
+    const size_t rowB = rowSkipFor<T>(groups == 1 ? N : ncMax);
     // Compact, because rows a multiple of 4 KiB apart would share an L1 set, and
     // the kernel goes over all of them for every vector of B.
-    T *a = scratch.a.template get<T>(M * pr.K), *terms = scratch.terms.template get<T>(M * groups);
-    for (size_t g = 0, p0 = 0; g < groups; ++g) {
-        const size_t depth = depths[g];
-        T *out = a + M * p0;
-        for (size_t i = 0; i < M; ++i, out += depth) {
-            for (size_t p = 0; p < depth; ++p)
-                out[p] = *pr.a(i0 + i, p0 + p);
-            terms[g * M + i] = Kernels::term(out, depth);
-        }
-        p0 += depth;
-    }
-    const size_t rowB = rowSkipFor<T>(ncMax);
+    T *a = scratch.a.template get<T>(mcMax * pr.K), *terms = scratch.terms.template get<T>(mcMax * groups);
     T *transposed = pr.transB ? scratch.b.template get<T>((DEPTH + W) * rowB) : nullptr;
+    // With one group of inner indices, B is transposed once for all rows.
+    if (pr.transB && groups == 1)
+        transposeInto(pr.b(0, j0), pr.ldb, pr.K, N, transposed, rowB);
 
-    for (size_t jc = j0; jc < j1; jc += ncMax) {
-        const size_t nc = std::min(ncMax, j1 - jc);
+    for (size_t ic = i0; ic < i1; ic += mcMax) {
+        const size_t M = std::min(mcMax, i1 - ic);
         for (size_t g = 0, p0 = 0; g < groups; ++g) {
             const size_t depth = depths[g];
-            const T *b = pr.b(p0, jc);
-            size_t ldb = pr.ldb;
-            if (pr.transB) {
-                transposeInto(b, pr.ldb, depth, nc, transposed, rowB);
-                b = transposed;
-                ldb = rowB;
+            T *out = a + M * p0;
+            for (size_t i = 0; i < M; ++i, out += depth) {
+                for (size_t p = 0; p < depth; ++p)
+                    out[p] = *pr.a(ic + i, p0 + p);
+                terms[g * M + i] = Kernels::term(out, depth);
             }
-            Kernels::table[depth - 1](M, nc, a + M * p0, terms + g * M, b, ldb, pr.c(i0, jc), pr.ldc, p0 != 0);
             p0 += depth;
+        }
+        for (size_t jc = j0; jc < j1; jc += ncMax) {
+            const size_t nc = std::min(ncMax, j1 - jc);
+            for (size_t g = 0, p0 = 0; g < groups; ++g) {
+                const size_t depth = depths[g];
+                const T *b = pr.b(p0, jc);
+                size_t ldb = pr.ldb;
+                if (pr.transB) {
+                    if (groups > 1)
+                        transposeInto(b, pr.ldb, depth, nc, transposed, rowB);
+                    b = groups > 1 ? transposed : transposed + (jc - j0);
+                    ldb = rowB;
+                }
+                Kernels::table[depth - 1](M, nc, a + M * p0, terms + g * M, b, ldb, pr.c(ic, jc), pr.ldc, p0 != 0);
+                p0 += depth;
+            }
         }
     }
 }

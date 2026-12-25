@@ -71,12 +71,6 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     static const size_t MC = explore("GEMM_MC", 1024);
 
     const size_t M = i1 - i0, N = j1 - j0;
-    static const size_t FEW = explore("GEMM_FEW", FP_FEW<T>), WIDE = explore("GEMM_WIDE", 1);
-    if (M <= FEW)
-        return fewRows<FpStreamKernels<T>>(pr, i0, i1, j0, j1);
-    if constexpr (HAS_WIDE)
-        if (WIDE && wideIsCheaper(pr, M))
-            return wideDriver(pr, i0, i1, j0, j1);
     const bool byColumns = readsByColumns(pr, N), copyA = pr.transA && !byColumns;
     const size_t mcMax = copyA ? evenPart(M, MC) : M;
     const size_t ncTarget = std::min(N, std::max(NR, divide(L2, std::min(pr.K, KC))));

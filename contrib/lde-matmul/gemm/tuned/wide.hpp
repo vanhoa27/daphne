@@ -7,10 +7,10 @@
 // computing C^T = B^T A^T: elements of B are broadcast and multiplied with vectors
 // of the small A^T.
 //
-// It takes 32 rows of B at a time and moves along them, or 48 if B is in L3. Then the hardware
-// prefetcher of L2, which follows up to 32 streams, does most of the fetching. It
-// matters that it does: lines prefetched by the core itself occupy its 12 fill
-// buffers for as long as memory takes to deliver them.
+// It takes 32 rows of B at a time and moves along them, or 48 if B is in L3. Then the
+// hardware prefetcher of L2, which follows up to 32 streams, does most of the
+// fetching. It matters that it does: lines prefetched by the core itself occupy its 12
+// fill buffers for as long as memory takes to deliver them.
 //
 // The price is that all sums are loaded and stored every 32 inner indices:
 // 22 products per cycle for float instead of 28.
@@ -18,32 +18,6 @@
 // Integers use Winograd's inner product, see winograd.hpp, where rows 2q and 2q + 1 of
 // B make a pair. Its terms are summed up over all inner indices and subtracted from
 // the sums at the end.
-
-// Whether this beats the other drivers, by the estimated cycles per element of B.
-// The constants are fitted to measurements for 8 to 256 rows and B of 1 to 72 MB.
-template <typename T> bool wideIsCheaper(const Problem<T> &pr, size_t M) {
-    // Per row of C, and per element of B: reading it in place, or packing it out of
-    // L3 or memory. For few rows of int64, the alternative is to stream B.
-    struct Cost {
-        double wideRow, wide, packedRow, packL3, packMemory;
-    };
-    constexpr Cost COST = std::is_same_v<T, float>    ? Cost{0.045, 0, 0.036, 0.92, 1.56}
-                          : std::is_same_v<T, double> ? Cost{0.091, 0, 0.073, 1.84, 3.12}
-                          : sizeof(T) == 4            ? Cost{0.088, 0.15, 0.089, 0.40, 0.50}
-                                                      : Cost{0.209, 0.59, 0.200, 2.20, 2.30};
-    static const size_t FROM_BYTES = explore("GEMM_WIDE_BYTES", 1 << 20);
-    const size_t bytesB = pr.K * pr.N * sizeof(T);
-    // With more rows, packing B always pays off, and integers use Strassen.
-    if (M > 200 || pr.transB || bytesB < FROM_BYTES || (std::is_same_v<T, uint64_t> && M <= 8))
-        return false;
-    // Rows of B a multiple of 4 KiB apart share an L1 set.
-    if (pr.ldb * sizeof(T) % 4096 == 0 && (M > 64 || std::is_integral_v<T>))
-        return false;
-    const double here = double(roundUp(M, Simd<T>::W)) * COST.wideRow + COST.wide;
-    const double packed = double(M) * COST.packedRow + (bytesB < WIDE_L3_BYTES ? COST.packL3 : COST.packMemory);
-    const double streamed = sizeof(T) == 8 && std::is_integral_v<T> && M <= 24 ? 0.23 * double(M) + 0.69 : packed;
-    return here < std::min(packed, streamed);
-}
 
 // One inner index: acc += B[p, :]^T * A[:, p]^T.
 template <typename T, size_t MR, size_t NV>

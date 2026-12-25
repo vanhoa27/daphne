@@ -217,12 +217,6 @@ template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i
     constexpr size_t W = Simd<T>::W;
 
     const size_t M = i1 - i0, N = j1 - j0, least = std::min({M, N, pr.K});
-    static const size_t FEW = explore("GEMM_FEWI", sizeof(T) == 4 ? 8 : 24), WIDE = explore("GEMM_WIDE", 1);
-    if constexpr (HAS_WIDE)
-        if (WIDE && wideIsCheaper(pr, M))
-            return wideDriver(pr, i0, i1, j0, j1);
-    if (M <= FEW)
-        return fewRows<IntStreamKernels<T>>(pr, i0, i1, j0, j1);
     // Every level touches the blocks more often than the plain algorithm, out of
     // L3. With many threads there is too little of it left for each: on 24, two
     // levels are up to 20% slower than none.

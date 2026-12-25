@@ -23,10 +23,7 @@ namespace gemm_tuned::avx512 {
 
 constexpr size_t FP_MR = 6, FP_NV = 4;
 constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
-constexpr bool HAS_WIDE = true;
 
-// The largest number of rows of C for which B is streamed, see few_rows.hpp.
-template <typename T> constexpr size_t FP_FEW = sizeof(T) == 4 ? 16 : 10;
 // Rows of B the kernels for few rows hold in registers, and how far ahead of
 // them the rows are prefetched.
 constexpr size_t FP_STREAM_DEPTH = 22, INT_STREAM_DEPTH = 24, STREAM_AHEAD_BYTES = 512;
@@ -67,6 +64,8 @@ inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, si
 }
 
 #include "direct.hpp"
+
+#include "choose.hpp"
 
 #undef TARGET_ISA
 

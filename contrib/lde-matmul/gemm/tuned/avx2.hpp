@@ -17,10 +17,7 @@ namespace gemm_tuned::avx2 {
 
 constexpr size_t FP_MR = 6, FP_NV = 2;
 constexpr size_t FP_L2_BYTES = 256 << 10, FP_KC = 256;
-constexpr bool HAS_WIDE = false;
 
-// The largest number of rows of C for which B is streamed, see few_rows.hpp.
-template <typename T> constexpr size_t FP_FEW = 16;
 // Rows of B the kernels for few rows hold in registers, and how far ahead of
 // them the rows are prefetched.
 constexpr size_t FP_STREAM_DEPTH = 8, INT_STREAM_DEPTH = 8, STREAM_AHEAD_BYTES = 512;
@@ -51,6 +48,19 @@ inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, si
     for (size_t i = 0; i < rows; ++i)
         for (size_t j = 0; j < cols; ++j)
             dst[j * dstSkip + i] = src[i * srcSkip + j];
+}
+
+// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread. Few rows are
+// streamed.
+template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+    const size_t M = i1 - i0;
+    if constexpr (sizeof(T) == 1)
+        int8Tile(pr, i0, i1, j0, j1);
+    else if constexpr (std::is_floating_point_v<T>)
+        M <= 16 ? fewRows<FpStreamKernels<T>>(pr, i0, i1, j0, j1) : fpDriver(pr, i0, i1, j0, j1);
+    else
+        M <= (sizeof(T) == 4 ? 8 : 24) ? fewRows<IntStreamKernels<T>>(pr, i0, i1, j0, j1)
+                                       : integerTile(pr, i0, i1, j0, j1);
 }
 
 #undef TARGET_ISA

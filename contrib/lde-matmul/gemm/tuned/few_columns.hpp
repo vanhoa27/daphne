@@ -7,23 +7,6 @@
 // that the kernel reads it front to back. All lanes do useful work, and the sums
 // of the lanes are added up at the end.
 
-// Whether this beats the packed kernels. Adding up lanes takes a fixed time per
-// row, so it needs a certain depth. Fitted to measurements for 1 to 32 columns and
-// 16 to 4000 inner indices.
-template <typename T> bool dotIsFaster(size_t N, size_t K) {
-    struct Limit {
-        size_t columns, depth;
-    };
-    constexpr Limit LIMIT = std::is_same_v<T, float>    ? Limit{10, 30}
-                            : std::is_same_v<T, double> ? Limit{6, 30}
-                            : sizeof(T) == 1            ? Limit{28, 300}
-                            : sizeof(T) == 4            ? Limit{24, 100}
-                                                        : Limit{12, 30};
-    // 0 is never, 1 the rule, and more forces it for up to so many columns.
-    static const size_t DOT = explore("GEMM_DOT", 1);
-    return DOT == 1 ? N * (K + LIMIT.depth) <= LIMIT.columns * K : N <= DOT;
-}
-
 // Rows in a tile for so many columns: the sums, a vector per row of A and one of B
 // have to fit 32 registers, and 8 sums keep both multiply-add ports busy.
 constexpr size_t DOT_COLUMNS = 8, DOT_AHEAD_BYTES = 256;

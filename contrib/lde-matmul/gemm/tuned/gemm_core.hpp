@@ -106,20 +106,7 @@ template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, siz
 }
 
 template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    if (useAvx512()) {
-        const size_t M = i1 - i0, N = j1 - j0;
-        const bool narrow = !pr.transA && avx512::dotIsFaster<T>(N, pr.K);
-        if (narrow ? avx512::directBeatsDots<T>(M, N, pr.K) : avx512::directIsFaster<T>(M, N, pr.K, pr.transB))
-            return avx512::direct(pr, i0, i1, j0, j1);
-        if (narrow)
-            return avx512::fewColumns(pr, i0, i1, j0, j1);
-    }
-    if constexpr (std::is_floating_point_v<T>)
-        useAvx512() ? avx512::fpDriver(pr, i0, i1, j0, j1) : avx2::fpDriver(pr, i0, i1, j0, j1);
-    else if constexpr (sizeof(T) >= 4)
-        useAvx512() ? avx512::integerTile(pr, i0, i1, j0, j1) : avx2::integerTile(pr, i0, i1, j0, j1);
-    else
-        useAvx512() ? avx512::int8Tile(pr, i0, i1, j0, j1) : avx2::int8Tile(pr, i0, i1, j0, j1);
+    useAvx512() ? avx512::tileAsStored(pr, i0, i1, j0, j1) : avx2::tileAsStored(pr, i0, i1, j0, j1);
 }
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.

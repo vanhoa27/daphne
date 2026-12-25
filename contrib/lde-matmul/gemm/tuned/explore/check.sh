@@ -3,7 +3,8 @@
 # with its own seeds. Small shapes find edge cases, large ones block borders. The
 # "tight" shards use blocks of a few dozen elements and take every special path
 # from the smallest size on, so that small shapes, thousands per second, cover all
-# borders between blocks, both levels of Strassen and the driver for few rows. The
+# borders between blocks and both levels of Strassen. The numbered ones force a driver,
+# see enum Driver, because small shapes would hardly use some of them otherwise. The
 # "threads" shard also uses as many threads as it may, however small the product.
 #
 #   ./check.sh [seconds per shard] [types]
@@ -13,18 +14,21 @@ export GEMM_EXPLORE_OUT=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}
 seconds=${1:-15}
 types=${2:-f32,f64,i8,i32,i64,u8,u32,u64}
 "$here/run.sh" fuzz --seconds=0 >/dev/null
-tight=(GEMM_WIDE_BYTES=0 GEMM_SMALLEST=6 GEMM_LEAF=14 GEMM_SL2=6144 GEMM_CACHED=0 GEMM_KC=24 GEMM_NC=64 GEMM_MC=30
+tight=(GEMM_SMALLEST=6 GEMM_LEAF=14 GEMM_SL2=6144 GEMM_CACHED=0 GEMM_KC=24 GEMM_NC=64 GEMM_MC=30
     GEMM_L2=12288 GEMM_WKC=7 GEMM_WT=4096 GEMM_KCF=16 GEMM_NCF=64 GEMM_PIECE=40 GEMM_STRIP=4096
-    GEMM_DOT=20 GEMM_DOTL2=4096)
+    GEMM_DOTL2=4096 GEMM_DKC=9 GEMM_DKC2=13)
 seed=$RANDOM
 pids=()
+shards=(40 200 900 40-tight 120-tight 80-threads)
 for isa in avx512 avx2; do
-    for shard in 40 200 900 40-tight 120-tight 80-threads; do
+    [[ $isa == avx512 ]] && drivers=(40-1 60-2 60-3 60-4 60-5) || drivers=()
+    for shard in "${shards[@]}" "${drivers[@]}"; do
         seed=$((seed + 1))
         first=$((${#pids[@]} * 2))
         blocks=()
         [[ $shard == *-* ]] && blocks=("${tight[@]}")
         [[ $shard == *-threads ]] && blocks+=(GEMM_START=0 GEMM_ALONE=0)
+        [[ $shard == *-[1-5] ]] && blocks+=("GEMM_DRIVER=${shard#*-}")
         env GEMM_TUNED_ISA=$isa "${blocks[@]}" taskset -c "$first-$((first + 1))" "$GEMM_EXPLORE_OUT/fuzz" \
             --seconds="$seconds" --seed="$seed" --max="${shard%-*}" --types="$types" \
             >"$GEMM_EXPLORE_OUT/fuzz-$isa-$seed.log" 2>&1 &
