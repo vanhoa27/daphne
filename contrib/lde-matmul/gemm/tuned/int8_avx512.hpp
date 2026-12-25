@@ -507,6 +507,8 @@ inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, siz
                                              flips, i, p0 != 0, ahead);
                         i += mr;
                     }
+                    if (p0 + kcMax >= pr.K)
+                        pr.deliver(rows.begin, rows.end, jc, jc + nc);
                     share.finish(rows);
                 }
             }

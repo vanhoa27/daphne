@@ -197,6 +197,8 @@ template <typename T> void winogradTile(const Problem<T> &pr, RowShare &share, s
                         }
                         i += mr;
                     }
+                    if (p0 + kcMax >= pr.K)
+                        pr.deliver(rows.begin, rows.end, jc, jc + nc);
                     share.finish(rows);
                 }
             }

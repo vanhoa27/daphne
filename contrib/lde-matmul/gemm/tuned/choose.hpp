@@ -187,8 +187,10 @@ template <typename T> void packedTile(const Problem<T> &pr, RowShare &share, siz
 template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
     const size_t i0 = share.firstRow(), i1 = share.lastRow(), M = i1 - i0, N = j1 - j0;
     if constexpr (std::is_integral_v<T> && sizeof(T) > 1)
-        if (const size_t depth = shortDepth(pr, i0, j0, M, N); depth && share.keep())
-            return shortDriver(pr, i0, i1, j0, j1, depth);
+        if (const size_t depth = shortDepth(pr, i0, j0, M, N); depth && share.keep()) {
+            shortDriver(pr, i0, i1, j0, j1, depth);
+            return pr.deliver(i0, i1, j0, j1);
+        }
     const Driver driver = chooseDriver(pr, M, N);
     if (driver == Driver::PACKED || !share.keep())
         return packedTile(pr, share, j0, j1);
@@ -202,7 +204,7 @@ template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, s
         const size_t copied = depthOfCopies<T>(M, N, pr.K, pr.transB ? roundUp(N, CACHE_LINE / sizeof(T)) : pr.ldb);
         return driver == Driver::DIRECT && pr.K > (copied ? copied : stripVectors() / DirectTiles<T>::NV);
     };
-    if (pr.threads > 1 && M * N * sizeof(T) <= 1 << 20 && severalPasses()) {
+    if (pr.threads > 1 && !pr.out && M * N * sizeof(T) <= 1 << 20 && severalPasses()) {
         static constinit thread_local Scratch scratch;
         Problem<T> alone = pr;
         alone.M = M;
@@ -226,4 +228,5 @@ template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, s
         using StreamKernels = std::conditional_t<std::is_floating_point_v<T>, FpStreamKernels<T>, IntStreamKernels<T>>;
         driver == Driver::WIDE ? wideDriver(pr, i0, i1, j0, j1) : fewRows<StreamKernels>(pr, i0, i1, j0, j1);
     }
+    pr.deliver(i0, i1, j0, j1);
 }

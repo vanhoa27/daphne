@@ -44,4 +44,5 @@ inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, siz
             }
         }
     }
+    pr.deliver(i0, i1, j0, j1);
 }
