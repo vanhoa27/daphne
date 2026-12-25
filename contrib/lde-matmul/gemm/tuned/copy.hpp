@@ -101,12 +101,23 @@ template <typename T>
 void transposeExactly(const T *src, size_t srcSkip, size_t rows, size_t cols, T *dst, size_t dstSkip) {
     using L = Lanes<sizeof(T)>;
     constexpr size_t W = Simd<T>::W;
+    // The core hides the latency of L2 by itself, but not more.
+    const bool far = rows * cols * sizeof(T) > 512 << 10;
     for (size_t j = 0; j < cols; j += W) {
         const size_t width = std::min(W, cols - j);
         const auto across = Simd<T>::firstLanes(width);
-        for (size_t i = 0; i < rows; i += W) {
-            const size_t height = std::min(W, rows - i);
+        // From the second step on, this writes whole cache lines. Split ones take up to
+        // twice as long: a line that is still needed for its other half may have left L1.
+        const size_t toLine = -reinterpret_cast<uintptr_t>(dst + j * dstSkip) % CACHE_LINE / sizeof(T) % W;
+        for (size_t i = 0, height; i < rows; i += height) {
+            height = std::min(i == 0 && toLine ? toLine : W, rows - i);
             const auto down = Simd<T>::firstLanes(height);
+            if (far)
+                for (size_t x = 0; x < W; ++x) {
+                    _mm_prefetch(reinterpret_cast<const char *>(src + (i + W + x) * srcSkip + j), _MM_HINT_T0);
+                    if (x < width)
+                        prefetchWrite(dst + (j + x) * dstSkip + i + W);
+                }
             typename L::V r[W];
             for (size_t x = 0; x < W; ++x)
                 r[x] = x < height ? L::load(src + (i + x) * srcSkip + j, across) : L::zero();

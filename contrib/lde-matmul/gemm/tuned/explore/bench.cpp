@@ -8,8 +8,10 @@
 // --cold does what gemm_bench does between two repetitions: one thread goes over all
 // operands for a while, and the others fall asleep. At 24 threads that matters.
 //
-// Operands are allocated and filled like those of gemm_bench. --small draws
-// integers from 0..100 instead of the whole value range. --wider=n lets the rows of all
+// Operands are filled like those of gemm_bench. --small draws integers from 0..100
+// instead of the whole value range. All operands start --offset=16 bytes behind the start
+// of a page, like any large block from malloc. That matters: drivers that work in place
+// differ by up to 10% between offsets, and blocks from the heap have any multiple of 16. --wider=n lets the rows of all
 // operands be n elements further apart than they have to, as in a part of a larger matrix.
 // GEMM_TUNED_ISA=avx2 times the AVX2 path.
 
@@ -37,7 +39,7 @@ struct Options {
     std::vector<std::string> shapes{"1000"}, types{"f32", "f64", "i8", "i32", "i64"}, trans{"NN"}, threads{"1"};
     int reps = 3;
     double time = 0.05;
-    size_t wider = 0;
+    size_t wider = 0, offset = 16;
     bool fullRange = true, cold = false;
 };
 
@@ -70,8 +72,19 @@ double now() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-template <typename T> std::unique_ptr<T[]> randomMatrix(size_t n, uint64_t seed, bool fullRange) {
-    std::unique_ptr<T[]> m(new T[n]);
+template <typename T> struct Matrix {
+    std::unique_ptr<char, decltype(&std::free)> block;
+    T *first;
+    Matrix(size_t n, size_t offset)
+        : block(static_cast<char *>(std::aligned_alloc(4096, (n * sizeof(T) + offset + 4095) / 4096 * 4096)), &std::free),
+          first(reinterpret_cast<T *>(block.get() + offset)) {}
+    T *get() const { return first; }
+    T &operator[](size_t i) const { return first[i]; }
+};
+
+template <typename T> Matrix<T> randomMatrix(size_t n, uint64_t seed, const Options &opt) {
+    const bool fullRange = opt.fullRange;
+    Matrix<T> m(n, opt.offset);
     std::mt19937_64 rng(seed);
     for (size_t i = 0; i < n; ++i)
         m[i] = fullRange && !std::is_floating_point_v<T> ? T(rng()) : T(rng() % 101);
@@ -84,9 +97,9 @@ template <typename T> void run(const Options &opt, const char *type) {
         const size_t M = std::stoul(dims[0]), N = dims.size() > 1 ? std::stoul(dims[1]) : M,
                      K = dims.size() > 2 ? std::stoul(dims[2]) : M;
         const size_t more = opt.wider, most = std::max({M, N, K});
-        const auto a = randomMatrix<T>(M * K + more * most, 1, opt.fullRange),
-                   b = randomMatrix<T>(K * N + more * most, 2, opt.fullRange);
-        std::unique_ptr<T[]> c(new T[M * (N + more)]);
+        const auto a = randomMatrix<T>(M * K + more * most, 1, opt),
+                   b = randomMatrix<T>(K * N + more * most, 2, opt);
+        const Matrix<T> c(M * (N + more), opt.offset);
         std::memset(c.get(), 0xFF, M * (N + more) * sizeof(T));
         for (const auto &trans : opt.trans) {
             const bool ta = trans[0] == 'T', tb = trans[1] == 'T';
@@ -156,6 +169,8 @@ int main(int argc, char **argv) {
             opt.time = std::stod(value);
         else if (key == "--wider")
             opt.wider = std::stoul(value);
+        else if (key == "--offset")
+            opt.offset = std::stoul(value);
         else if (key == "--cold")
             opt.cold = true;
         else if (key == "--small")
