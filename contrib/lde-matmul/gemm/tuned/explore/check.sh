@@ -24,7 +24,7 @@ for isa in avx512 avx2; do
         first=$((${#pids[@]} * 2))
         blocks=()
         [[ $shard == *-* ]] && blocks=("${tight[@]}")
-        [[ $shard == *-threads ]] && blocks+=(GEMM_START=0)
+        [[ $shard == *-threads ]] && blocks+=(GEMM_START=0 GEMM_ALONE=0)
         env GEMM_TUNED_ISA=$isa "${blocks[@]}" taskset -c "$first-$((first + 1))" "$GEMM_EXPLORE_OUT/fuzz" \
             --seconds="$seconds" --seed="$seed" --max="${shard%-*}" --types="$types" \
             >"$GEMM_EXPLORE_OUT/fuzz-$isa-$seed.log" 2>&1 &

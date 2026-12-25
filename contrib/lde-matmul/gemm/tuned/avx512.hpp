@@ -66,6 +66,8 @@ inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, si
     transposeBytes(src, srcSkip, rows, cols, dst, dstSkip);
 }
 
+#include "direct.hpp"
+
 #undef TARGET_ISA
 
 } // namespace gemm_tuned::avx512

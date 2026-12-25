@@ -106,8 +106,14 @@ template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, siz
 }
 
 template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    if (useAvx512() && !pr.transA && avx512::dotIsFaster<T>(j1 - j0, pr.K))
-        return avx512::fewColumns(pr, i0, i1, j0, j1);
+    if (useAvx512()) {
+        const size_t M = i1 - i0, N = j1 - j0;
+        const bool narrow = !pr.transA && avx512::dotIsFaster<T>(N, pr.K);
+        if (narrow ? avx512::directBeatsDots<T>(M, N, pr.K) : avx512::directIsFaster<T>(M, N, pr.K, pr.transB))
+            return avx512::direct(pr, i0, i1, j0, j1);
+        if (narrow)
+            return avx512::fewColumns(pr, i0, i1, j0, j1);
+    }
     if constexpr (std::is_floating_point_v<T>)
         useAvx512() ? avx512::fpDriver(pr, i0, i1, j0, j1) : avx2::fpDriver(pr, i0, i1, j0, j1);
     else if constexpr (sizeof(T) >= 4)
@@ -122,7 +128,7 @@ template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size
     Problem<T> part = pr;
     part.M = i1 - i0;
     part.N = j1 - j0;
-    if (SWAP == 0 || (SWAP == 1 && !part.cheaperTransposed()))
+    if (SWAP == 0 || (SWAP == 1 && !((pr.transA || pr.transB) && part.cheaperTransposed())))
         return tileAsStored(pr, i0, i1, j0, j1);
 
     // In pieces, because each needs memory for its transposed result.
@@ -158,6 +164,11 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
             std::fill_n(pr.c(i, 0), pr.N, T(0));
         return;
     }
+    // Too small for more threads. Even estimating that would take a while, compared
+    // to a product of a few hundred cycles.
+    static const size_t ALONE = explore("GEMM_ALONE", 1 << 16);
+    if (pr.M * pr.N * pr.K <= ALONE)
+        return tile(pr, 0, pr.M, 0, pr.N);
     const ThreadGrid grid = chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K);
     const size_t threads = grid.rows * grid.cols;
     if (threads == 1) {
