@@ -1,14 +1,14 @@
 // Written by explore/drivers.py. See choose.hpp for the meaning.
-// 0.983 of the speed of the fastest driver, on average.
+// 0.986 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<float> = {
-    {"dddddddddddpppppppp", "dddddpppppppppppppp", "spppppppppppppppppp", "ppppppppppppppppppp"},
-    {"dddddddddddpppppppp", "dddssswddpwwpwpwppp", "ssssssssswwwpwpwppp", "sssssswsswwwwwwwwwp"},
-    {"ddddddddppppppppppp", "ddddddppppppppppppp", "sssspppppppppppwppp", "sssssssspwwwpwwwppp"}};
-// 0.982 of the speed of the fastest driver, on average.
+    {"ddddddddddddppppppp", "ddddddppppppppppppp", "spppppppppppppppppp", "ppppppppppppppppppp"},
+    {"dddddddddddpppppppp", "dddsswwdwwwwwwppppp", "ssssswwswwwwwwpwppp", "ssssswwswwwwwwwwwwp"},
+    {"ddddddddddddppppppp", "ddddddwpppwwpwppppp", "sssssswppwwwpwppppp", "sssssswswwwwwwwwppp"}};
+// 0.985 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<double> = {
-    {"ddddddddddddppppppp", "dddwdpwpwwppppppppp", "swwwpwwpwwpwppppppp", "swwwwpwwwwpwppppppp"},
-    {"dddddddddsdpppppppp", "ddwwswwwwwwwwwwpppp", "ssssswwwwwwwwwwwppp", "ssssswwwwwwwwwwwwwp"},
-    {"ddddddddppppppppppp", "dddddwwwwwwwppppppp", "ssssppwwwwwwppwpppp", "sswwswwwwwwwwwwwppp"}};
+    {"ddddddddddddppppppp", "ddddddwwwwppppppppp", "swwwpwwpwwppppppppp", "swwwwpwwwwpwppppppp"},
+    {"dddddddddddpppppppp", "ddwwwwwwwwwwwwwpppp", "sswwsswwwwwwwwwwppp", "ssssswwwwwwwwwwwwwp"},
+    {"dddddddddddpppppppp", "ddssswwwwwwwppppppp", "ssswswwwwwwwppwpppp", "sswwswwwwwwwwwwwwpp"}};
 // 0.990 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<uint32_t> = {
     {"dddddddddppwppppppp", "dssdppwpppppppppppp", "ssppppwpppppppppppp", "ppppppppppppppppppp"},

@@ -51,8 +51,12 @@ template <typename T, size_t MR, size_t NV, bool FETCH>
         for (size_t v = 0; v < NV; ++v)
             acc[i][v] = accumulate ? S::load(t + i * ldt + v * W) : S::zero();
     const auto fetch = [](const T *row) __attribute__((always_inline, target(TARGET_ISA))) {
+        // As many lines as the tile is wide, from one line behind it on.
+        constexpr size_t WIDTH = roundUp(MR * sizeof(T), CACHE_LINE);
         if constexpr (FETCH)
-            _mm_prefetch(reinterpret_cast<const char *>(row) + WIDE_AHEAD_BYTES, _MM_HINT_T1);
+#pragma GCC unroll 4
+            for (size_t l = 0; l < WIDTH; l += CACHE_LINE)
+                _mm_prefetch(reinterpret_cast<const char *>(row) + WIDTH + CACHE_LINE + l, _MM_HINT_T1);
     };
     for (; kc >= 2; kc -= 2, b += 2 * ldb, packedA += 2 * NV * W) {
         fetch(b);
@@ -112,10 +116,18 @@ template <typename T, size_t LAST>
 void wideKernel(size_t kc, size_t nc, size_t m, const T *b, size_t ldb, const T *packedA, T *t, bool accumulate,
                 T *termsOfB) {
     constexpr size_t W = Simd<T>::W, NV = WIDE_NV<T>, NR = NV * W;
-    const size_t tiles = divUp(nc, WIDE_MR<T>);
-    const EvenCut heights(nc, tiles);
+    size_t j = 0;
+    // For few vectors, tiles with 24 sums, for the reasons given in fp_tall_avx512.hpp. The
+    // compiler manages these: the elements of B are next to each other.
+    if constexpr (std::is_floating_point_v<T> && LAST <= 3)
+        if (m == LAST * W)
+            for (constexpr size_t TALL = 24 / LAST; j + TALL <= nc; j += TALL)
+                wideTile<T, TALL, LAST, true>(kc, b + j, ldb, packedA, t + j * m, m, accumulate);
+
+    const size_t tiles = divUp(nc - j, WIDE_MR<T>);
+    const EvenCut heights(nc - j, tiles);
     size_t haveTerms = 0;
-    for (size_t r = 0, j = 0; r < tiles; ++r) {
+    for (size_t r = 0; r < tiles; ++r) {
         const size_t mr = heights[r];
         // Just before their columns are used, because this loads them into L1.
         if constexpr (std::is_integral_v<T>)

@@ -103,7 +103,12 @@ def table(name, size):
             # Squared, too: rather a small loss everywhere than sometimes a large one.
             lost = math.log(time / min(times.values()))
             loss[group(size, shape)][letter] += lost + 2 * lost**2
-    best = {g: min(l, key=l.get) for g, l in loss.items()}
+    # Neighbouring groups of rows count a little. That halves the number of bad choices,
+    # which come from groups with few shapes.
+    best = {}
+    for kind, s, r in list(loss):
+        near = [(loss[kind, s, q], 1.0 if q == r else 0.1) for q in (r - 1, r, r + 1) if (kind, s, q) in loss]
+        best[kind, s, r] = min(DRIVERS, key=lambda letter: sum(weight * l[letter] for l, weight in near))
     words = [["".join(best.get((kind, s, r), "p") for r in range(len(ROWS))) for s in range(4)] for kind in range(3)]
     reached = [min(times.values()) / times[best[group(size, s)]] for s, times in timed.items()]
     print(f"{name}: {len(shapes)} shapes, {geomean(reached):.3f} of the fastest driver, {min(reached):.2f} at worst", file=sys.stderr)
