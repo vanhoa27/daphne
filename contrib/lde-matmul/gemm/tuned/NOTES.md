@@ -499,6 +499,21 @@ shared rows 482 (int32 1019x4917x49).
 The guard pages found a bug that only this could trigger: the list of prefetches kept its first
 size, which was always the largest as long as all threads started at the first block.
 
+## Hyperthreads
+
+Without OMP_NUM_THREADS, OpenMP starts 48 threads on the 24 cores of this machine, and two of
+them compete for the multipliers and the L2 of each core. So `cores.hpp` counts the cores that
+the calling thread may use, and a product takes no more threads than that.
+
+| default number of threads, ms | 1000 | 2048 | 4096 |
+|---|---|---|---|
+| float | 0.75 -> 0.70 | 9.2 -> 6.4 | 52 -> 48 |
+| double | 2.9 -> 1.7 | 14.9 -> 14.5 | 176 -> 112 |
+| int64 | 4.8 -> 4.1 | 39.6 -> 33.0 | 298 -> 261 |
+
+The judge sets the number of threads and never sees this. The first product with threads takes
+0.6 ms longer, for asking the system which hyperthreads belong together.
+
 ## First calls
 
 Until noon of Dec 25 I only measured repeated calls. A first call on 24 threads took 25 to 40

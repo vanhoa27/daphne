@@ -34,6 +34,8 @@ seed=$RANDOM
 pids=()
 shards=(40 200 900 40-tight 120-tight 80-threads 50-depths 300-shared 80-copies)
 sharing=(GEMM_ALONE=0 GEMM_SHAREFROM=0 GEMM_CHUNKWORK=1)
+# As many threads as fuzz asks for, although each shard only gets two cores.
+export GEMM_CORES=48
 for isa in avx512 avx2; do
     [[ $isa == avx512 ]] && drivers=(40-1 60-2 60-3 60-4 60-5) || drivers=()
     for shard in "${shards[@]}" "${drivers[@]}"; do

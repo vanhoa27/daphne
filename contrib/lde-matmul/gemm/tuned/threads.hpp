@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "cores.hpp"
 #include "memory.hpp"
 #include "problem.hpp"
 #include "tuning.hpp"
@@ -141,7 +142,7 @@ template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, siz
     };
     static thread_local Choice last{0, 0, 0, 0, {1, 1}};
     if (last.most != most || last.M != M || last.N != N || last.K != K)
-        last = {most, M, N, K, estimateGrid<T>(most, M, N, K)};
+        last = {most, M, N, K, estimateGrid<T>(most > 1 ? std::min(most, coresAvailable()) : 1, M, N, K)};
     return last.grid;
 }
 
