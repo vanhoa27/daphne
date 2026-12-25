@@ -223,7 +223,16 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
         };
         forEachPart([&](size_t t, size_t depth, size_t i0, size_t i1, size_t j0, size_t j1) {
             probe(int(t), false);
-            if (grid.depths == 1)
+            // An upper bound only, the result is wrong: what if C were private?
+            static const size_t PRIVATE = explore("GEMM_PRIVATE", 0);
+            if (PRIVATE) {
+                static thread_local Scratch own;
+                Problem<T> part = shared;
+                part.M = i1 - i0, part.N = j1 - j0, part.A = pr.a(i0, 0), part.B = pr.b(0, j0);
+                part.ldc = skip;
+                part.C = own.get<T>(part.M * skip);
+                tile(part, 0, part.M, 0, part.N);
+            } else if (grid.depths == 1)
                 tile(shared, i0, i1, j0, j1);
             else {
                 Problem<T> part = shared;

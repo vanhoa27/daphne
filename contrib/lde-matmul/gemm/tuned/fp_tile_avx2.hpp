@@ -21,7 +21,7 @@ template <typename T, size_t MR, size_t NV>
 // C[MR x NV vectors] = A[MR x kc] * B[kc x NV vectors], or += if accumulate is
 // set. A is stored by rows or columns, B is a packed panel. Fetches kc / 2 lines
 // of ahead.
-template <typename T, size_t MR, size_t NV, bool BY_COLUMNS>
+template <typename T, size_t MR, size_t NV, bool BY_COLUMNS, int ORDER = 0>
 [[gnu::always_inline]] inline void fpTile(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc, typename Simd<T>::Mask last,
               bool accumulate, Lines ahead) {
     using S = Simd<T>;
