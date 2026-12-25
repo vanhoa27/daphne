@@ -15,7 +15,7 @@
 
 namespace gemm_tuned::avx2 {
 
-constexpr size_t FP_MR = 6, FP_NV = 2;
+constexpr size_t FP_MR = 6, FP_NV = 2, FP_TALL_NV = 0;
 constexpr size_t FP_L2_BYTES = 256 << 10, FP_KC = 256;
 
 // Rows of B the kernels for few rows hold in registers, and how far ahead of

@@ -32,7 +32,7 @@ class EvenCut {
 
   public:
     constexpr EvenCut(size_t n, size_t parts)
-        : smaller(parts == 1 ? n : divide(n, parts)), firstLarger(parts - (n - smaller * parts)) {}
+        : smaller(parts <= 1 ? n : divide(n, parts)), firstLarger(parts - (n - smaller * parts)) {}
     constexpr size_t operator[](size_t part) const { return smaller + (part >= firstLarger); }
 };
 

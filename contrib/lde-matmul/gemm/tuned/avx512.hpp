@@ -22,6 +22,8 @@
 namespace gemm_tuned::avx512 {
 
 constexpr size_t FP_MR = 6, FP_NV = 4;
+// Up to so many vectors of columns, float tiles are taller, see fp_tall_avx512.hpp.
+constexpr size_t FP_TALL_NV = 3;
 constexpr size_t FP_L2_BYTES = 640 << 10, FP_KC = 384;
 
 // Rows of B the kernels for few rows hold in registers, and how far ahead of
@@ -49,6 +51,8 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 #include "wide.hpp"
 
 #include "fp_tile_avx512.hpp"
+
+#include "fp_tall_avx512.hpp"
 
 #include "blocked_fp.hpp"
 

@@ -84,8 +84,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     const bool useful = pr.bytes(M, N) > CACHED;
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
-        const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
-        const EvenCut heights(mc, rowPanels);
+        const size_t mc = std::min(mcMax, i1 - ic);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
             const T *a = pr.a(ic, p0);
@@ -97,16 +96,26 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                 a = rows;
             }
             for (size_t jc = j0; jc < j1; jc += ncMax) {
-                const size_t nc = std::min(ncMax, j1 - jc);
+                const size_t nc = std::min(ncMax, j1 - jc), vectors = divUp(nc, W);
                 packBlock(pr, p0, kc, jc, nc, NV, packedB);
-                // Six rows by columns are in one line, or in the next one, which the
-                // rows before have fetched already.
-                const RowsAhead::Part nextOfA = byColumns ? RowsAhead::Part{lda * sizeof(T), kc, 1}
-                                                          : RowsAhead::Part{lda * sizeof(T), std::min(mc, MR), kc * sizeof(T)};
-                ahead.plan(useful, divUp(nc, NR), kc / 2, nextOfA,
-                           {pr.ldc * sizeof(T), std::min(mc, MR), nc * sizeof(T)});
+                // First the tall tiles, if C is so narrow, then the usual ones.
+                const size_t tall = vectors <= FP_TALL_NV && !byColumns ? 24 / vectors : 0;
+                const size_t tallTiles = tall ? divide(mc, tall) : 0, rest = mc - tallTiles * tall;
+                const size_t rowPanels = tallTiles + divUp(rest, MR);
+                const EvenCut heights(rest, rowPanels - tallTiles);
+
+                // Of six rows by columns, only the line of the last one: the others are in the
+                // same, or the rows before have fetched it. A tall tile has too many rows
+                // to fetch, but the hardware follows them after a start.
+                const size_t height = tallTiles ? tall : std::min(mc, MR), rowOfA = kc * sizeof(T);
+                const RowsAhead::Part nextOfA{lda * sizeof(T), byColumns ? kc : height,
+                                              byColumns   ? 1
+                                              : tallTiles ? std::min(rowOfA, 3 * CACHE_LINE)
+                                                          : rowOfA};
+                ahead.plan(useful, divUp(nc, NR), kc / 2, nextOfA, {pr.ldc * sizeof(T), height, nc * sizeof(T)});
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = heights[r];
+                    const bool isTall = r < tallTiles;
+                    const size_t mr = isTall ? tall : heights[r - tallTiles];
                     const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
                     if (!lastPanel) {
                         // Always the same number of rows, or it takes a new plan.
@@ -118,10 +127,19 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                         ahead.next(copyA ? a : pr.a(ic, p0 + kcMax), pr.c(ic, j0));
                     else
                         ahead.next(a, pr.c(ic, jc));
-                    const auto &kernels = byColumns ? FpKernels<T, true>::table : FpKernels<T, false>::table;
-                    kernels[mr - 1](kc, nc, byColumns ? a + i : a + i * lda, lda, packedB, pr.c(ic + i, jc), pr.ldc,
-                                    p0 != 0, ahead);
+                    const T *rows = byColumns ? a + i : a + i * lda;
+                    T *c = pr.c(ic + i, jc);
                     i += mr;
+                    if constexpr (FP_TALL_NV > 0)
+                        if (isTall) {
+                            const auto last = S::firstLanes(nc - (vectors - 1) * W);
+                            withConstant<FP_TALL_NV>(vectors, [&]<size_t V>(Constant<V>) __attribute__((target(TARGET_ISA))) {
+                                fpTallTile<T, V>(kc, rows, lda, packedB, c, pr.ldc, last, p0 != 0, ahead.take());
+                            });
+                            continue;
+                        }
+                    const auto &kernels = byColumns ? FpKernels<T, true>::table : FpKernels<T, false>::table;
+                    kernels[mr - 1](kc, nc, rows, lda, packedB, c, pr.ldc, p0 != 0, ahead);
                 }
             }
         }
