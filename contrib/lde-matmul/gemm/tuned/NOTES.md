@@ -57,6 +57,12 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 1c37e32d | 5.319 | | | int8 for full-range values, int64 loop |
 | 3744e38a | 5.355 full | 6.898 | 1.692 | float tile in assembly, B in place for few rows. **best/03** |
 | 712a63cd | 5.427 full | 6.920 | 1.711 | dot products for few columns, integers in place for few rows. **best/04**, but int32 NN is 17% too slow from 200 rows on, fixed right after |
+| b6517374 | 5.384 full | 6.912 | 1.691 | cheaper copies of transposed operands, number of threads by estimate |
+| a4ede57e | 5.402 full | 7.083 | 1.681 | even prefetches, table of drivers, small and flat products. **best/05** |
+
+The last two one-core scores suffer from a lower clock. Counted in cycles, best/05 is
+3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
+int8 0.8%, int64 0.1%. What it gains most are shapes the judge does not have.
 
 Since 18:00 on Dec 24 the AVX2 path only has to be correct (Van Hoa), so its
 score is not tuned.
@@ -103,8 +109,8 @@ score is not tuned.
 - **The float tile in assembly** (`fp_tile_avx512.hpp`): the compiler copies sums
   between registers on the ports that the multiply-adds need. The kernel alone
   went from 28.1 to 29.5 p/c (float) and from 13.8 to 14.3 (double).
-- **B read in place for 10 to 100 rows of floats** (`wide_fp.hpp`), see "Few rows"
-  below. Up to 80% faster than packing.
+- **B read in place for 10 to 100 rows** (`wide.hpp`), see "Few rows" below. Up to 80%
+  faster than packing for floats, up to 25% for integers.
 - **No prefetch lists when all operands fit L2**: +31% at 32, +14% at 64 (float).
 
 - **Computing the transposed product.** C = AB is C^T = B^T A^T, which turns TT
@@ -124,6 +130,33 @@ score is not tuned.
 - **One kernel call per row of tiles**, not per tile: 2-7% for 64 inner indices.
 - **int8 checks the range of A per tile**, not per block in a pass of its own:
   +8.5% at 2048x64x2048.
+
+- **Prefetches at an even pace** (`RowsAhead`). The next rows of A and C were fetched
+  during the first two of seven tiles, which kept 11 of the 12 L1 fill buffers busy.
+  Spread over all seven, the kernel is 5% faster at 3000 (float). It must cost nothing:
+  a list of addresses with gaps, updated per row of tiles, took 3% of the time. Now the
+  list holds offsets and only two base pointers move. 24 cores, 4096: float 2658 -> 2863
+  G/s, double 1265 -> 1352.
+- **A direct driver for small products and few rows** (`direct.hpp`) that prepares
+  nothing: 1.4 to 1.7 times as fast on average for sides up to 300, 2 to 3 times below
+  16. See "Small products".
+- **Dot products** for a narrow C, and for small shapes if B is transposed
+  (`few_columns.hpp`). 1500x1x1500: int32 0.5 -> 1.9 p/c, int8 1.8 -> 6.7.
+- **Streaming flat products** in one pass over C, 16 to 24 rows at a time: int32
+  3000x3000x4 1.9 -> 3.6 p/c, 1000x1000x8 6.4 -> 9.3. Before, the driver took all rows
+  at once, and the hardware prefetcher follows only 32.
+- **A table of the fastest driver**, see "Choosing a driver".
+- **The number of threads by estimated time**, not one per 250000 products: n = 80 to 160
+  gains 1.2 to 2.2 times with 24 threads allowed.
+- **Deeper blocks of B if it is narrow**: 64x64x2000 int8 43.9 -> 48.0, int32 9.5 -> 10.5.
+- **Transposed operands are copied 16 rows at a time**, with prefetches. A whole panel at
+  once were more streams than the prefetcher follows. float TT +5 to 9%.
+- **A transposed A is read in place** for up to 48 inner indices or few columns: +12 to
+  22% up to 64. For more, see explore/11.
+- **int8 depths that are not a multiple of 4**: a memcpy of variable length is a call, and
+  the compiler saved all sums around it. 257: 45.3 -> 49.3, 64x64x67: 28.0 -> 34.4.
+- **Fewer divisions**. A 64-bit division takes 40 cycles, and there was one per row of
+  tiles: 8% of the time at 32 (float).
 
 ## What did not work
 
@@ -157,6 +190,18 @@ score is not tuned.
 - Prefetching packed B into L1 gained nothing in the compiled float kernel. In the
   assembly one it is worth 1 to 2%.
 - Streaming stores: 2 bytes per cycle at every size, slower than normal stores.
+- The whole integer tile in assembly (explore/08): +0.6%, so the start and end of a tile
+  are not where the time goes.
+- Forming Strassen's sums of B in between, with the kernel fetching them (explore/09). A
+  line that the kernel prefetches costs it about 10 cycles, waiting for it later 14.
+  Hiding the traffic hardly helps, only less traffic would.
+- Copying the rows of A for each float tile (explore/10), against conflicts at 2048: a
+  tile has six rows, and L1 has eight ways.
+- Reading a transposed A in place at any size (explore/11): 4 to 10% slower. Each step is
+  on another page, and the first TLB has 64 entries.
+- Prefetching only every second or third line and leaving the rest to the hardware. The
+  L2 streamer leaves gaps, and the pair prefetcher ignores software prefetches.
+- An even pace of prefetches for the integer kernels: they load too little to care.
 
 ## The two speeds of int64
 
@@ -198,12 +243,59 @@ prefetcher of L2 does not use them, but follows only 32 streams, each within one
 page. Reading along long rows suits it, blocks of 100 short rows do not.
 
 What works is to compute C^T = B^T A^T with 32 rows of B at a time, in place, moving
-along the rows (`wide_fp.hpp`). 24 rows are as good, 48 much worse. If the rows are a
+along the rows (`wide.hpp`). 24 rows are as good, 48 much worse. If the rows are a
 multiple of 4 KiB apart they share an L1 set, and most of the gain is lost.
 
 What does not: prefetching whole blocks ahead (explore/01), B in place with a deep
 block (02), panels in L1 (03), computing while packing (05), copying the next strip
 inside the kernel (07), and copying strips to L1 just before use.
+
+## Small products
+
+16 x 16 x 16 took 950 cycles for float, where the multiply-adds take 128. Now it takes
+330. What the time went into, and what helped:
+
+- Copying and packing. The direct driver leaves both out.
+- Divisions, see above.
+- `Problem` passed by value: 60 cycles per call. The fields are written one by one and
+  read back as a vector, so store forwarding fails.
+- A 1 x 1 x 1 product needs 114 cycles now, 296 before.
+
+Depth of blocks: the columns of B that one tile uses have to stay in L1 for the next
+rows of tiles, 100 inner indices of 192 bytes. At 200 without blocks the direct kernel
+reaches 0.77 of the packed one, with blocks 0.95.
+
+## Choosing a driver
+
+Five drivers compute a tile (`enum Driver` in choose.hpp). For few rows no simple rule was
+good. What decides is where B comes from, whether its rows are long enough for the
+hardware prefetcher, whether they collide in L1, and whether the rows of C fill whole
+vectors. `fastest.hpp` is a table for that, measured on 4000 random shapes per type.
+
+| up to 128 rows, speed relative to the fastest driver | float | double | int32 | int64 |
+|---|---|---|---|---|
+| rules before | 0.949 | 0.957 | 0.957 | 0.967 |
+| table | 0.983 | 0.982 | 0.990 | 0.992 |
+
+What I learned about measuring:
+
+- Compare on **random shapes**. A table from a grid of round numbers lost 2% for double
+  on random ones: 22 or 44 inner indices suit a driver that 23 do not.
+- Compare the **whole thing with the version before**, not only drivers with each other.
+  The 60 cycles above were invisible in the second kind of comparison.
+- Drivers that read operands in place vary by 5 to 7% between two processes, with the
+  physical pages they get. Single pairs of runs mean nothing there.
+- The judge measures wall time. Two runs of the same code differ by up to 15% in a case
+  when others use the machine, because the clock changes. Cycles do not.
+
+## Memory traffic on 24 threads
+
+All operands are on node 0, whose memory delivers about 68 GB/s to 24 threads. Floats move
+64 GB/s. Uncore counters for double at 4096: 4.3 GB read and 2.9 GB written per call, but C
+accounts for only 1.5 GB of the writes. The rest should be the directory in memory: a line
+that the other socket reads costs a write as well. If many threads share the rows of A,
+they find them in L3: 2.2 GB read with one row of 24 threads. The grid of threads takes
+that into account, but speed hardly depends on it, 0 to 4%.
 
 ## Threads and the clock
 
@@ -213,6 +305,13 @@ waking cores start at a low clock and take some 10 ms to raise it. gemm_bench
 checks the result with one thread between the runs, so the judge's times at 4096
 and 8192 include that. The kernel cannot change it. `bench --cold` and `threads ...
 cold` in explore/ imitate it.
+
+## Bugs found on the way
+
+- Inside another parallel region OpenMP grants one thread, and the tiles of all others
+  were left out. Wrong from the first version on, the fuzzer had not tried it.
+- best/04 read B in place for int32 at any height, 17% too slow. I had compared up to 100
+  rows only. Since then, explore/regress.sh runs before every commit.
 
 ## Open questions
 
