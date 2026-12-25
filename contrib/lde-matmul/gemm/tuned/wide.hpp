@@ -36,12 +36,33 @@ template <typename T, size_t MR, size_t NV>
     }
 }
 
+#ifndef WCOPYAHEAD
+#define WCOPYAHEAD 64
+#endif
+// Columns of B that the tile copies next to each other meanwhile.
+constexpr size_t NEAR_STEP = 192;
+template <typename T> struct NextStrip {
+    const T *b;
+    size_t ldb;
+    T *near;
+    typename Simd<T>::Mask last;
+    template <size_t VECTORS> [[gnu::always_inline]] void copyRow() {
+        using S = Simd<T>;
+#pragma GCC unroll 4
+        for (size_t v = 0; v + 1 < VECTORS; ++v)
+            S::store(near + v * S::W, S::load(b + v * S::W));
+        S::store(near + (VECTORS - 1) * S::W, S::load(b + (VECTORS - 1) * S::W, last));
+        b += ldb;
+        near += NEAR_STEP / sizeof(T);
+    }
+};
+
 // T[MR x NV vectors] += B[kc x MR]^T * A^T[kc x NV vectors], or = if accumulate is
 // not set. Rows of B are ldb apart. FETCH: prefetch along all of them.
-template <typename T, size_t MR, size_t NV, bool FETCH>
+template <typename T, size_t MR, size_t NV, bool FETCH, size_t COPY = 0>
     requires std::is_floating_point_v<T>
 [[gnu::always_inline]] inline void wideTile(size_t kc, const T *b, size_t ldb, const T *packedA, T *t, size_t ldt,
-                                            bool accumulate) {
+                                            bool accumulate, NextStrip<T> next = {}) {
     using S = Simd<T>;
     constexpr size_t W = S::W;
     typename S::V acc[MR][NV];
@@ -50,10 +71,15 @@ template <typename T, size_t MR, size_t NV, bool FETCH>
 #pragma GCC unroll 8
         for (size_t v = 0; v < NV; ++v)
             acc[i][v] = accumulate ? S::load(t + i * ldt + v * W) : S::zero();
-    const auto fetch = [](const T *row) __attribute__((always_inline, target(TARGET_ISA))) {
+    const auto fetch = [&](const T *row) __attribute__((always_inline, target(TARGET_ISA))) {
         // As many lines as the tile is wide, from one line behind it on.
         constexpr size_t WIDTH = roundUp(MR * sizeof(T), CACHE_LINE);
-        if constexpr (FETCH)
+        if constexpr (FETCH && COPY > 0) {
+#pragma GCC unroll 4
+            for (size_t l = 0; l < WIDTH; l += CACHE_LINE)
+                _mm_prefetch(reinterpret_cast<const char *>(next.b) + WCOPYAHEAD + CACHE_LINE + l, _MM_HINT_T1);
+            next.template copyRow<COPY>();
+        } else if constexpr (FETCH)
 #pragma GCC unroll 4
             for (size_t l = 0; l < WIDTH; l += CACHE_LINE)
                 _mm_prefetch(reinterpret_cast<const char *>(row) + WIDTH + CACHE_LINE + l, _MM_HINT_T1);
@@ -106,6 +132,9 @@ template <typename T>
     S::store(terms, sum, mask);
 }
 
+#ifndef WCOPYAHEAD
+#define WCOPYAHEAD 64
+#endif
 template <typename T> constexpr size_t WIDE_MR = std::is_floating_point_v<T> ? FP_MR : INT_MR;
 template <typename T> constexpr size_t WIDE_NV = std::is_floating_point_v<T> ? FP_NV : INT_NV;
 
@@ -116,13 +145,28 @@ template <typename T, size_t LAST>
 void wideKernel(size_t kc, size_t nc, size_t m, const T *b, size_t ldb, const T *packedA, T *t, bool accumulate,
                 T *termsOfB) {
     constexpr size_t W = Simd<T>::W, NV = WIDE_NV<T>, NR = NV * W;
+    static const size_t NEAR = explore("GEMM_NEAR", 0);
+    const bool collide = std::is_floating_point_v<T> && (NEAR == 2 || (NEAR && kc <= 48 && ldb * sizeof(T) % 1024 == 0));
+    alignas(64) T near[2][48 * NEAR_STEP / sizeof(T)];
+    bool other = false;
+    const T *from = b;
+    size_t fromStep = ldb;
     size_t j = 0;
     // For few vectors, tiles with 24 sums, for the reasons given in fp_tall_avx512.hpp. The
     // compiler manages these: the elements of B are next to each other.
     if constexpr (std::is_floating_point_v<T> && LAST <= 3)
         if (m == LAST * W)
-            for (constexpr size_t TALL = 24 / LAST; j + TALL <= nc; j += TALL)
-                wideTile<T, TALL, LAST, true>(kc, b + j, ldb, packedA, t + j * m, m, accumulate);
+            for (constexpr size_t TALL = 24 / LAST; j + TALL <= nc; j += TALL) {
+                constexpr size_t VECTORS = divUp(TALL, W);
+                if (collide && j + 2 * TALL <= nc) {
+                    wideTile<T, TALL, LAST, true, VECTORS>(kc, from, fromStep, packedA, t + j * m, m, accumulate,
+                        {b + j + TALL, ldb, near[other], Simd<T>::firstLanes(TALL - (VECTORS - 1) * W)});
+                    from = near[other], fromStep = NEAR_STEP / sizeof(T), other = !other;
+                } else {
+                    wideTile<T, TALL, LAST, true>(kc, from, fromStep, packedA, t + j * m, m, accumulate);
+                    from = b + j + TALL, fromStep = ldb;
+                }
+            }
 
     const size_t tiles = divUp(nc - j, WIDE_MR<T>);
     const EvenCut heights(nc - j, tiles);
@@ -137,6 +181,20 @@ void wideKernel(size_t kc, size_t nc, size_t m, const T *b, size_t ldb, const T 
         withConstant<WIDE_MR<T>>(mr, [&]<size_t MR>(Constant<MR>) __attribute__((always_inline, target(TARGET_ISA))) {
             const T *x = b + j;
             T *out = t + j * m;
+            if constexpr (std::is_floating_point_v<T>)
+                if (collide) {
+                    const T *y = from; const size_t step = fromStep;
+                    const size_t after = std::min<size_t>(6, nc - j - MR);
+                    const NextStrip<T> next = {b + j + (after ? MR : 0), ldb, near[other], Simd<T>::firstLanes(after ? after : MR)};
+                    from = near[other], fromStep = NEAR_STEP / sizeof(T), other = !other;
+                    if (m <= NR)
+                        return wideTile<T, MR, LAST, true, 1>(kc, y, step, packedA, out, m, accumulate, next);
+                    wideTile<T, MR, NV, true, 1>(kc, y, step, packedA, out, m, accumulate, next);
+                    size_t i = NR;
+                    for (; i + NR < m; i += NR)
+                        wideTile<T, MR, NV, false>(kc, y, step, packedA + i * kc, out + i, m, accumulate);
+                    return wideTile<T, MR, LAST, false>(kc, y, step, packedA + i * kc, out + i, m, accumulate);
+                }
             if (m <= NR)
                 return wideTile<T, MR, LAST, true>(kc, x, ldb, packedA, out, m, accumulate);
             wideTile<T, MR, NV, true>(kc, x, ldb, packedA, out, m, accumulate);
