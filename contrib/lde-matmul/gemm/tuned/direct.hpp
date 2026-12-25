@@ -120,8 +120,8 @@ template <typename T> void direct(const Problem<T> &pr, size_t i0, size_t i1, si
     const EvenCut widths(vectors, across), heights(M, down);
     // B is read once per row of tiles. So the columns of one tile are computed for
     // all rows, and only so deep that these rows of B stay in L1.
-    static const size_t KC = explore("GEMM_DKC", 64), KC2 = explore("GEMM_DKC2", 100);
-    const size_t kcMax = down == 1 ? pr.K : evenPart(pr.K, down == 2 ? KC2 : KC);
+    static const size_t KC = explore("GEMM_DKC", 100);
+    const size_t kcMax = down == 1 ? pr.K : evenPart(pr.K, KC);
     for (size_t w = 0, j = 0; w < across; ++w) {
         const size_t nv = widths[w], cols = std::min(N - j, nv * W);
         const auto last = S::firstLanes(cols - (nv - 1) * W);

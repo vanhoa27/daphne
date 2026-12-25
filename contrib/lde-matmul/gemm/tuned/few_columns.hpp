@@ -270,9 +270,21 @@ struct DotScratch {
     Scratch b;
 };
 
+// A single column of B whose elements are next to each other. It could as well be the
+// row of a transposed B, and is packed as fast.
+template <typename T> bool contiguousColumn(const Problem<T> &pr, size_t N) {
+    return N == 1 && !pr.transB && pr.ldb == 1;
+}
+
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread. A must
 // not be transposed.
 template <typename T> void fewColumns(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+    if (contiguousColumn(pr, j1 - j0)) {
+        Problem<T> asRow = pr;
+        asRow.transB = true;
+        asRow.ldb = pr.K;
+        return fewColumns(asRow, i0, i1, j0, j1);
+    }
     constexpr bool BYTES = sizeof(T) == 1;
     constexpr size_t W = 64 / sizeof(T);
     static thread_local DotScratch scratch;
@@ -295,12 +307,13 @@ template <typename T> void fewColumns(const Problem<T> &pr, size_t i0, size_t i1
         }
         const size_t tiles = divUp(i1 - i0, mrMax);
         const EvenCut heights(i1 - i0, tiles);
-        for (size_t r = 0, i = i0; r < tiles; ++r) {
-            const size_t mr = heights[r];
-            for (size_t g = 0; g < groups; ++g)
+        // A tile loads more of B than of A, so a group of columns stays in L1.
+        for (size_t g = 0; g < groups; ++g)
+            for (size_t r = 0, i = i0; r < tiles; ++r) {
+                const size_t mr = heights[r];
                 DotKernels<T>::table[columnOf(g + 1) - columnOf(g) - 1][mr - 1](
                     kc, pr.a(i, p0), pr.lda, packedOf(g), pr.c(i, j0 + columnOf(g)), pr.ldc, p0 != 0);
-            i += mr;
-        }
+                i += mr;
+            }
     }
 }
