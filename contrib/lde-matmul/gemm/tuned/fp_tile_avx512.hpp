@@ -12,7 +12,7 @@ constexpr size_t FP_AHEAD_BYTES = 1024;
 // in the last vector of C. Fetches kc / 2 lines of ahead.
 //
 // Registers: from 0 on the sums, 24 to 27 a row of B, 28 an element of A.
-template <typename T, size_t MR, size_t NV, bool BY_COLUMNS, int ORDER = 0>
+template <typename T, size_t MR, size_t NV, bool BY_COLUMNS>
 [[gnu::always_inline]] inline void fpTile(size_t kc, const T *a, size_t lda, const T *b, T *c, size_t ldc,
                                           typename Simd<T>::Mask last, bool accumulate, Lines ahead) {
     static_assert(MR <= 6 && NV <= 4);
@@ -99,19 +99,14 @@ template <typename T, size_t MR, size_t NV, bool BY_COLUMNS, int ORDER = 0>
         .macro FOR_SUMS what
             .set i, 0
             .rept %c[mr]
-                .set q, 0
+                .set v, 0
                 .rept %c[nv]
-                    .if %c[order] == 1
-                        .set v, %c[nv] - 1 - q
-                    .else
-                        .set v, q
-                    .endif
                     .if v == %c[nv] - 1
                         FOR_ROW \what, %%(i), %%(v * 64), <%[c]>, <%[c3]>, <%[ldc]>, %%(i * %c[nv] + v), <%{%[last]%}>
                     .else
                         FOR_ROW \what, %%(i), %%(v * 64), <%[c]>, <%[c3]>, <%[ldc]>, %%(i * %c[nv] + v), <>
                     .endif
-                    .set q, q + 1
+                    .set v, v + 1
                 .endr
                 .set i, i + 1
             .endr
@@ -163,7 +158,7 @@ template <typename T, size_t MR, size_t NV, bool BY_COLUMNS, int ORDER = 0>
                    [line] "=&r"(line)
                  : [kc] "r"(kc), [base] "r"(ahead.base), [lda] "r"(lda * sizeof(T)), [c] "r"(c), [c3] "r"(c3), [ldc] "r"(ldc * sizeof(T)),
                    [accumulate] "r"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)),
-                   [by_columns] "i"(int(BY_COLUMNS)), [order] "i"(ORDER),
+                   [by_columns] "i"(int(BY_COLUMNS)),
                    [distance] "i"(FP_AHEAD_BYTES)
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",

@@ -1,6 +1,3 @@
-#ifndef DORDER
-#define DORDER 0
-#endif
 // Tiles of the float kernel that read both operands in place. Included by avx512.hpp
 // inside its namespace and target region.
 //
@@ -154,23 +151,14 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
             mov %[c], %[a9]
             .set i, 0
             .rept %c[mr]
-                .set q, 0
+                .set v, 0
                 .rept %c[nv]
-                    .if %c[order] == 1
-                        .set v, %c[nv] - 1 - q
-                    .elseif %c[order] == 2 && q %% 2
-                        .set v, %c[nv] - 1 - q / 2
-                    .elseif %c[order] == 2
-                        .set v, q / 2
-                    .else
-                        .set v, q
-                    .endif
                     .if v == %c[nv] - 1
                         \what %%(v * 64), %%(i * %c[nv] + v), <%{%[last]%}>
                     .else
                         \what %%(v * 64), %%(i * %c[nv] + v), <>
                     .endif
-                    .set q, q + 1
+                    .set v, v + 1
                 .endr
                 add %[skip_c], %[a9]
                 .set i, i + 1
@@ -218,7 +206,7 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
                  : [skip] "r"(skip), [skip3] "r"(3 * skip), [skip5] "r"(5 * skip), [skip7] "r"(7 * skip),
                    [ldb] "r"(ldb * sizeof(T)), [left] "m"(left), [c] "m"(c), [skip_c] "rm"(ldc * sizeof(T)),
                    [accumulate] "m"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)),
-                   [by_columns] "i"(int(BY_COLUMNS)), [order] "i"(DORDER)
+                   [by_columns] "i"(int(BY_COLUMNS))
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
                    "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28");

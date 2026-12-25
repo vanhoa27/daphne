@@ -31,23 +31,6 @@ void fpKernel(size_t kc, size_t first, size_t nc, const T *a, size_t lda, const 
         c += first;
         nc -= first;
     }
-    static const size_t INWARDS = explore("GEMM_INWARDS", 0);
-    if (INWARDS) {
-        const size_t tiles = divUp(nc, NR), left = tiles / 2;
-        for (size_t x = 0; x < tiles; ++x) {
-            const bool down = x >= left;
-            const size_t t = down ? tiles - 1 - (x - left) : x, j = t * NR;
-            const size_t vectors = std::min(FP_NV, divUp(nc - j, W));
-            const auto last = S::firstLanes(std::min(NR, nc - j) - (vectors - 1) * W);
-            withConstant<FP_NV>(vectors, [&]<size_t NV>(Constant<NV>) __attribute__((target(TARGET_ISA))) {
-                if (down)
-                    fpTile<T, MR, NV, BY_COLUMNS, 1>(kc, a, lda, packedB + j * kc, c + j, ldc, last, accumulate, ahead.take());
-                else
-                    fpTile<T, MR, NV, BY_COLUMNS, 0>(kc, a, lda, packedB + j * kc, c + j, ldc, last, accumulate, ahead.take());
-            });
-        }
-        return;
-    }
     size_t j = 0;
     for (; j + NR <= nc; j += NR)
         fpTile<T, MR, FP_NV, BY_COLUMNS>(kc, a, lda, packedB + j * kc, c + j, ldc, S::firstLanes(W), accumulate,

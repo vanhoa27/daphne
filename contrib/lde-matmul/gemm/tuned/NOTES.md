@@ -354,6 +354,8 @@ What I learned about measuring:
   the alignment of the operands (see above), and with the physical pages they get.
 - The judge measures wall time. Two runs of the same code differ by up to 15% in a case
   when others use the machine, because the clock changes. Cycles do not.
+- An idle core starts at 1 GHz and takes some 10 ms to reach 2.3. Short runs on 24 threads
+  measure that. In threadcounters.cpp, even one system call per counter kept the clock down.
 
 ## Memory traffic on 24 threads
 
@@ -367,9 +369,22 @@ that into account, but speed hardly depends on it, 0 to 4%.
 ## Threads
 
 The grid of threads (rows x columns x parts of the inner indices) comes from an estimate in
-`chooseGrid`: arithmetic, plus a cost per byte of A, B and C that a thread touches, plus a
-fixed cost per thread. The costs are fitted to forced grids on some 100 random shapes per
-type (explore/grids.py). It reaches 94 to 96% of the best grid.
+`estimateGrid`: arithmetic, plus a cost per byte of A, B and C that a thread touches, plus a
+fixed cost per thread. The costs are fitted to forced grids on some 230 shapes per type
+(explore/griddata.py, explore/grids.py). It reaches 92 to 99% of the best grid.
+
+**Threads that share rows of C steal lines from each other.** The hardware prefetcher runs
+up to 20 lines past the last column of a thread, into the columns of its neighbour. That
+one has to fetch its own lines back before it can write them, and these requests occupy the
+L1 fill buffers that the kernel needs. 200 x 200 x 200 float took 26 us with 3 x 8 threads,
+17 us with 24 x 1. The estimate has a cost per line for that now: +18% for float and +4 to
+12% for the others on random shapes of up to 5e8 products. If C were private to each thread,
+large cubes would still gain 7 to 12% (float), but I found no way to get there: other orders
+of the columns lose as many lines (explore/13), and asking for ownership early uses the same
+buffers.
+
+Cutting the columns at lines of C, so that no line belongs to two threads, gains 0 to 8%
+for floats. It is only done if no thread gets an additional vector, which would cost more.
 
 - Parts of the inner indices: with 40 random shapes on 24 threads, float +17%, double +18%,
   int8 +11%, int32 +9%, int64 +7%. Cubes do not use it.

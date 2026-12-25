@@ -17,13 +17,25 @@
 namespace gemm_tuned {
 
 // Columns are cut between whole vectors, and for int8 between whole tiles, which
-// always compute 64 columns. Cutting at cache-line borders of C instead, to rule
-// out false sharing, is slower: those are off by a few columns, and the extra
-// vector one thread gets is worth more than the shared lines.
+// always compute 64 columns.
 template <typename T> constexpr size_t COLUMN_UNIT = CACHE_LINE / sizeof(T);
 
-template <typename T> size_t columnCut(size_t N, size_t part, size_t parts) {
-    return std::min(N, divUp(N, COLUMN_UNIT<T>) * part / parts * COLUMN_UNIT<T>);
+// Where a part of the columns starts. All cuts are so many columns, less than a vector,
+// further to the left.
+template <typename T> size_t columnCut(size_t N, size_t part, size_t parts, size_t lead = 0) {
+    const size_t cut = divUp(N + lead, COLUMN_UNIT<T>) * part / parts * COLUMN_UNIT<T>;
+    return std::min(N, cut - std::min(cut, lead));
+}
+
+// How much further to the left the cuts have to be to separate threads at cache lines of
+// C, so that no two of them write to the same one. Zero if that would give a thread an
+// additional vector, which costs more.
+template <typename T> size_t leadToLines(const Problem<T> &pr, size_t parts) {
+    const size_t lead = reinterpret_cast<uintptr_t>(pr.C) % CACHE_LINE / sizeof(T);
+    // Then at least every other row starts like the first.
+    const bool rowsAlike = pr.ldc * sizeof(T) % (CACHE_LINE / 2) == 0;
+    const auto most = [&](size_t columns) { return divUp(divUp(columns, COLUMN_UNIT<T>), parts); };
+    return parts > 1 && rowsAlike && most(pr.N + lead) <= most(pr.N) ? lead : 0;
 }
 
 // How a product is divided among rows * cols * depths threads: C into tiles, and the
@@ -201,6 +213,7 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
         return tile(pr, 0, pr.M, 0, pr.N);
     Problem<T> shared = pr;
     shared.threads = threads;
+    const size_t lead = leadToLines(pr, grid.cols);
 
     // The copies of all tiles, one depth after the other.
     static thread_local Scratch scratch;
@@ -216,23 +229,15 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
             for (size_t t = omp_get_thread_num(); t < threads; t += omp_get_num_threads()) {
                 const size_t depth = t / tiles, r = t % tiles % grid.rows, c = t % tiles / grid.rows;
                 const size_t i0 = pr.M * r / grid.rows, i1 = pr.M * (r + 1) / grid.rows;
-                const size_t j0 = columnCut<T>(pr.N, c, grid.cols), j1 = columnCut<T>(pr.N, c + 1, grid.cols);
+                const size_t j0 = columnCut<T>(pr.N, c, grid.cols, lead);
+                const size_t j1 = columnCut<T>(pr.N, c + 1, grid.cols, lead);
                 if (i0 < i1 && j0 < j1)
                     work(t, depth, i0, i1, j0, j1);
             }
         };
         forEachPart([&](size_t t, size_t depth, size_t i0, size_t i1, size_t j0, size_t j1) {
             probe(int(t), false);
-            // An upper bound only, the result is wrong: what if C were private?
-            static const size_t PRIVATE = explore("GEMM_PRIVATE", 0);
-            if (PRIVATE) {
-                static thread_local Scratch own;
-                Problem<T> part = shared;
-                part.M = i1 - i0, part.N = j1 - j0, part.A = pr.a(i0, 0), part.B = pr.b(0, j0);
-                part.ldc = skip;
-                part.C = own.get<T>(part.M * skip);
-                tile(part, 0, part.M, 0, part.N);
-            } else if (grid.depths == 1)
+            if (grid.depths == 1)
                 tile(shared, i0, i1, j0, j1);
             else {
                 Problem<T> part = shared;
