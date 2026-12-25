@@ -412,11 +412,11 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     // With few rows, loading B takes a large part of the time. Then the next
     // block moves into L2 during the current one, and both have to fit.
     const bool few = i1 - i0 <= FEW;
-    const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
-    const size_t ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, few ? NCF : NC)), I8_NR);
+    const size_t mcMax = evenPart(i1 - i0, MC);
+    const size_t ncMax = roundUp(evenPart(j1 - j0, few ? NCF : NC), I8_NR);
     // A narrow B can be deeper, see winogradTile.
-    const size_t depth = few ? KCF * NCF / std::min(ncMax, NCF) : KC * NC / std::min(ncMax, NC);
-    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, depth)), 8);
+    const size_t depth = few ? divide(KCF * NCF, std::min(ncMax, NCF)) : divide(KC * NC, std::min(ncMax, NC));
+    const size_t kcMax = roundUp(evenPart(pr.K, depth), 8);
     uint8_t *packedB = scratch.b.get<uint8_t>(ncMax * kcMax), *flags = scratch.flags.get<uint8_t>(ncMax * kcMax / 8);
     uint8_t *tables = scratch.tables.get<uint8_t>(divUp(kcMax, 64) * FLIP_BLOCK);
     const Flips flips{scratch.flips.get<uint8_t>(2 * FLIP_ROWS / 8 * ncMax), ncMax};
@@ -425,6 +425,7 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, I8_MR);
+        const EvenCut heights(mc, rowPanels);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0), groups = divUp(kc, 8), panelStep = I8_NR * roundUp(kc, 4);
             const uint8_t *a = pr.a(ic, p0);
@@ -460,7 +461,7 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
                 };
 
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = (mc - i) / (rowPanels - r);
+                    const size_t mr = heights[r];
                     const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
                     ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
                     const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;

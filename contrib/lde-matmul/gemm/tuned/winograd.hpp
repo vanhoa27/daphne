@@ -115,12 +115,12 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
     // With few rows, loading B takes a large part of the time. Then the next
     // block moves into L2 during the current one, and both have to fit.
     const bool few = i1 - i0 <= FEW;
-    const size_t NC = few ? NCF : blocking.nc, ncMax = roundUp(divUp(j1 - j0, divUp(j1 - j0, NC)), NR);
+    const size_t NC = few ? NCF : blocking.nc, ncMax = roundUp(evenPart(j1 - j0, NC), NR);
     // A narrow B leaves room in L2 for a deeper block, and then every tile of C is
     // loaded and stored less often.
-    const size_t KC = (few ? KCF * NCF : blocking.kc * blocking.nc) / std::min(ncMax, NC);
-    const size_t mcMax = divUp(i1 - i0, divUp(i1 - i0, MC));
-    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, KC)), 2);
+    const size_t KC = divide(few ? KCF * NCF : blocking.kc * blocking.nc, std::min(ncMax, NC));
+    const size_t mcMax = evenPart(i1 - i0, MC);
+    const size_t kcMax = roundUp(evenPart(pr.K, KC), 2);
     T *packedB = scratch.b.template get<T>((kcMax + W) * (ncMax + NR));
     T *columnTerms = scratch.terms.template get<T>(ncMax + NR + mcMax), *rowTerms = columnTerms + ncMax + NR;
     LineQueue &ahead = scratch.ahead;
@@ -128,6 +128,7 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
+        const EvenCut heights(mc, rowPanels);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
             const T *a = pr.a(ic, p0);
@@ -144,7 +145,7 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
                 for (size_t j = 0; j < nc; j += NR)
                     panelTerms(packedB + j * kc, kc, divUp(std::min(NR, nc - j), W), columnTerms + j);
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = (mc - i) / (rowPanels - r);
+                    const size_t mr = heights[r];
                     // Right before their use, when these rows are in L2 already.
                     if (jc == j0)
                         for (size_t x = i; x < i + mr; ++x)

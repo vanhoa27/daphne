@@ -297,12 +297,12 @@ template <typename T> void fewColumns(const Problem<T> &pr, size_t i0, size_t i1
 
     const size_t N = j1 - j0, groups = divUp(N, DOT_COLUMNS), ncMax = divUp(N, groups);
     const size_t mrMax = BYTES ? dotRowsOfBytes(ncMax) : dotRows(ncMax), vectors = N + (BYTES ? groups : 0);
-    const size_t kcMax = roundUp(divUp(pr.K, divUp(pr.K, std::max(W, L2 / vectors))), W);
+    const size_t kcMax = roundUp(evenPart(pr.K, std::max(W, divide(L2, vectors))), W);
     T *packedB = scratch.b.get<T>(kcMax * vectors);
     for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
         const size_t kc = std::min(kcMax, pr.K - p0), padded = roundUp(kc, W);
         // Where a group of columns starts, counted in columns or vectors.
-        const auto columnOf = [&](size_t g) { return N * g / groups; };
+        const auto columnOf = [&](size_t g) { return divide(N * g, groups); };
         const auto packedOf = [&](size_t g) { return packedB + (columnOf(g) + (BYTES ? g : 0)) * padded; };
         for (size_t g = 0; g < groups; ++g) {
             if constexpr (BYTES)
@@ -311,8 +311,9 @@ template <typename T> void fewColumns(const Problem<T> &pr, size_t i0, size_t i1
                 packColumns(pr, p0, kc, j0 + columnOf(g), columnOf(g + 1) - columnOf(g), packedOf(g));
         }
         const size_t tiles = divUp(i1 - i0, mrMax);
+        const EvenCut heights(i1 - i0, tiles);
         for (size_t r = 0, i = i0; r < tiles; ++r) {
-            const size_t mr = (i1 - i) / (tiles - r);
+            const size_t mr = heights[r];
             for (size_t g = 0; g < groups; ++g)
                 DotKernels<T>::table[columnOf(g + 1) - columnOf(g) - 1][mr - 1](
                     kc, pr.a(i, p0), pr.lda, packedOf(g), pr.c(i, j0 + columnOf(g)), pr.ldc, p0 != 0);

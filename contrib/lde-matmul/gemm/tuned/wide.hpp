@@ -139,9 +139,10 @@ void wideKernel(size_t kc, size_t nc, size_t m, const T *b, size_t ldb, const T 
                 T *termsOfB) {
     constexpr size_t W = Simd<T>::W, NV = WIDE_NV<T>, NR = NV * W;
     const size_t tiles = divUp(nc, WIDE_MR<T>);
+    const EvenCut heights(nc, tiles);
     size_t haveTerms = 0;
     for (size_t r = 0, j = 0; r < tiles; ++r) {
-        const size_t mr = (nc - j) / (tiles - r);
+        const size_t mr = heights[r];
         // Just before their columns are used, because this loads them into L1.
         if constexpr (std::is_integral_v<T>)
             for (; haveTerms < j + mr; haveTerms += W)
@@ -186,7 +187,7 @@ template <typename T> void wideDriver(const Problem<T> &pr, size_t i0, size_t i1
     const size_t M = i1 - i0, N = j1 - j0, m = roundUp(M, W);
     const size_t KC = DEPTH ? DEPTH : pr.K * pr.N * sizeof(T) < WIDE_L3_BYTES ? 48 : 32;
     // The sums have to stay in L2. Blocks of integers consist of whole rounds.
-    const size_t ncMax = divUp(N, divUp(N * m, SUMS)), kcMax = roundUp(divUp(pr.K, divUp(pr.K, KC)), INTEGER ? 4 : 1);
+    const size_t ncMax = divUp(N, divUp(N * m, SUMS)), kcMax = roundUp(evenPart(pr.K, KC), INTEGER ? 4 : 1);
     // All of A^T at once, so that it is packed only once.
     T *packedA = scratch.a.get<T>(m * pr.K), *t = scratch.t.get<T>(ncMax * m);
     T *termsOfA = scratch.terms.get<T>(m + roundUp(ncMax, W) + NR), *termsOfB = termsOfA + m;

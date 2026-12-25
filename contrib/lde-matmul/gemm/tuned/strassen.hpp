@@ -140,6 +140,7 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
     const size_t strip = std::min(n, roundUp(divUp(n, divUp(n * k, L2)), NR));
 
     const size_t rowA = rowSkipFor<T>(k), rowC = rowSkipFor<T>(strip), rowPanels = divUp(m, MR);
+    const EvenCut heights(m, rowPanels);
     T *sumA = scratch.a.template get<T>(MR * rowA), *sumB = scratch.b.template get<T>(k * strip);
     T *result = scratch.c.template get<T>(MR * rowC);
     T *columnTerms = scratch.terms.template get<T>(strip + NR + m), *rowTerms = columnTerms + strip + NR;
@@ -159,7 +160,7 @@ void strassen(size_t M, size_t N, size_t K, const T *A, size_t lda, const T *B, 
                 panelTerms(sumB + j * k, k, std::min(NV, (width - j) / W), columnTerms + j);
 
             for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                const size_t mr = (m - i) / (rowPanels - r);
+                const size_t mr = heights[r];
                 formA(termsOfA, i, 0, mr, k, k, 0, sumA, rowA);
                 if (left == 0)
                     for (size_t x = 0; x < mr; ++x)
@@ -233,8 +234,8 @@ template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i
 
     // Equal chunks, each cut into side x side x side blocks of about LEAF.
     const size_t side = size_t(1) << levels, largest = side * LEAF * 5 / 4;
-    const size_t mcMax = divUp(M, divUp(M, largest)), ncMax = roundUp(divUp(N, divUp(N, largest)), W);
-    const size_t kcMax = divUp(pr.K, divUp(pr.K, largest));
+    const size_t mcMax = evenPart(M, largest), ncMax = roundUp(evenPart(N, largest), W);
+    const size_t kcMax = evenPart(pr.K, largest);
     for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
         const size_t kc = std::min(kcMax, pr.K - p0);
         for (size_t ic = i0; ic < i1; ic += mcMax) {

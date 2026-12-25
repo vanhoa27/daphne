@@ -78,11 +78,11 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
         if (WIDE && wideIsCheaper(pr, M))
             return wideDriver(pr, i0, i1, j0, j1);
     const bool byColumns = readsByColumns(pr, N), copyA = pr.transA && !byColumns;
-    const size_t mcMax = copyA ? divUp(M, divUp(M, MC)) : M;
-    const size_t ncTarget = std::min(N, std::max(NR, L2 / std::min(pr.K, KC)));
-    const size_t ncMax = roundUp(divUp(N, divUp(N, ncTarget)), NR);
-    const size_t kcTarget = N <= ncMax ? std::max(L2 / ncMax, size_t(1)) : KC;
-    const size_t kcMax = divUp(pr.K, divUp(pr.K, kcTarget));
+    const size_t mcMax = copyA ? evenPart(M, MC) : M;
+    const size_t ncTarget = std::min(N, std::max(NR, divide(L2, std::min(pr.K, KC))));
+    const size_t ncMax = roundUp(evenPart(N, ncTarget), NR);
+    const size_t kcTarget = N <= ncMax ? std::max(divide(L2, ncMax), size_t(1)) : KC;
+    const size_t kcMax = evenPart(pr.K, kcTarget);
     T *packedB = scratch.b.get<T>(kcMax * ncMax);
     RowsAhead &ahead = scratch.ahead;
     // Otherwise everything is in L2 anyway.
@@ -91,6 +91,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
 
     for (size_t ic = i0; ic < i1; ic += mcMax) {
         const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
+        const EvenCut heights(mc, rowPanels);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
             const T *a = pr.a(ic, p0);
@@ -110,10 +111,8 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
                                                           : RowsAhead::Part{lda * sizeof(T), std::min(mc, MR), kc * sizeof(T)};
                 ahead.plan(useful, divUp(nc, NR), kc / 2, nextOfA,
                            {pr.ldc * sizeof(T), std::min(mc, MR), nc * sizeof(T)});
-                // Balanced heights: a last panel of one or two rows would
-                // leave most of the multiply-add latency idle.
                 for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = (mc - i) / (rowPanels - r);
+                    const size_t mr = heights[r];
                     const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
                     if (!lastPanel) {
                         // Always the same number of rows, or it takes a new plan.

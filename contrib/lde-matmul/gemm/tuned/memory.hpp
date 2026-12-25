@@ -13,8 +13,28 @@ constexpr size_t HUGE_PAGE = size_t(2) << 20;
 // How many rows ahead to prefetch while packing.
 constexpr size_t PACK_AHEAD_ROWS = 2;
 
-constexpr size_t roundUp(size_t n, size_t unit) { return (n + unit - 1) / unit * unit; }
-constexpr size_t divUp(size_t n, size_t d) { return (n + d - 1) / d; }
+// Dividing 64-bit numbers takes 40 cycles or more on this CPU, 32-bit ones a quarter
+// of that. The drivers divide often enough for this to show in small products.
+constexpr size_t divide(size_t n, size_t d) {
+    return __builtin_constant_p(d) || (n | d) >> 32 ? n / d : uint32_t(n) / uint32_t(d);
+}
+constexpr size_t divUp(size_t n, size_t d) { return divide(n + d - 1, d); }
+constexpr size_t roundUp(size_t n, size_t unit) { return divUp(n, unit) * unit; }
+
+// The size of the parts when n is cut evenly into as few as possible, of at most
+// that size.
+constexpr size_t evenPart(size_t n, size_t most) { return n <= most ? n : divUp(n, divUp(n, most)); }
+
+// Cuts n into parts whose sizes differ by one at most, the smaller ones first. A last
+// tile of one or two rows would leave most of the latency of its operations idle.
+class EvenCut {
+    size_t smaller, firstLarger;
+
+  public:
+    constexpr EvenCut(size_t n, size_t parts)
+        : smaller(divide(n, parts)), firstLarger(parts - (n - smaller * parts)) {}
+    constexpr size_t operator[](size_t part) const { return smaller + (part >= firstLarger); }
+};
 
 // Scratch memory that outlives the call. A fresh buffer per call costs a page
 // fault for every 4 KiB of packed data, which is more than packing it. On huge

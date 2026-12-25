@@ -127,11 +127,12 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
 
     const size_t M = i1 - i0, N = j1 - j0;
     const size_t ncMax = roundUp(divUp(N, divUp(M * N, STRIP)), W), groups = divUp(pr.K, DEPTH);
+    const EvenCut depths(pr.K, groups);
     // Compact, because rows a multiple of 4 KiB apart would share an L1 set, and
     // the kernel goes over all of them for every vector of B.
     T *a = scratch.a.template get<T>(M * pr.K), *terms = scratch.terms.template get<T>(M * groups);
     for (size_t g = 0, p0 = 0; g < groups; ++g) {
-        const size_t depth = (pr.K - p0) / (groups - g);
+        const size_t depth = depths[g];
         T *out = a + M * p0;
         for (size_t i = 0; i < M; ++i, out += depth) {
             for (size_t p = 0; p < depth; ++p)
@@ -146,7 +147,7 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     for (size_t jc = j0; jc < j1; jc += ncMax) {
         const size_t nc = std::min(ncMax, j1 - jc);
         for (size_t g = 0, p0 = 0; g < groups; ++g) {
-            const size_t depth = (pr.K - p0) / (groups - g);
+            const size_t depth = depths[g];
             const T *b = pr.b(p0, jc);
             size_t ldb = pr.ldb;
             if (pr.transB) {

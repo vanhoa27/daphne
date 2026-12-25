@@ -78,7 +78,7 @@ class LineQueue {
             return;
         // One more than fits: rows rarely start at a line.
         const size_t perRow = rowBytes / CACHE_LINE + 1;
-        rows = std::min(rows, (capacity - count) / perRow);
+        rows = std::min(rows, divide(capacity - count, perRow));
         const Part part{static_cast<const char *>(first), strideBytes, rows, rowBytes, count};
         const char **entries = lines + count;
         // From one row of tiles to the next, a part only moves. Adding a constant
@@ -152,14 +152,12 @@ class RowsAhead {
     // Slots without a line of their own fetch the first one again, which is free.
     static void spread(const Part &part, ptrdiff_t *slots, size_t slotCount) {
         std::fill_n(slots, slotCount, 0);
-        const size_t count = part.lines();
-        for (size_t r = 0, l = 0; r < part.rows; ++r)
-            for (size_t x = 0; x < part.perRow(); ++x, ++l) {
-                const size_t slot = count > slotCount ? l : l * slotCount / count;
-                if (slot >= slotCount)
-                    return;
-                slots[slot] = r * part.strideBytes + x * CACHE_LINE;
-            }
+        const size_t perRow = part.perRow();
+        // Slots per line, with 32 fractional bits.
+        const size_t step = std::max((slotCount << 32) / part.lines(), size_t(1) << 32);
+        for (size_t r = 0, at = 0; r < part.rows; ++r)
+            for (size_t x = 0; x < perRow && at >> 32 < slotCount; ++x, at += step)
+                slots[at >> 32] = r * part.strideBytes + x * CACHE_LINE;
     }
 
   public:
@@ -176,7 +174,7 @@ class RowsAhead {
             return;
         }
         const size_t both = a.lines() + c.lines();
-        callsForA = std::clamp((calls * a.lines() + both / 2) / both, size_t(1), std::max(calls - 1, size_t(1)));
+        callsForA = std::clamp(divide(calls * a.lines() + both / 2, both), size_t(1), std::max(calls - 1, size_t(1)));
         // With few columns, C has so few lines that a call would be wasted on them.
         // They are fetched all at once.
         if (callsForA * perCall < a.lines() && 4 * c.lines() < a.lines())

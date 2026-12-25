@@ -76,6 +76,8 @@ template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, siz
     };
 
     const double alone = cyclesOf(1, 1);
+    if (alone <= overheadOf(2))
+        return {1, 1};
     ThreadGrid best{1, 1};
     double least = alone;
     const auto consider = [&](unsigned threads) {
@@ -126,7 +128,7 @@ template <typename T> void tile(const Problem<T> &pr, size_t i0, size_t i1, size
     // In pieces, because each needs memory for its transposed result.
     static thread_local Scratch scratch;
     static const size_t LARGEST = explore("GEMM_PIECE", 1024);
-    const size_t rows = divUp(part.M, divUp(part.M, LARGEST)), cols = divUp(part.N, divUp(part.N, LARGEST));
+    const size_t rows = evenPart(part.M, LARGEST), cols = evenPart(part.N, LARGEST);
     const size_t skip = avx512::rowSkipFor<T>(rows);
     T *result = scratch.get<T>(cols * skip);
     for (size_t j = j0; j < j1; j += cols)
