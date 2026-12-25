@@ -59,16 +59,18 @@ class CutWithEvenEnd {
 // A 64-byte vector that is not aligned touches two cache lines, and large blocks from
 // malloc start 16 bytes behind a line. So the first of several vectors along the rows of
 // C should be narrower. Returns its width: up to the next line, or W if that changes
-// nothing, or if it takes an additional vector and there are too few to make up for it.
+// nothing, or if it takes an additional tile and there are too few vectors to make up for
+// it. A tile has up to vectorsPerTile, but the first vector gets one of its own.
 template <typename T>
-size_t columnsToLine(const T *c, size_t ldc, size_t columns, size_t W, size_t vectorsForOneMore) {
+size_t columnsToLine(const T *c, size_t ldc, size_t columns, size_t W, size_t vectorsPerTile,
+                     size_t vectorsForOneMore) {
     const size_t toLine = -reinterpret_cast<uintptr_t>(c) % (W * sizeof(T)) / sizeof(T);
     // Then at least every other row starts like the first.
     const bool rowsAlike = ldc * sizeof(T) % (CACHE_LINE / 2) == 0;
     if (toLine == 0 || toLine >= columns || !rowsAlike)
         return W;
-    const size_t usual = divUp(columns, W);
-    return usual >= vectorsForOneMore || divUp(columns - toLine, W) < usual ? toLine : W;
+    const size_t usual = divUp(columns, W), others = divUp(columns - toLine, W);
+    return usual >= vectorsForOneMore || divUp(others, vectorsPerTile) < divUp(usual, vectorsPerTile) ? toLine : W;
 }
 
 // For tests: every scratch buffer ends right before a page that cannot be used.

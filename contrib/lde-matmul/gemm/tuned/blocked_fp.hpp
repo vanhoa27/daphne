@@ -100,7 +100,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     // A tile loads and stores its part of C once for kc inner indices. Doing that in whole
     // cache lines pays off if there are not too many of them, or enough columns to make up
     // for one more vector.
-    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, std::max(size_t(8), kcMax / 4));
+    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, NV, std::max(size_t(8), kcMax / 4));
     const size_t firstColumns = toLine < W ? toLine : 0;
     T *packedB = scratch.b.get<T>(kcMax * (ncMax + W));
     RowsAhead &ahead = scratch.ahead;

@@ -139,7 +139,7 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     const size_t ncMax = roundUp(divUp(N, divUp(mcMax * N, STRIP)), W);
     const size_t rowB = rowSkipFor<T>(groups == 1 ? N : ncMax);
     // Every vector of C is loaded and stored only for these few inner indices.
-    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, FLOATS ? 8 : 48);
+    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, 1, FLOATS ? 8 : 48);
     // Compact, because rows a multiple of 4 KiB apart would share an L1 set, and
     // the kernel goes over all of them for every vector of B.
     T *a = scratch.a.template get<T>(mcMax * pr.K), *terms = scratch.terms.template get<T>(mcMax * groups);

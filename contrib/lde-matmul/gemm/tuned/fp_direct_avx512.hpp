@@ -13,8 +13,10 @@
 // So this reads up to a vector past the end of a row, except in the last row, where this
 // might be the end of B. The caller makes sure that it is not in the second to last.
 //
+// With FETCH, rows of B are prefetched into L1 a few steps ahead, see direct.hpp.
+//
 // Registers: from 0 on the sums, 24 to 27 a row of B, 28 an element of A.
-template <typename T, size_t MR, size_t NV, bool BY_COLUMNS>
+template <typename T, size_t MR, size_t NV, bool BY_COLUMNS, bool FETCH>
 void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, size_t ldb, T *c, size_t ldc,
                   typename Simd<T>::Mask last, bool accumulate) {
     static_assert(MR * NV <= 24 && NV <= 4);
@@ -102,6 +104,18 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
             .endr
             \what_last %%(v * 64), <\base>, %%(24 + v)
         .endm
+        # Row number p of a round, and one line more than it has vectors.
+        .macro FETCH_ROW p
+            .set v, 0
+            .rept %c[nv] + 1
+                .if \p
+                    prefetcht0 v * 64(%[b], %[ldb5])
+                .else
+                    prefetcht0 v * 64(%[b], %[ldb], 4)
+                .endif
+                .set v, v + 1
+            .endr
+        .endm
         # Inner index number p of a round.
         .macro STEP p, what_last
             .if \p
@@ -179,7 +193,13 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
         jle 2f
         .p2align 6
     1:
+        .if %c[fetch]
+            FETCH_ROW 0
+        .endif
         STEP 0, LOAD_VECTOR
+        .if %c[fetch]
+            FETCH_ROW 1
+        .endif
         STEP 1, LOAD_VECTOR
         ADVANCE 2
         dec %[rounds]
@@ -197,16 +217,16 @@ void fpDirectTile(size_t kc, const T *a, size_t rowA, size_t stepA, const T *b, 
         FOR_SUMS ADD_FROM
     5:
         FOR_SUMS STORE_TO
-        .irp name, INSTRUCTIONS, MULTIPLY_ADD, MULTIPLY_ADD_FROM, BROADCAST, LOAD_LAST, ADD_FROM, STORE_TO, LOAD_VECTOR, CLEAR, FROM_BASE, FOR_ROW, LOAD_ROW, STEP, ADVANCE, FOR_SUMS
+        .irp name, INSTRUCTIONS, MULTIPLY_ADD, MULTIPLY_ADD_FROM, BROADCAST, LOAD_LAST, ADD_FROM, STORE_TO, LOAD_VECTOR, CLEAR, FROM_BASE, FOR_ROW, LOAD_ROW, FETCH_ROW, STEP, ADVANCE, FOR_SUMS
             .purgem \name
         .endr
         .noaltmacro
     )"
                  : [rounds] "+r"(rounds), [a] "+r"(a), [a9] "+r"(a9), [a18] "+r"(a18), [b] "+r"(b)
                  : [skip] "r"(skip), [skip3] "r"(3 * skip), [skip5] "r"(5 * skip), [skip7] "r"(7 * skip),
-                   [ldb] "r"(ldb * sizeof(T)), [left] "m"(left), [c] "m"(c), [skip_c] "rm"(ldc * sizeof(T)),
-                   [accumulate] "m"(accumulate), [last] "Yk"(last), [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)),
-                   [by_columns] "i"(int(BY_COLUMNS))
+                   [ldb] "r"(ldb * sizeof(T)), [ldb5] "r"(FETCH ? 5 * ldb * sizeof(T) : 0), [left] "m"(left), [c] "m"(c),
+                   [skip_c] "rm"(ldc * sizeof(T)), [accumulate] "m"(accumulate), [fetch] "i"(int(FETCH)), [last] "Yk"(last),
+                   [mr] "i"(MR), [nv] "i"(NV), [size] "i"(sizeof(T)), [by_columns] "i"(int(BY_COLUMNS))
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
                    "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28");

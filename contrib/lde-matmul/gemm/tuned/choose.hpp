@@ -67,16 +67,16 @@ template <typename T> bool dotsSaveTransposing(size_t M, size_t N, size_t K) {
 
 // When preparing anything costs more than it gains. Fitted to 5000 shapes per type.
 struct SmallLimits {
-    // For any number of rows: KiB of B and C, and the depth.
-    size_t kibOfB, kibOfC, depth;
+    // For any number of rows: KiB of each operand, and the depth.
+    size_t kibOfA, kibOfB, kibOfC, depth;
     // Few rows, and KiB of B. Only for what FASTEST below does not cover.
     size_t rows, kibForRows;
 };
 template <typename T>
-constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{160, 96, SIZE_MAX, 48, 800}
-                              : sizeof(T) == 1            ? SmallLimits{2, 128, 32, 8, 128}
-                              : sizeof(T) == 4            ? SmallLimits{16, 128, SIZE_MAX, 12, 400}
-                                                          : SmallLimits{4, 128, SIZE_MAX, 8, 200};
+constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{1000, 160, 200, SIZE_MAX, 48, 800}
+                              : sizeof(T) == 1            ? SmallLimits{1000, 2, 128, 32, 8, 128}
+                              : sizeof(T) == 4            ? SmallLimits{1000, 8, 1000, SIZE_MAX, 12, 400}
+                                                          : SmallLimits{1000, 4, 1000, SIZE_MAX, 8, 200};
 
 // The fastest driver for up to 128 rows, if B is stored by rows of 4- or 8-byte
 // elements: (s)tream, (w)ide, (p)acked or (d)irect. One letter per number of rows, up to
@@ -138,11 +138,12 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
         return dotsBeatDirect(pr, M, N) ? Driver::DOTS : Driver::DIRECT;
 
     constexpr SmallLimits MOST = SMALL<T>;
-    const size_t bytesOfB = pr.K * N * sizeof(T), bytesOfC = M * N * sizeof(T);
+    const size_t bytesOfA = M * pr.K * sizeof(T), bytesOfB = pr.K * N * sizeof(T), bytesOfC = M * N * sizeof(T);
     // A transposed B has to be copied anyway, which makes packing cheaper for integers. And
     // in a part of a wide matrix, short rows of B take more lines, and more pages.
     const bool half = pr.transB ? std::is_integral_v<T> : pr.ldb >= 2 * N;
-    if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && pr.K <= MOST.depth)
+    if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && bytesOfA <= MOST.kibOfA << 10 &&
+        pr.K <= MOST.depth)
         return Driver::DIRECT;
     // Flat products of integers are streamed in one pass over C. For floats that only pays
     // if C comes from far away and there is hardly anything to compute, since their packed
