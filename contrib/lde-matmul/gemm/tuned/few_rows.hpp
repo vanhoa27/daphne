@@ -35,13 +35,15 @@ template <typename T, size_t DEPTH, size_t ROWS>
     }
 }
 
-// C[M x n] = A[M x DEPTH] * B[DEPTH x n], or += if accumulate is set. A is compact.
+// C[M x n] = A[M x DEPTH] * B[DEPTH x n], or += if accumulate is set. A is compact. The
+// first vector only covers so many columns.
 template <typename T, size_t DEPTH>
-void fpStreamKernel(size_t M, size_t n, const T *a, const T *, const T *b, size_t ldb, T *c, size_t ldc, bool accumulate) {
+void fpStreamKernel(size_t M, size_t n, size_t first, const T *a, const T *, const T *b, size_t ldb, T *c, size_t ldc,
+                    bool accumulate) {
     using S = Simd<T>;
     constexpr size_t W = S::W;
-    for (size_t j = 0; j < n; j += W) {
-        const auto mask = S::firstLanes(std::min(W, n - j));
+    for (size_t j = 0, width = first; j < n; j += width, width = W) {
+        const auto mask = S::firstLanes(std::min(width, n - j));
         typename S::V row[DEPTH];
 #pragma GCC unroll 32
         for (size_t p = 0; p < DEPTH; ++p) {
@@ -61,12 +63,12 @@ void fpStreamKernel(size_t M, size_t n, const T *a, const T *, const T *b, size_
 // The same for integers modulo 2^32 and 2^64, with Winograd's inner product, see
 // winograd.hpp. An odd last row of B is multiplied the ordinary way.
 template <typename T, size_t DEPTH>
-void intStreamKernel(size_t M, size_t n, const T *a, const T *rowTerms, const T *b, size_t ldb, T *c, size_t ldc,
-                     bool accumulate) {
+void intStreamKernel(size_t M, size_t n, size_t first, const T *a, const T *rowTerms, const T *b, size_t ldb, T *c,
+                     size_t ldc, bool accumulate) {
     using S = Simd<T>;
     constexpr size_t W = S::W;
-    for (size_t j = 0; j < n; j += W) {
-        const auto mask = S::firstLanes(std::min(W, n - j));
+    for (size_t j = 0, width = first; j < n; j += width, width = W) {
+        const auto mask = S::firstLanes(std::min(width, n - j));
         typename S::V row[DEPTH], columnTerm = S::zero();
 #pragma GCC unroll 32
         for (size_t p = 0; p < DEPTH; ++p) {
@@ -93,7 +95,7 @@ void intStreamKernel(size_t M, size_t n, const T *a, const T *rowTerms, const T 
 
 template <typename T> struct FpStreamKernels {
     using Element = T;
-    using Fn = void (*)(size_t, size_t, const T *, const T *, const T *, size_t, T *, size_t, bool);
+    using Fn = void (*)(size_t, size_t, size_t, const T *, const T *, const T *, size_t, T *, size_t, bool);
     static constexpr size_t DEPTH = FP_STREAM_DEPTH;
     static T term(const T *, size_t) { return 0; }
     template <size_t... D> static constexpr std::array<Fn, DEPTH> make(std::index_sequence<D...>) {
@@ -104,7 +106,7 @@ template <typename T> struct FpStreamKernels {
 
 template <typename T> struct IntStreamKernels {
     using Element = T;
-    using Fn = void (*)(size_t, size_t, const T *, const T *, const T *, size_t, T *, size_t, bool);
+    using Fn = void (*)(size_t, size_t, size_t, const T *, const T *, const T *, size_t, T *, size_t, bool);
     static constexpr size_t DEPTH = INT_STREAM_DEPTH;
     static T term(const T *row, size_t depth) { return rowTerm(row, depth); }
     template <size_t... D> static constexpr std::array<Fn, DEPTH> make(std::index_sequence<D...>) {
@@ -135,6 +137,8 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     const size_t mcMax = evenPart(i1 - i0, SMC ? SMC : slowC ? (sizeof(T) == 4 ? 24 : 16) : SIZE_MAX);
     const size_t ncMax = roundUp(divUp(N, divUp(mcMax * N, STRIP)), W);
     const size_t rowB = rowSkipFor<T>(groups == 1 ? N : ncMax);
+    // Every vector of C is loaded and stored only for these few inner indices.
+    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, std::is_floating_point_v<T> ? 8 : 48);
     // Compact, because rows a multiple of 4 KiB apart would share an L1 set, and
     // the kernel goes over all of them for every vector of B.
     T *a = scratch.a.template get<T>(mcMax * pr.K), *terms = scratch.terms.template get<T>(mcMax * groups);
@@ -155,8 +159,9 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
             }
             p0 += depth;
         }
-        for (size_t jc = j0; jc < j1; jc += ncMax) {
-            const size_t nc = std::min(ncMax, j1 - jc);
+        for (size_t jc = j0, nc; jc < j1; jc += nc) {
+            const size_t first = jc == j0 ? toLine : W;
+            nc = std::min(ncMax - W + first, j1 - jc);
             for (size_t g = 0, p0 = 0; g < groups; ++g) {
                 const size_t depth = depths[g];
                 const T *b = pr.b(p0, jc);
@@ -167,7 +172,7 @@ void fewRows(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
                     b = groups > 1 ? transposed : transposed + (jc - j0);
                     ldb = rowB;
                 }
-                Kernels::table[depth - 1](M, nc, a + M * p0, terms + g * M, b, ldb, pr.c(ic, jc), pr.ldc, p0 != 0);
+                Kernels::table[depth - 1](M, nc, first, a + M * p0, terms + g * M, b, ldb, pr.c(ic, jc), pr.ldc, p0 != 0);
                 p0 += depth;
             }
         }

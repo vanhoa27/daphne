@@ -36,6 +36,21 @@ class EvenCut {
     constexpr size_t operator[](size_t part) const { return smaller + (part >= firstLarger); }
 };
 
+// A 64-byte vector that is not aligned touches two cache lines, and large blocks from
+// malloc start 16 bytes behind a line. So the first of several vectors along the rows of
+// C should be narrower. Returns its width: up to the next line, or W if that changes
+// nothing, or if it takes an additional vector and there are too few to make up for it.
+template <typename T>
+size_t columnsToLine(const T *c, size_t ldc, size_t columns, size_t W, size_t vectorsForOneMore) {
+    const size_t toLine = -reinterpret_cast<uintptr_t>(c) % (W * sizeof(T)) / sizeof(T);
+    // Then at least every other row starts like the first.
+    const bool rowsAlike = ldc * sizeof(T) % (CACHE_LINE / 2) == 0;
+    if (toLine == 0 || toLine >= columns || !rowsAlike)
+        return W;
+    const size_t usual = divUp(columns, W);
+    return usual >= vectorsForOneMore || divUp(columns - toLine, W) < usual ? toLine : W;
+}
+
 // Scratch memory that outlives the call. A fresh buffer per call costs a page
 // fault for every 4 KiB of packed data, which is more than packing it. On huge
 // pages, a whole cache block needs one TLB entry.
