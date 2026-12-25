@@ -173,13 +173,26 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
     return few ? Driver::DIRECT : Driver::PACKED;
 }
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
-template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    const size_t M = i1 - i0, N = j1 - j0;
+// The kernels that pack B, and share rows with other threads.
+template <typename T> void packedTile(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
+    if constexpr (sizeof(T) == 1)
+        int8Tile(pr, share, j0, j1);
+    else if constexpr (std::is_floating_point_v<T>)
+        fpDriver(pr, share, j0, j1);
+    else
+        integerTile(pr, share, j0, j1);
+}
+
+// Computes columns [j0, j1) of C on the calling thread, for the rows that share gives it.
+template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
+    const size_t i0 = share.firstRow(), i1 = share.lastRow(), M = i1 - i0, N = j1 - j0;
     if constexpr (std::is_integral_v<T> && sizeof(T) > 1)
-        if (const size_t depth = shortDepth(pr, i0, j0, M, N))
+        if (const size_t depth = shortDepth(pr, i0, j0, M, N); depth && share.keep())
             return shortDriver(pr, i0, i1, j0, j1, depth);
     const Driver driver = chooseDriver(pr, M, N);
+    if (driver == Driver::PACKED || !share.keep())
+        return packedTile(pr, share, j0, j1);
+
     // Two drivers go over C several times. If other threads write the same rows, the cache
     // lines at the borders of the tile move back and forth each time: float 64x64x3000 ran
     // at a quarter of the speed on 24 threads. So the tile is computed elsewhere.
@@ -199,21 +212,18 @@ template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t 
         alone.ldc = roundUp(N, CACHE_LINE / sizeof(T)) + CACHE_LINE / sizeof(T);
         alone.C = scratch.get<T>(M * alone.ldc);
         alone.threads = 1;
-        avx512::tileAsStored(alone, size_t(0), M, size_t(0), N);
+        RowShare all(0, M);
+        avx512::tileAsStored(alone, all, 0, N);
         for (size_t i = 0; i < M; ++i)
             std::memcpy(pr.c(i0 + i, j0), alone.c(i, 0), N * sizeof(T));
         return;
     }
     if (driver == Driver::DOTS)
-        return fewColumns(pr, i0, i1, j0, j1);
-    if (driver == Driver::DIRECT)
-        return direct(pr, i0, i1, j0, j1);
-    if constexpr (sizeof(T) == 1)
-        int8Tile(pr, i0, i1, j0, j1);
-    else if (driver == Driver::WIDE)
-        wideDriver(pr, i0, i1, j0, j1);
-    else if constexpr (std::is_floating_point_v<T>)
-        driver == Driver::STREAM ? fewRows<FpStreamKernels<T>>(pr, i0, i1, j0, j1) : fpDriver(pr, i0, i1, j0, j1);
-    else
-        driver == Driver::STREAM ? fewRows<IntStreamKernels<T>>(pr, i0, i1, j0, j1) : integerTile(pr, i0, i1, j0, j1);
+        fewColumns(pr, i0, i1, j0, j1);
+    else if (driver == Driver::DIRECT)
+        direct(pr, i0, i1, j0, j1);
+    else if constexpr (sizeof(T) > 1) {
+        using StreamKernels = std::conditional_t<std::is_floating_point_v<T>, FpStreamKernels<T>, IntStreamKernels<T>>;
+        driver == Driver::WIDE ? wideDriver(pr, i0, i1, j0, j1) : fewRows<StreamKernels>(pr, i0, i1, j0, j1);
+    }
 }

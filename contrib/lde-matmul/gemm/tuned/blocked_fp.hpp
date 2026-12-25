@@ -78,19 +78,20 @@ template <typename T> bool rowsShareL2(const Problem<T> &pr, size_t cols) {
 }
 
 struct FpScratch {
-    Scratch b, a;
+    Scratch b;
+    CopiedRows a;
     RowsAhead ahead;
 };
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
-template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+// Computes columns [j0, j1) of C on the calling thread, for the rows that share gives it.
+template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
     using S = Simd<T>;
     constexpr size_t W = S::W, NV = FP_NV, MR = FP_MR, NR = NV * W;
     static constinit thread_local FpScratch scratch;
     static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
     static const size_t MC = explore("GEMM_MC", 1024);
 
-    const size_t M = i1 - i0, N = j1 - j0;
+    const size_t M = share.mostRows(), N = j1 - j0;
     const bool byColumns = readsByColumns(pr, N), copyA = pr.transA ? !byColumns : rowsShareL2(pr, N);
     const size_t mcMax = copyA ? evenPart(M, MC) : M;
     const size_t ncTarget = std::min(N, std::max(NR, divide(L2, std::min(pr.K, KC))));
@@ -100,7 +101,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     // A tile loads and stores its part of C once for kc inner indices. Doing that in whole
     // cache lines pays off if there are not too many of them, or enough columns to make up
     // for one more vector.
-    const size_t toLine = columnsToLine(pr.c(i0, j0), pr.ldc, N, W, NV, std::max(size_t(8), kcMax / 4));
+    const size_t toLine = columnsToLine(pr.c(0, j0), pr.ldc, N, W, NV, std::max(size_t(8), kcMax / 4));
     const size_t firstColumns = toLine < W ? toLine : 0;
     T *packedB = scratch.b.get<T>(kcMax * (ncMax + W));
     RowsAhead &ahead = scratch.ahead;
@@ -108,69 +109,88 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     static const size_t CACHED = explore("GEMM_CACHED", 512 << 10);
     const bool useful = pr.bytes(M, N) > CACHED;
 
-    for (size_t ic = i0; ic < i1; ic += mcMax) {
-        const size_t mc = std::min(mcMax, i1 - ic);
+    const size_t blocksOfB = divUp(N - firstColumns, ncMax);
+    // Tall tiles have up to 24 rows.
+    share.plan<T>(mcMax, divUp(pr.K, kcMax) * blocksOfB, kcMax * ncMax, N <= FP_TALL_NV * W ? 24 : 12);
+    if (copyA)
+        scratch.a.begin<T>(share, rowSkipFor<T>(kcMax));
+
+    size_t step = 0;
+    for (size_t ic = share.firstRow(), rowBlock = 0; rowBlock < divUp(M, mcMax); ++rowBlock, ic += mcMax)
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
-            const T *a = pr.a(ic, p0);
-            size_t lda = pr.lda;
-            if (copyA) {
-                lda = rowSkipFor<T>(kcMax);
-                T *rows = scratch.a.get<T>((mcMax + W) * lda);
-                pr.transA ? transposeInto(a, pr.lda, mc, kc, rows, lda) : copyRows(a, pr.lda, mc, kc, rows, lda);
-                a = rows;
-            }
-            for (size_t jc = j0, nc; jc < j1; jc += nc) {
+            for (size_t jc = j0, nc; jc < j1; jc += nc, ++step) {
                 const size_t first = jc == j0 ? firstColumns : 0;
                 nc = std::min(ncMax + first, j1 - jc);
+                if (!share.worthPacking(step))
+                    continue;
                 const size_t vectors = divUp(nc, W);
-                if (first)
-                    packBlock(pr, p0, kc, jc, first, NV, packedB);
-                packBlock(pr, p0, kc, jc + first, nc - first, NV, packedB + (first ? kc * W : 0));
-                // First the tall tiles, if C is so narrow, then the usual ones.
-                const size_t tall = vectors <= FP_TALL_NV && !byColumns && !first ? 24 / vectors : 0;
-                const size_t tallTiles = tall ? divide(mc, tall) : 0, rest = mc - tallTiles * tall;
-                const size_t rowPanels = tallTiles + divUp(rest, MR);
-                const EvenCut heights(rest, rowPanels - tallTiles);
+                bool packed = false;
+                while (const Rows rows = share.take(step)) {
+                    if (!packed) {
+                        if (first)
+                            packBlock(pr, p0, kc, jc, first, NV, packedB);
+                        packBlock(pr, p0, kc, jc + first, nc - first, NV, packedB + (first ? kc * W : 0));
+                        packed = true;
+                    }
+                    const size_t mc = rows.count();
+                    const T *a = pr.a(rows.begin, p0);
+                    size_t lda = pr.lda;
+                    if (copyA) {
+                        lda = scratch.a.skip();
+                        a = scratch.a.get<T>(share, rows, step / blocksOfB, [&](size_t row, size_t count, T *to) __attribute__((target(TARGET_ISA))) {
+                            pr.transA ? transposeInto(pr.a(row, p0), pr.lda, count, kc, to, lda)
+                                      : copyRows(pr.a(row, p0), pr.lda, count, kc, to, lda);
+                        });
+                    }
+                    // First the tall tiles, if C is so narrow, then the usual ones.
+                    const size_t tall = vectors <= FP_TALL_NV && !byColumns && !first ? 24 / vectors : 0;
+                    const size_t tallTiles = tall ? divide(mc, tall) : 0, rest = mc - tallTiles * tall;
+                    const size_t rowPanels = tallTiles + divUp(rest, MR);
+                    const EvenCut heights(rest, rowPanels - tallTiles);
 
-                // Of six rows by columns, only the line of the last one: the others are in the
-                // same, or the rows before have fetched it. A tall tile has too many rows
-                // to fetch, but the hardware follows them after a start.
-                const size_t height = tallTiles ? tall : std::min(mc, MR), rowOfA = kc * sizeof(T);
-                const RowsAhead::Part nextOfA{lda * sizeof(T), byColumns ? kc : height,
-                                              byColumns   ? 1
-                                              : tallTiles ? std::min(rowOfA, 3 * CACHE_LINE)
-                                                          : rowOfA};
-                ahead.plan(useful, divUp(nc - first, NR) + (first > 0), kc / 2, nextOfA, {pr.ldc * sizeof(T), height, nc * sizeof(T)});
-                for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const bool isTall = r < tallTiles;
-                    const size_t mr = isTall ? tall : heights[r - tallTiles];
-                    const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + nc >= j1;
-                    if (!lastPanel) {
-                        // Always the same number of rows, or it takes a new plan.
-                        const size_t next = std::min(i + mr, mc - std::min(mc, MR));
-                        ahead.next(byColumns ? a + next + std::min(mc, MR) - 1 : a + next * lda, pr.c(ic + next, jc));
-                    } else if (!lastBlock)
-                        ahead.next(a, pr.c(ic, jc + nc));
-                    else if (p0 + kcMax < pr.K)
-                        ahead.next(copyA ? a : pr.a(ic, p0 + kcMax), pr.c(ic, j0));
-                    else
-                        ahead.next(a, pr.c(ic, jc));
-                    const T *rows = byColumns ? a + i : a + i * lda;
-                    T *c = pr.c(ic + i, jc);
-                    i += mr;
-                    if constexpr (FP_TALL_NV > 0)
-                        if (isTall) {
-                            const auto last = S::firstLanes(nc - (vectors - 1) * W);
-                            withConstant<FP_TALL_NV>(vectors, [&]<size_t V>(Constant<V>) __attribute__((target(TARGET_ISA))) {
-                                fpTallTile<T, V>(kc, rows, lda, packedB, c, pr.ldc, last, p0 != 0, ahead.take());
-                            });
-                            continue;
+                    // Of six rows by columns, only the line of the last one: the others are in the
+                    // same, or the rows before have fetched it. A tall tile has too many rows
+                    // to fetch, but the hardware follows them after a start.
+                    const size_t height = tallTiles ? tall : std::min(mc, MR), rowOfA = kc * sizeof(T);
+                    const RowsAhead::Part nextOfA{lda * sizeof(T), byColumns ? kc : height,
+                                                  byColumns   ? 1
+                                                  : tallTiles ? std::min(rowOfA, 3 * CACHE_LINE)
+                                                              : rowOfA};
+                    ahead.plan(useful, divUp(nc - first, NR) + (first > 0), kc / 2, nextOfA,
+                               {pr.ldc * sizeof(T), height, nc * sizeof(T)});
+                    // The rows after a chunk are most likely the next chunk.
+                    const bool goesOn = share.shared() && !copyA && rows.end + MR <= share.lastRow() && share.owns(rows);
+                    for (size_t r = 0, i = 0; r < rowPanels; ++r) {
+                        const bool isTall = r < tallTiles;
+                        const size_t mr = isTall ? tall : heights[r - tallTiles];
+                        const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + nc >= j1;
+                        if (!lastPanel || goesOn) {
+                            // Always the same number of rows, or it takes a new plan.
+                            const size_t next = goesOn ? i + mr : std::min(i + mr, mc - std::min(mc, MR));
+                            ahead.next(byColumns ? a + next + std::min(mc, MR) - 1 : a + next * lda,
+                                       pr.c(rows.begin + next, jc));
+                        } else {
+                            // The own first rows in the next step.
+                            const size_t p = lastBlock && p0 + kcMax < pr.K ? p0 + kcMax : p0;
+                            ahead.next(copyA ? a : pr.a(ic, p), pr.c(ic, !lastBlock ? jc + nc : p > p0 ? j0 : jc));
                         }
-                    const auto &kernels = byColumns ? FpKernels<T, true>::table : FpKernels<T, false>::table;
-                    kernels[mr - 1](kc, first, nc, rows, lda, packedB, c, pr.ldc, p0 != 0, ahead);
+                        const T *tileOfA = byColumns ? a + i : a + i * lda;
+                        T *c = pr.c(rows.begin + i, jc);
+                        i += mr;
+                        if constexpr (FP_TALL_NV > 0)
+                            if (isTall) {
+                                const auto last = S::firstLanes(nc - (vectors - 1) * W);
+                                withConstant<FP_TALL_NV>(vectors, [&]<size_t V>(Constant<V>) __attribute__((target(TARGET_ISA))) {
+                                    fpTallTile<T, V>(kc, tileOfA, lda, packedB, c, pr.ldc, last, p0 != 0, ahead.take());
+                                });
+                                continue;
+                            }
+                        const auto &kernels = byColumns ? FpKernels<T, true>::table : FpKernels<T, false>::table;
+                        kernels[mr - 1](kc, first, nc, tileOfA, lda, packedB, c, pr.ldc, p0 != 0, ahead);
+                    }
+                    share.finish(rows);
                 }
             }
         }
-    }
 }

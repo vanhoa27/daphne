@@ -21,4 +21,12 @@ inline size_t explore(const char *name, size_t fallback) {
 constexpr size_t explore(const char *, size_t fallback) { return fallback; }
 #endif
 
+// Products per cycle that the kernels reach.
+template <typename T>
+constexpr double PRODUCTS_PER_CYCLE = std::is_same_v<T, float>    ? 28.2
+                                      : std::is_same_v<T, double> ? 13.9
+                                      : sizeof(T) == 1            ? 58.5
+                                      : sizeof(T) == 4            ? 12.8
+                                                                  : 5.24;
+
 } // namespace gemm_tuned

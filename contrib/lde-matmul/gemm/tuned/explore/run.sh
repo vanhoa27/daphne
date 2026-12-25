@@ -8,6 +8,7 @@
 #   ./run.sh operands          what the memory traffic of A, B and C costs
 #   ./run.sh allcore           clock, peak and memory bandwidth with many threads
 #   ./run.sh prefetch_block    what a prefetch leaves in L2
+#   ./run.sh sharing [seconds] tests how threads share the rows of C, see sharing.cpp
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}

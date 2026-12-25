@@ -61,6 +61,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | a4ede57e | 5.402 full | 7.083 | 1.681 | even prefetches, table of drivers, small and flat products. **best/05** |
 | 0985793b | 5.539 full | 6.838 | 1.716 | whole cache lines of C, small products in assembly, tall tiles. **best/06** |
 | 363a606c | 5.544 full | 7.284 | 1.699 | threads: cheaper first calls, better grids for small products, cuts at cache lines, A copied at 64 KiB. **best/07** |
+| 11cc8d4f | 5.500 full | 7.314 | 1.723 | direct driver fetches B ahead, new driver table. v1 itself ran 2% slow. **best/08** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
@@ -417,7 +418,65 @@ for floats. It is only done if no thread gets an additional vector, which would 
 - I suspected that neighbours work on the same lines at the same time, and let every other
   column of threads go upwards. No difference, it was the number of passes.
 - At 4096 all threads finish within 3%. At 2048 the last one takes 6 to 12% longer, a
-  different one each time. Sharing work dynamically would cost more than that.
+  different one each time. I wrote here that sharing work dynamically would cost more than
+  that. That was a guess, and wrong, see the next section.
+
+## Sharing rows
+
+I had looked for the loss on 24 threads in the memory traffic for a day. Counters say that
+misses in L3 stall the cores for 0.5% of the time, with 1 thread as with 24. What does grow
+is the time that threads wait at the end. In calls that follow each other that is little. In a
+call after a pause it is a lot: idle cores start at 1 GHz and speed up within some 10 ms, each
+in its own way, and everybody waits for the slowest. That is what the judge measures from 4096
+on, and what happens in a program that does something else between two products.
+
+| 24 threads, 30 ms of other work before each call | 500 | 1000 | 2048 | 4096 |
+|---|---|---|---|---|
+| time that threads are busy, float / double / int8 | 57 / 60 / 48% | 65 / 68 / 65% | 72 / 72 / 70% | 88 / 95 / 83% |
+
+`share.hpp` lets the threads that pack the same blocks of B share the rows of C. Each one
+starts with its own rows and takes some from slower ones when it is done. In the end they help
+other teams. A row must not be computed for the second block of inner indices before the first
+is finished, so there is a counter per chunk of rows. `explore/sharing.cpp` tests that with the
+thread sanitizer.
+
+| ms after a pause, before -> now | 500 | 1000 | 2048 | 4096 |
+|---|---|---|---|---|
+| float | 0.38 -> 0.38 | 1.49 -> 1.17 | 11.1 -> 7.6 | 60 -> 52 |
+| double | 0.52 -> 0.50 | 2.74 -> 2.07 | 24.2 -> 18.1 | 115 -> 110 |
+| int8 | 0.27 -> 0.28 | 0.90 -> 0.75 | 5.2 -> 4.0 | 34 -> 30 |
+| int32 | 0.65 -> 0.53 | 3.4 -> 2.5 | 24.4 -> 19.2 | 120 -> 114 |
+| int64 | 1.21 -> 1.00 | 8.2 -> 4.9 | 44 -> 40.5 | 270 -> 268 |
+
+Ten random shapes of 3e8 to 1e10 products each: +18 to 42% for NN, +17 to 30% for TN, -4 to +29%
+for NT. TT computes the transposed product and does not share yet. Calls without a pause take
+as long as before, within 2% on average (int8 TN: 4% longer).
+
+The first version gained all that, but calls without a pause got slower: int8 at 500 from 58 to
+88 us. Each step below was needed to get that back, and most of my explanations on the way were
+wrong. The tools that helped were time stamps per thread, counting what threads do, and
+switching off one part at a time.
+
+- **Many readers of one cache line queue up.** 24 threads that look at the state of all others
+  at the end of a product take 15 us, although each reads just 24 words. The last thread to
+  finish pays most, and everybody waits for it. Now a thread asks two others, and counters tell
+  it if there is anything left at all.
+- **128 bytes apart, not 64.** The L2 prefetcher always fetches pairs of lines, so two threads
+  with a line each in one pair still take them from each other. int32 1019x4917x49: 521 -> 497 us.
+- **No common object in the inner loops**, even if nobody writes to it. Reading the pointers and
+  row skips from one that all threads use cost 8% for int32 at 1688x195x488. A copy per thread
+  costs nothing. I do not know what made those lines slow.
+- **An atomic operation waits for all pending stores.** With C on its way from memory that takes
+  1 to 4 us. So a thread takes a sixth of its remaining rows at a time instead of one chunk.
+- **Nobody takes the last chunk of a thread at work.** Those rows are in its cache, and moving
+  them costs time in this call and in the next one.
+- Below 40 us per thread, parts are fixed.
+
+It also helps if someone else uses a core: during one such run, fixed parts took 687 us and
+shared rows 482 (int32 1019x4917x49).
+
+The guard pages found a bug that only this could trigger: the list of prefetches kept its first
+size, which was always the largest as long as all threads started at the first block.
 
 ## First calls
 

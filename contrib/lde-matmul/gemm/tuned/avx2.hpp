@@ -10,6 +10,7 @@
 #include "ahead.hpp"
 #include "memory.hpp"
 #include "problem.hpp"
+#include "share.hpp"
 #include "strassen_table.hpp"
 #include "tuning.hpp"
 
@@ -50,17 +51,26 @@ inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, si
             dst[j * dstSkip + i] = src[i * srcSkip + j];
 }
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread. Few rows are
-// streamed.
-template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    const size_t M = i1 - i0;
+// The kernels that pack B, and share rows with other threads.
+template <typename T> void packedTile(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
     if constexpr (sizeof(T) == 1)
-        int8Tile(pr, i0, i1, j0, j1);
+        int8Tile(pr, share, j0, j1);
     else if constexpr (std::is_floating_point_v<T>)
-        M <= 16 ? fewRows<FpStreamKernels<T>>(pr, i0, i1, j0, j1) : fpDriver(pr, i0, i1, j0, j1);
+        fpDriver(pr, share, j0, j1);
     else
-        M <= (sizeof(T) == 4 ? 8 : 24) ? fewRows<IntStreamKernels<T>>(pr, i0, i1, j0, j1)
-                                       : integerTile(pr, i0, i1, j0, j1);
+        integerTile(pr, share, j0, j1);
+}
+
+// Computes columns [j0, j1) of C on the calling thread, for the rows that share gives it. Few
+// rows are streamed.
+template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
+    const size_t i0 = share.firstRow(), i1 = share.lastRow();
+    if constexpr (sizeof(T) > 1)
+        if (i1 - i0 <= (std::is_floating_point_v<T> ? 16 : sizeof(T) == 4 ? 8 : 24) && share.keep()) {
+            using Kernels = std::conditional_t<std::is_floating_point_v<T>, FpStreamKernels<T>, IntStreamKernels<T>>;
+            return fewRows<Kernels>(pr, i0, i1, j0, j1);
+        }
+    packedTile(pr, share, j0, j1);
 }
 
 #undef TARGET_ISA

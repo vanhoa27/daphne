@@ -11,6 +11,7 @@
 #include "ahead.hpp"
 #include "memory.hpp"
 #include "problem.hpp"
+#include "share.hpp"
 #include "strassen_table.hpp"
 #include "tuning.hpp"
 

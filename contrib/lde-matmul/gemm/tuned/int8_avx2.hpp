@@ -16,9 +16,11 @@ inline void int8Kernel4x4(size_t kc, const uint8_t *a, const uint8_t *b, uint8_t
             c[i * ldc + j] = static_cast<uint8_t>((add ? c[i * ldc + j] : 0) + acc[i][j]);
 }
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
-inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+// Computes columns [j0, j1) of C on the calling thread, for its own rows. Does not share any.
+inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, size_t j1) {
     constexpr size_t MC = 160, NC = 800, KC = 512;
+    const size_t i0 = share.firstRow(), i1 = share.lastRow();
+    share.keep();
     static constinit thread_local Scratch scratchA, scratchB;
     uint8_t *packedA = scratchA.get<uint8_t>(MC * KC), *packedB = scratchB.get<uint8_t>(NC * KC);
     for (size_t jc = j0; jc < j1; jc += NC) {

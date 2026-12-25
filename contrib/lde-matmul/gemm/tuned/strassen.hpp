@@ -206,23 +206,23 @@ struct StrassenCopies {
     Scratch a, b;
 };
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread, with
+// Computes columns [j0, j1) of C on the calling thread, for the rows that share gives it. Takes
 // Strassen's algorithm if the tile is large enough for it.
-template <typename T> void integerTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+template <typename T> void integerTile(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
     static constinit thread_local StrassenCopies copies;
     static const size_t LEVELS = explore("GEMM_LEVELS", 2), LEAF = explore("GEMM_LEAF", sizeof(T) == 4 ? 500 : 320),
                         SMALLEST = explore("GEMM_SMALLEST", 224);
     constexpr size_t W = Simd<T>::W;
 
-    const size_t M = i1 - i0, N = j1 - j0, least = std::min({M, N, pr.K});
+    const size_t i0 = share.firstRow(), i1 = share.lastRow(), M = i1 - i0, N = j1 - j0, least = std::min({M, N, pr.K});
     // Every level touches the blocks more often than the plain algorithm, out of
     // L3. With many threads there is too little of it left for each: on 24, two
     // levels are up to 20% slower than none.
     static const size_t MOST_THREADS = explore("GEMM_STHREADS", 8);
     const size_t possible = least >= 4 * SMALLEST ? 2 : least >= 2 * SMALLEST ? 1 : 0;
     const size_t levels = pr.threads > MOST_THREADS ? 0 : std::min(LEVELS, possible);
-    if (levels == 0)
-        return winogradTile(pr, i0, i1, j0, j1);
+    if (levels == 0 || !share.keep())
+        return winogradTile(pr, share, j0, j1);
 
     // Equal chunks, each cut into side x side x side blocks of about LEAF.
     const size_t side = size_t(1) << levels, largest = side * LEAF * 5 / 4;

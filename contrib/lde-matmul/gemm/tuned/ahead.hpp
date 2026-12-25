@@ -32,7 +32,8 @@ class LineQueue {
     Scratch scratch;
     const char **lines = nullptr;
     const char *harmless = nullptr;
-    size_t count = 0, used = 0, capacity = 0;
+    // Room for capacity lines of parts, and after them for a take of up to longest.
+    size_t count = 0, used = 0, capacity = 0, longest = 0;
     // Strassen's algorithm adds the most: up to four blocks each of A and C.
     static constexpr size_t MOST_PARTS = 8;
     Part parts[MOST_PARTS] = {};
@@ -55,6 +56,7 @@ class LineQueue {
         harmless = static_cast<const char *>(anyAddress);
         forget();
         capacity = count = used = 0;
+        longest = longestTake;
         lines = scratch.get<const char *>(longestTake);
         if (!active)
             std::fill_n(lines, longestTake, harmless);
@@ -65,8 +67,9 @@ class LineQueue {
     void restart(size_t lineCount, size_t longestTake) {
         if (!active)
             return;
-        if (lineCount != capacity) {
+        if (lineCount != capacity || longestTake > longest) {
             capacity = lineCount;
+            longest = longestTake;
             lines = scratch.get<const char *>(lineCount + longestTake);
             forget();
         }

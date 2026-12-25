@@ -400,21 +400,23 @@ void lookUpFlips(size_t groups, const uint8_t *tables, const uint8_t *flags, uin
 }
 
 struct Int8Scratch {
-    Scratch a, b, flags, tables, flips;
+    CopiedRows a;
+    Scratch b, flags, tables, flips;
     LineQueue ahead;
 };
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
-inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+// Computes columns [j0, j1) of C on the calling thread, for the rows that share gives it.
+inline void int8Tile(const Problem<uint8_t> &pr, RowShare &share, size_t j0, size_t j1) {
     static constinit thread_local Int8Scratch scratch;
     static const size_t MC = explore("GEMM_MC", 1008), KC = explore("GEMM_KC", 1024), NC = explore("GEMM_NC", 640);
     static const size_t AHEAD = explore("GEMM_AHEAD", 3);
     static const size_t FEW = explore("GEMM_FEW", 96), KCF = explore("GEMM_KCF", 256), NCF = explore("GEMM_NCF", 1024);
+    const size_t M = share.mostRows(), N = j1 - j0;
     // With few rows, loading B takes a large part of the time. Then the next
     // block moves into L2 during the current one, and both have to fit.
-    const bool few = i1 - i0 <= FEW;
-    const size_t mcMax = evenPart(i1 - i0, MC);
-    const size_t ncMax = roundUp(evenPart(j1 - j0, few ? NCF : NC), I8_NR);
+    const bool few = M <= FEW;
+    const size_t mcMax = evenPart(M, MC);
+    const size_t ncMax = roundUp(evenPart(N, few ? NCF : NC), I8_NR);
     // A narrow B can be deeper, see winogradTile.
     const size_t depth = few ? divide(KCF * NCF, std::min(ncMax, NCF)) : divide(KC * NC, std::min(ncMax, NC));
     const size_t kcMax = roundUp(evenPart(pr.K, depth), 8);
@@ -422,73 +424,91 @@ inline void int8Tile(const Problem<uint8_t> &pr, size_t i0, size_t i1, size_t j0
     uint8_t *tables = scratch.tables.get<uint8_t>(divUp(kcMax, 64) * FLIP_BLOCK);
     const Flips flips{scratch.flips.get<uint8_t>(2 * FLIP_ROWS / 8 * ncMax), ncMax};
     LineQueue &ahead = scratch.ahead;
-    ahead.begin(pr.bytes(i1 - i0, j1 - j0), packedB, kcMax / 4);
+    ahead.begin(pr.bytes(M, N), packedB, kcMax / 4);
 
-    for (size_t ic = i0; ic < i1; ic += mcMax) {
-        const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, I8_MR);
-        const EvenCut heights(mc, rowPanels);
-        // Rows of the next block of B to fetch during a row of tiles.
-        const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
+    const size_t blocksOfB = divUp(N, ncMax);
+    // The flips are computed for eight rows at a time.
+    share.plan<uint8_t>(mcMax, divUp(pr.K, kcMax) * blocksOfB, kcMax * ncMax, 24);
+    if (pr.transA)
+        scratch.a.begin<uint8_t>(share, roundUp(kcMax, 16) + 64);
+
+    // Rows of the next block of B to fetch during a row of tiles.
+    const size_t nextRows = few && !pr.transB ? divUp(kcMax, divUp(mcMax, I8_MR)) : 0;
+    size_t step = 0;
+    for (size_t ic = share.firstRow(), rowBlock = 0; rowBlock < divUp(M, mcMax); ++rowBlock, ic += mcMax)
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0), groups = divUp(kc, 8), panelStep = I8_NR * roundUp(kc, 4);
-            const uint8_t *a = pr.a(ic, p0);
-            size_t lda = pr.lda;
-            if (pr.transA) {
-                lda = roundUp(kcMax, 16) + 64;
-                uint8_t *rows = scratch.a.get<uint8_t>(roundUp(mcMax, 16) * lda);
-                transposeBytes(a, pr.lda, kc, mc, rows, lda);
-                a = rows;
-            }
-
-            for (size_t jc = j0; jc < j1; jc += ncMax) {
+            for (size_t jc = j0; jc < j1; jc += ncMax, ++step) {
+                if (!share.worthPacking(step))
+                    continue;
                 const size_t nc = std::min(ncMax, j1 - jc), panels = divUp(nc, I8_NR);
-                packInt8Block(pr, p0, kc, jc, nc, packedB, panelStep, flags, 64 * groups);
-
-                // Adds the flips of the next rows.
-                size_t flipped = 0;
-                const auto flipMore = [&]() __attribute__((target(TARGET_ISA))) {
-                    const size_t rows = std::min(FLIP_ROWS, mc - flipped);
-                    static const size_t CHUNK = explore("GEMM_FLIPK", 512);
-                    // The tables stay in L1 this way.
-                    for (size_t p = 0; p < kc; p += CHUNK) {
-                        const size_t depth = std::min(CHUNK, kc - p);
-                        tabulateLowBits(a + flipped * lda + p, lda, rows, depth, tables);
-                        withConstant<FLIP_ROWS / 8>(
-                            divUp(rows, 8), [&]<size_t E>(Constant<E>) __attribute__((target(TARGET_ISA))) {
-                                for (size_t w = 0; w < panels; ++w)
-                                    lookUpFlips<E>(divUp(depth, 8), tables, flags + w * 64 * groups + p * 8,
-                                                   flips.eightRows(flipped) + w * 64, flips.skip, p != 0);
-                            });
+                const bool lastBlock = jc + ncMax >= j1;
+                // Rows of tiles so far, in this block of B.
+                size_t r = 0;
+                while (const Rows rows = share.take(step)) {
+                    if (r == 0)
+                        packInt8Block(pr, p0, kc, jc, nc, packedB, panelStep, flags, 64 * groups);
+                    const size_t mc = rows.count(), rowPanels = divUp(mc, I8_MR);
+                    const EvenCut heights(mc, rowPanels);
+                    const uint8_t *a = pr.a(rows.begin, p0);
+                    size_t lda = pr.lda;
+                    if (pr.transA) {
+                        lda = scratch.a.skip();
+                        a = scratch.a.get<uint8_t>(share, rows, step / blocksOfB, [&](size_t row, size_t count, uint8_t *to) __attribute__((target(TARGET_ISA))) {
+                            transposeBytes(pr.a(row, p0), pr.lda, kc, count, to, lda);
+                        });
                     }
-                    flipped += rows;
-                };
 
-                for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = heights[r];
-                    ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
-                    const bool lastPanel = r + 1 == rowPanels, lastBlock = jc + ncMax >= j1;
-                    // The flips need rows of A earlier than the kernel does.
-                    const size_t early = i + FLIP_ROWS;
-                    if ((AHEAD & 1) && early < mc)
-                        ahead.addRows(a + early * lda, lda, std::min(mr, mc - early), kc);
-                    else if ((AHEAD & 1) && mc > FLIP_ROWS && !lastBlock)
-                        ahead.addRows(a + (early - mc) * lda, lda, std::min(mr, 2 * mc - early), kc);
-                    const size_t next = lastPanel ? 0 : i + mr;
-                    if ((AHEAD & 2) && !(lastPanel && lastBlock))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc, std::min(I8_MR, mc - next), nc);
-                    if (nextRows) {
-                        const size_t p = (lastBlock ? p0 + kcMax : p0) + r * nextRows;
-                        if (p < pr.K)
-                            ahead.addRows(pr.b(p, lastBlock ? j0 : jc + ncMax), pr.ldb, nextRows, ncMax);
+                    // Adds the flips of the next rows.
+                    size_t flipped = 0;
+                    const auto flipMore = [&]() __attribute__((target(TARGET_ISA))) {
+                        const size_t rows = std::min(FLIP_ROWS, mc - flipped);
+                        static const size_t CHUNK = explore("GEMM_FLIPK", 512);
+                        // The tables stay in L1 this way.
+                        for (size_t p = 0; p < kc; p += CHUNK) {
+                            const size_t depth = std::min(CHUNK, kc - p);
+                            tabulateLowBits(a + flipped * lda + p, lda, rows, depth, tables);
+                            withConstant<FLIP_ROWS / 8>(
+                                divUp(rows, 8), [&]<size_t E>(Constant<E>) __attribute__((target(TARGET_ISA))) {
+                                    for (size_t w = 0; w < panels; ++w)
+                                        lookUpFlips<E>(divUp(depth, 8), tables, flags + w * 64 * groups + p * 8,
+                                                       flips.eightRows(flipped) + w * 64, flips.skip, p != 0);
+                                });
+                        }
+                        flipped += rows;
+                    };
+
+                    // The rows after a chunk are most likely the next chunk.
+                    const bool goesOn = share.shared() && !pr.transA && share.owns(rows) &&
+                                        rows.end + FLIP_ROWS + I8_MR <= share.lastRow();
+                    for (size_t panel = 0, i = 0; panel < rowPanels; ++panel, ++r) {
+                        const size_t mr = heights[panel];
+                        ahead.restart(I8_MR * ((kc + nc) / CACHE_LINE + 2) + nextRows * (ncMax / CACHE_LINE + 1), kc / 4);
+                        const bool lastPanel = panel + 1 == rowPanels && !goesOn;
+                        // The flips need rows of A earlier than the kernel does.
+                        const size_t early = i + FLIP_ROWS;
+                        if ((AHEAD & 1) && (early < mc || goesOn))
+                            ahead.addRows(a + early * lda, lda, goesOn ? mr : std::min(mr, mc - early), kc);
+                        else if ((AHEAD & 1) && mc > FLIP_ROWS && !lastBlock)
+                            ahead.addRows(a + (early - mc) * lda, lda, std::min(mr, 2 * mc - early), kc);
+                        const size_t next = lastPanel ? 0 : i + mr;
+                        if ((AHEAD & 2) && !(lastPanel && lastBlock))
+                            ahead.addRows(lastPanel ? pr.c(ic, jc + ncMax) : pr.c(rows.begin + next, jc), pr.ldc,
+                                          goesOn ? I8_MR : std::min(I8_MR, mc - next), nc);
+                        if (nextRows) {
+                            const size_t p = (lastBlock ? p0 + kcMax : p0) + r * nextRows;
+                            if (p < pr.K)
+                                ahead.addRows(pr.b(p, lastBlock ? j0 : jc + ncMax), pr.ldb, nextRows, ncMax);
+                        }
+                        ahead.finish(kc / 4);
+                        if (i + mr > flipped)
+                            flipMore();
+                        INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, panelStep, pr.c(rows.begin + i, jc), pr.ldc,
+                                             flips, i, p0 != 0, ahead);
+                        i += mr;
                     }
-                    ahead.finish(kc / 4);
-                    if (i + mr > flipped)
-                        flipMore();
-                    INT8_KERNELS[mr - 1](kc, nc, a + i * lda, lda, packedB, panelStep, pr.c(ic + i, jc), pr.ldc, flips,
-                                         i, p0 != 0, ahead);
-                    i += mr;
+                    share.finish(rows);
                 }
             }
         }
-    }
 }

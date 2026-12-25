@@ -98,12 +98,13 @@ template <typename T> void panelTerms(const T *b, size_t kc, size_t vectors, T *
 }
 
 struct WinogradScratch {
-    Scratch a, b, terms;
+    CopiedRows a;
+    Scratch b, terms;
     LineQueue ahead;
 };
 
-// Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
-template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
+// Computes columns [j0, j1) of C on the calling thread, for the rows that share gives it.
+template <typename T> void winogradTile(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
     using S = Simd<T>;
     using Kernels = WinogradKernels<T>;
     constexpr size_t W = S::W, MR = Kernels::MR, NR = Kernels::NR;
@@ -114,72 +115,90 @@ template <typename T> void winogradTile(const Problem<T> &pr, size_t i0, size_t 
 
     // With few rows, loading B takes a large part of the time. Then the next
     // block moves into L2 during the current one, and both have to fit.
-    const bool few = i1 - i0 <= FEW;
-    const size_t NC = few ? NCF : blocking.nc, ncMax = roundUp(evenPart(j1 - j0, NC), NR);
+    const size_t M = share.mostRows(), N = j1 - j0;
+    const bool few = M <= FEW;
+    const size_t NC = few ? NCF : blocking.nc, ncMax = roundUp(evenPart(N, NC), NR);
     // A narrow B leaves room in L2 for a deeper block, and then every tile of C is
     // loaded and stored less often.
     const size_t KC = divide(few ? KCF * NCF : blocking.kc * blocking.nc, std::min(ncMax, NC));
-    const size_t mcMax = evenPart(i1 - i0, MC);
+    const size_t mcMax = evenPart(M, MC);
     const size_t kcMax = roundUp(evenPart(pr.K, KC), 2);
     T *packedB = scratch.b.template get<T>((kcMax + W) * (ncMax + NR));
     T *columnTerms = scratch.terms.template get<T>(ncMax + NR + mcMax), *rowTerms = columnTerms + ncMax + NR;
     LineQueue &ahead = scratch.ahead;
-    ahead.begin(pr.bytes(i1 - i0, j1 - j0), packedB, kcMax);
+    ahead.begin(pr.bytes(M, N), packedB, kcMax);
 
-    for (size_t ic = i0; ic < i1; ic += mcMax) {
-        const size_t mc = std::min(mcMax, i1 - ic), rowPanels = divUp(mc, MR);
-        const EvenCut heights(mc, rowPanels);
-        // Rows of the next block of B to fetch during a row of tiles.
-        const size_t nextRows = few && !pr.transB ? divUp(kcMax, rowPanels) : 0;
+    const size_t blocksOfB = divUp(N, ncMax);
+    share.plan<T>(mcMax, divUp(pr.K, kcMax) * blocksOfB, kcMax * ncMax, 12);
+    if (pr.transA)
+        scratch.a.template begin<T>(share, rowSkipFor<T>(kcMax));
+
+    // Rows of the next block of B to fetch during a row of tiles.
+    const size_t nextRows = few && !pr.transB ? divUp(kcMax, divUp(std::min(M, mcMax), MR)) : 0;
+    size_t step = 0;
+    for (size_t ic = share.firstRow(), rowBlock = 0; rowBlock < divUp(M, mcMax); ++rowBlock, ic += mcMax)
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
-            const T *a = pr.a(ic, p0);
-            size_t lda = pr.lda;
-            if (pr.transA) {
-                lda = rowSkipFor<T>(kcMax);
-                T *rows = scratch.a.template get<T>((mcMax + W) * lda);
-                transposeInto(a, pr.lda, mc, kc, rows, lda);
-                a = rows;
-            }
-            for (size_t jc = j0; jc < j1; jc += ncMax) {
+            for (size_t jc = j0; jc < j1; jc += ncMax, ++step) {
+                if (!share.worthPacking(step))
+                    continue;
                 const size_t nc = std::min(ncMax, j1 - jc);
-                packBlock(pr, p0, kc, jc, nc, Kernels::NV, packedB);
-                for (size_t j = 0; j < nc; j += NR)
-                    panelTerms(packedB + j * kc, kc, divUp(std::min(NR, nc - j), W), columnTerms + j);
-                for (size_t r = 0, i = 0; r < rowPanels; ++r) {
-                    const size_t mr = heights[r];
-                    // Right before their use, when these rows are in L2 already.
-                    if (jc == j0)
-                        for (size_t x = i; x < i + mr; ++x)
-                            rowTerms[x] = rowTerm(a + x * lda, kc);
-                    ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2) +
-                                      nextRows * (ncMax * sizeof(T) / CACHE_LINE + 1),
-                                  kc);
-                    const bool lastPanel = r + 1 == rowPanels;
-                    const size_t next = lastPanel ? 0 : i + mr, rows = std::min(MR, mc - next);
-                    if (AHEAD & 1)
-                        ahead.addRows(a + next * lda, lda * sizeof(T), rows, kc * sizeof(T));
-                    if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
-                        ahead.addRows(pr.c(ic + next, lastPanel ? jc + ncMax : jc), pr.ldc * sizeof(T), rows,
-                                      nc * sizeof(T));
-                    if (nextRows) {
-                        const bool sameDepth = jc + ncMax < j1;
-                        const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
-                        if (p < pr.K)
-                            ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb * sizeof(T), nextRows,
-                                          ncMax * sizeof(T));
+                // Rows of tiles so far, in this block of B.
+                size_t r = 0;
+                while (const Rows rows = share.take(step)) {
+                    if (r == 0) {
+                        packBlock(pr, p0, kc, jc, nc, Kernels::NV, packedB);
+                        for (size_t j = 0; j < nc; j += NR)
+                            panelTerms(packedB + j * kc, kc, divUp(std::min(NR, nc - j), W), columnTerms + j);
                     }
-                    ahead.finish(kc);
-                    for (size_t j = 0; j < nc; j += NR) {
-                        const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
-                        Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc, rowTerms + i,
-                                                            columnTerms + j, pr.c(ic + i, jc + j), pr.ldc,
-                                                            S::firstLanes(cols - (vectors - 1) * W), p0 != 0,
-                                                            ahead.take(kc));
+                    const size_t mc = rows.count(), rowPanels = divUp(mc, MR);
+                    const EvenCut heights(mc, rowPanels);
+                    const T *a = pr.a(rows.begin, p0);
+                    size_t lda = pr.lda;
+                    if (pr.transA) {
+                        lda = scratch.a.skip();
+                        a = scratch.a.template get<T>(share, rows, step / blocksOfB, [&](size_t row, size_t count, T *to) __attribute__((target(TARGET_ISA))) {
+                            transposeInto(pr.a(row, p0), pr.lda, count, kc, to, lda);
+                        });
                     }
-                    i += mr;
+                    const bool goesOn = share.shared() && !pr.transA && rows.end + MR <= share.lastRow() && share.owns(rows);
+                    for (size_t panel = 0, i = 0; panel < rowPanels; ++panel, ++r) {
+                        const size_t mr = heights[panel];
+                        // Right before their use, when these rows are in L2 already.
+                        if (jc == j0 || share.shared())
+                            for (size_t x = i; x < i + mr; ++x)
+                                rowTerms[x] = rowTerm(a + x * lda, kc);
+                        ahead.restart(MR * ((kc + nc) * sizeof(T) / CACHE_LINE + 2) +
+                                          nextRows * (ncMax * sizeof(T) / CACHE_LINE + 1),
+                                      kc);
+                        // The rows after a chunk are most likely the next chunk.
+                        const bool lastPanel = panel + 1 == rowPanels && !goesOn;
+                        const size_t next = lastPanel ? 0 : i + mr, height = goesOn ? MR : std::min(MR, mc - next);
+                        if (AHEAD & 1)
+                            ahead.addRows(lastPanel && !pr.transA ? pr.a(ic, p0) : a + next * lda, lda * sizeof(T), height,
+                                          kc * sizeof(T));
+                        if ((AHEAD & 2) && !(lastPanel && jc + ncMax >= j1))
+                            ahead.addRows(lastPanel ? pr.c(ic, jc + ncMax) : pr.c(rows.begin + next, jc),
+                                          pr.ldc * sizeof(T), height, nc * sizeof(T));
+                        if (nextRows) {
+                            const bool sameDepth = jc + ncMax < j1;
+                            const size_t p = (sameDepth ? p0 : p0 + kcMax) + r * nextRows;
+                            if (p < pr.K)
+                                ahead.addRows(pr.b(p, sameDepth ? jc + ncMax : j0), pr.ldb * sizeof(T), nextRows,
+                                              ncMax * sizeof(T));
+                        }
+                        ahead.finish(kc);
+                        for (size_t j = 0; j < nc; j += NR) {
+                            const size_t cols = std::min(NR, nc - j), vectors = divUp(cols, W);
+                            Kernels::table[vectors - 1][mr - 1](kc, a + i * lda, lda, packedB + j * kc, rowTerms + i,
+                                                                columnTerms + j, pr.c(rows.begin + i, jc + j), pr.ldc,
+                                                                S::firstLanes(cols - (vectors - 1) * W), p0 != 0,
+                                                                ahead.take(kc));
+                        }
+                        i += mr;
+                    }
+                    share.finish(rows);
                 }
             }
         }
-    }
 }
