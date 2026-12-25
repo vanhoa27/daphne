@@ -12,6 +12,10 @@
 // fetching. It matters that it does: lines prefetched by the core itself occupy its 12
 // fill buffers for as long as memory takes to deliver them.
 //
+// Each row is also fetched into L1 just before its use, although it is in L2 by then. If
+// rows are a multiple of 4 KiB apart they all share one L1 set, so every line is gone
+// before the next tile needs its other half.
+//
 // The price is that all sums are loaded and stored every 32 inner indices:
 // 22 products per cycle for float instead of 28.
 //
@@ -36,33 +40,16 @@ template <typename T, size_t MR, size_t NV>
     }
 }
 
-#ifndef WCOPYAHEAD
-#define WCOPYAHEAD 64
-#endif
-// Columns of B that the tile copies next to each other meanwhile.
-constexpr size_t NEAR_STEP = 192;
-template <typename T> struct NextStrip {
-    const T *b;
-    size_t ldb;
-    T *near;
-    typename Simd<T>::Mask last;
-    template <size_t VECTORS> [[gnu::always_inline]] void copyRow() {
-        using S = Simd<T>;
-#pragma GCC unroll 4
-        for (size_t v = 0; v + 1 < VECTORS; ++v)
-            S::store(near + v * S::W, S::load(b + v * S::W));
-        S::store(near + (VECTORS - 1) * S::W, S::load(b + (VECTORS - 1) * S::W, last));
-        b += ldb;
-        near += NEAR_STEP / sizeof(T);
-    }
-};
+// The lines a tile of so many columns touches in a row of B, in bytes.
+template <typename T> constexpr size_t wideLines(size_t columns) { return roundUp(columns * sizeof(T), CACHE_LINE); }
 
 // T[MR x NV vectors] += B[kc x MR]^T * A^T[kc x NV vectors], or = if accumulate is
-// not set. Rows of B are ldb apart. FETCH: prefetch along all of them.
-template <typename T, size_t MR, size_t NV, bool FETCH, size_t COPY = 0>
+// not set. Rows of B are ldb apart. FETCH: prefetch as many lines as the tile is wide
+// in each of kc rows from ahead on.
+template <typename T, size_t MR, size_t NV, bool FETCH>
     requires std::is_floating_point_v<T>
 [[gnu::always_inline]] inline void wideTile(size_t kc, const T *b, size_t ldb, const T *packedA, T *t, size_t ldt,
-                                            bool accumulate, NextStrip<T> next = {}) {
+                                            bool accumulate, const T *ahead) {
     using S = Simd<T>;
     constexpr size_t W = S::W;
     typename S::V acc[MR][NV];
@@ -71,27 +58,22 @@ template <typename T, size_t MR, size_t NV, bool FETCH, size_t COPY = 0>
 #pragma GCC unroll 8
         for (size_t v = 0; v < NV; ++v)
             acc[i][v] = accumulate ? S::load(t + i * ldt + v * W) : S::zero();
-    const auto fetch = [&](const T *row) __attribute__((always_inline, target(TARGET_ISA))) {
-        // As many lines as the tile is wide, from one line behind it on.
-        constexpr size_t WIDTH = roundUp(MR * sizeof(T), CACHE_LINE);
-        if constexpr (FETCH && COPY > 0) {
+    const auto fetch = [&](size_t q) __attribute__((always_inline, target(TARGET_ISA))) {
+        if constexpr (FETCH) {
 #pragma GCC unroll 4
-            for (size_t l = 0; l < WIDTH; l += CACHE_LINE)
-                _mm_prefetch(reinterpret_cast<const char *>(next.b) + WCOPYAHEAD + CACHE_LINE + l, _MM_HINT_T1);
-            next.template copyRow<COPY>();
-        } else if constexpr (FETCH)
-#pragma GCC unroll 4
-            for (size_t l = 0; l < WIDTH; l += CACHE_LINE)
-                _mm_prefetch(reinterpret_cast<const char *>(row) + WIDTH + CACHE_LINE + l, _MM_HINT_T1);
+            for (size_t l = 0; l < wideLines<T>(MR); l += CACHE_LINE)
+                _mm_prefetch(reinterpret_cast<const char *>(ahead + q * ldb) + l, _MM_HINT_T1);
+            _mm_prefetch(reinterpret_cast<const char *>(b + (q + 2) * ldb), _MM_HINT_T0);
+        }
     };
-    for (; kc >= 2; kc -= 2, b += 2 * ldb, packedA += 2 * NV * W) {
-        fetch(b);
-        fetch(b + ldb);
+    for (; kc >= 2; kc -= 2, b += 2 * ldb, ahead += 2 * ldb, packedA += 2 * NV * W) {
+        fetch(0);
+        fetch(1);
         wideStep<T, MR, NV>(b, packedA, acc);
         wideStep<T, MR, NV>(b + ldb, packedA + NV * W, acc);
     }
     if (kc) {
-        fetch(b);
+        fetch(0);
         wideStep<T, MR, NV>(b, packedA, acc);
     }
 #pragma GCC unroll 32
@@ -104,11 +86,12 @@ template <typename T, size_t MR, size_t NV, bool FETCH, size_t COPY = 0>
 // The same for integers, without the terms. T has to start as zeros.
 template <typename T, size_t MR, size_t NV, bool FETCH>
     requires std::is_integral_v<T>
-[[gnu::always_inline]] inline void wideTile(size_t kc, const T *b, size_t ldb, const T *packedA, T *t, size_t ldt, bool) {
+[[gnu::always_inline]] inline void wideTile(size_t kc, const T *b, size_t ldb, const T *packedA, T *t, size_t ldt, bool,
+                                            const T *ahead) {
     using S = Simd<T>;
     constexpr size_t W = S::W;
     if (kc >= 4)
-        winogradLoop<MR, NV, true, FETCH>(kc / 4, b, ldb, packedA, t, nullptr, ldt);
+        winogradLoop<MR, NV, true, FETCH>(kc / 4, b, ldb, packedA, t, ahead, ldt);
     // The last block of inner indices may not consist of whole rounds.
     for (size_t p = kc / 4 * 4; p < kc; p += 2)
         for (size_t i = 0; i < MR; ++i)
@@ -132,9 +115,6 @@ template <typename T>
     S::store(terms, sum, mask);
 }
 
-#ifndef WCOPYAHEAD
-#define WCOPYAHEAD 64
-#endif
 template <typename T> constexpr size_t WIDE_MR = std::is_floating_point_v<T> ? FP_MR : INT_MR;
 template <typename T> constexpr size_t WIDE_NV = std::is_floating_point_v<T> ? FP_NV : INT_NV;
 
@@ -143,30 +123,21 @@ template <typename T> constexpr size_t WIDE_NV = std::is_floating_point_v<T> ? F
 // to the terms of the columns of B.
 template <typename T, size_t LAST>
 void wideKernel(size_t kc, size_t nc, size_t m, const T *b, size_t ldb, const T *packedA, T *t, bool accumulate,
-                T *termsOfB) {
+                T *termsOfB, const T *nextB) {
     constexpr size_t W = Simd<T>::W, NV = WIDE_NV<T>, NR = NV * W;
-    static const size_t NEAR = explore("GEMM_NEAR", 0);
-    const bool collide = std::is_floating_point_v<T> && (NEAR == 2 || (NEAR && kc <= 48 && ldb * sizeof(T) % 1024 == 0));
-    alignas(64) T near[2][48 * NEAR_STEP / sizeof(T)];
-    bool other = false;
-    const T *from = b;
-    size_t fromStep = ldb;
+    // What to fetch during a tile: one line behind it, and at the end of the rows, the
+    // start of the next ones.
+    const auto ahead = [&](size_t j, size_t columns) {
+        const size_t x = j + (wideLines<T>(columns) + CACHE_LINE) / sizeof(T);
+        return x < nc ? b + x : nextB + (x - nc);
+    };
     size_t j = 0;
     // For few vectors, tiles with 24 sums, for the reasons given in fp_tall_avx512.hpp. The
     // compiler manages these: the elements of B are next to each other.
     if constexpr (std::is_floating_point_v<T> && LAST <= 3)
         if (m == LAST * W)
-            for (constexpr size_t TALL = 24 / LAST; j + TALL <= nc; j += TALL) {
-                constexpr size_t VECTORS = divUp(TALL, W);
-                if (collide && j + 2 * TALL <= nc) {
-                    wideTile<T, TALL, LAST, true, VECTORS>(kc, from, fromStep, packedA, t + j * m, m, accumulate,
-                        {b + j + TALL, ldb, near[other], Simd<T>::firstLanes(TALL - (VECTORS - 1) * W)});
-                    from = near[other], fromStep = NEAR_STEP / sizeof(T), other = !other;
-                } else {
-                    wideTile<T, TALL, LAST, true>(kc, from, fromStep, packedA, t + j * m, m, accumulate);
-                    from = b + j + TALL, fromStep = ldb;
-                }
-            }
+            for (constexpr size_t TALL = 24 / LAST; j + TALL <= nc; j += TALL)
+                wideTile<T, TALL, LAST, true>(kc, b + j, ldb, packedA, t + j * m, m, accumulate, ahead(j, TALL));
 
     const size_t tiles = divUp(nc - j, WIDE_MR<T>);
     const EvenCut heights(nc - j, tiles);
@@ -181,34 +152,21 @@ void wideKernel(size_t kc, size_t nc, size_t m, const T *b, size_t ldb, const T 
         withConstant<WIDE_MR<T>>(mr, [&]<size_t MR>(Constant<MR>) __attribute__((always_inline, target(TARGET_ISA))) {
             const T *x = b + j;
             T *out = t + j * m;
-            if constexpr (std::is_floating_point_v<T>)
-                if (collide) {
-                    const T *y = from; const size_t step = fromStep;
-                    const size_t after = std::min<size_t>(6, nc - j - MR);
-                    const NextStrip<T> next = {b + j + (after ? MR : 0), ldb, near[other], Simd<T>::firstLanes(after ? after : MR)};
-                    from = near[other], fromStep = NEAR_STEP / sizeof(T), other = !other;
-                    if (m <= NR)
-                        return wideTile<T, MR, LAST, true, 1>(kc, y, step, packedA, out, m, accumulate, next);
-                    wideTile<T, MR, NV, true, 1>(kc, y, step, packedA, out, m, accumulate, next);
-                    size_t i = NR;
-                    for (; i + NR < m; i += NR)
-                        wideTile<T, MR, NV, false>(kc, y, step, packedA + i * kc, out + i, m, accumulate);
-                    return wideTile<T, MR, LAST, false>(kc, y, step, packedA + i * kc, out + i, m, accumulate);
-                }
+            const T *next = ahead(j, MR);
             if (m <= NR)
-                return wideTile<T, MR, LAST, true>(kc, x, ldb, packedA, out, m, accumulate);
-            wideTile<T, MR, NV, true>(kc, x, ldb, packedA, out, m, accumulate);
+                return wideTile<T, MR, LAST, true>(kc, x, ldb, packedA, out, m, accumulate, next);
+            wideTile<T, MR, NV, true>(kc, x, ldb, packedA, out, m, accumulate, next);
             size_t i = NR;
             for (; i + NR < m; i += NR)
-                wideTile<T, MR, NV, false>(kc, x, ldb, packedA + i * kc, out + i, m, accumulate);
-            wideTile<T, MR, LAST, false>(kc, x, ldb, packedA + i * kc, out + i, m, accumulate);
+                wideTile<T, MR, NV, false>(kc, x, ldb, packedA + i * kc, out + i, m, accumulate, next);
+            wideTile<T, MR, LAST, false>(kc, x, ldb, packedA + i * kc, out + i, m, accumulate, next);
         });
         j += mr;
     }
 }
 
 template <typename T> struct WideKernels {
-    using Fn = void (*)(size_t, size_t, size_t, const T *, size_t, const T *, T *, bool, T *);
+    using Fn = void (*)(size_t, size_t, size_t, const T *, size_t, const T *, T *, bool, T *, const T *);
     template <size_t... V> static constexpr std::array<Fn, WIDE_NV<T>> all(std::index_sequence<V...>) {
         return {wideKernel<T, V + 1>...};
     }
@@ -259,8 +217,10 @@ template <typename T> void wideDriver(const Problem<T> &pr, size_t i0, size_t i1
             std::fill_n(t, nc * m, T(0));
             std::fill_n(termsOfB, nc, T(0));
         }
-        for (size_t p0 = 0; p0 < pr.K; p0 += kcMax)
-            kernel(std::min(kcMax, pr.K - p0), nc, m, pr.b(p0, jc), pr.ldb, packedA + p0 * m, t, p0 != 0, termsOfB);
+        for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
+            const T *next = p0 + kcMax < pr.K ? pr.b(p0 + kcMax, jc) : pr.b(0, jc + ncMax < j1 ? jc + ncMax : j0);
+            kernel(std::min(kcMax, pr.K - p0), nc, m, pr.b(p0, jc), pr.ldb, packedA + p0 * m, t, p0 != 0, termsOfB, next);
+        }
         if constexpr (INTEGER)
             for (size_t j = 0; j < nc; ++j) {
                 const auto term = S::broadcast(termsOfB + j);

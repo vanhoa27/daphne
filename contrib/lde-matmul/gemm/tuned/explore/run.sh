@@ -26,7 +26,7 @@ if [[ ! -x $out/$name || $(cat "$out/$name.flags" 2>/dev/null) != "$build" ]] ||
     # shellcheck disable=SC2086
     if ! g++ "${flags[@]}" ${GEMM_EXPLORE_FLAGS:-} -I"$here/.." -o "$out/$name" "$here/$name.cpp" 2>"$out/$name.errors"; then
         # Templates turn one mistake into hundreds of lines.
-        grep -E 'error|required from here' "$out/$name.errors" | head -n 12 >&2
+        grep -iE 'error:|required from here' "$out/$name.errors" | head -n 12 >&2
         exit 1
     fi
     echo "$build" >"$out/$name.flags"

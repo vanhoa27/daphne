@@ -25,7 +25,8 @@
 // With WIDE, A and B change roles, see wide.hpp: b is a packed panel of A^T, and a
 // points to MR neighbouring columns of B, whose rows are lda apart. The sums are
 // added to those in memory, which are sumSkip apart. FETCH prefetches further along
-// the rows of B then. All at once would be cheaper to write, but 10% slower.
+// the rows of B then, from ahead on, and the next rows into L1. All at once would be
+// cheaper to write, but 10% slower.
 //
 // Registers: from 0 on the sums, up to 23 the odd and then the even rows of B, 24
 // to 27 x and y of two rows in turns, 28 t, 29 and 30 p of two groups in turns.
@@ -33,7 +34,7 @@
 // for any MR and NV.
 template <size_t MR, size_t NV, bool WIDE = false, bool FETCH = true, typename T>
 [[gnu::always_inline]] inline void winogradLoop(size_t rounds, const T *a, size_t lda, const T *b, T *sums,
-                                                const char *const *ahead, size_t sumSkip = 0) {
+                                                const void *ahead, size_t sumSkip = 0) {
     static_assert(MR * NV + 2 * NV <= 24);
     // Three rows further, or for WIDE, the distance of three rows in bytes.
     const T *a3 = WIDE ? reinterpret_cast<const T *>(3 * lda * sizeof(T)) : a + 3 * lda, *nextA, *nextB;
@@ -102,13 +103,17 @@ template <size_t MR, size_t NV, bool WIDE = false, bool FETCH = true, typename T
                 mov \i * 8(%[ahead]), %[line]
                 prefetcht1 (%[line])
             .elseif \i == 0
-                prefetcht1 %c[distance](%[a])
+                prefetcht1 (%[ahead])
+                prefetcht0 (%[nextA])
             .elseif \i == 1
-                prefetcht1 %c[distance](%[a], %[lda])
+                prefetcht1 (%[ahead], %[lda])
+                prefetcht0 (%[nextA], %[lda])
             .elseif \i == 2
-                prefetcht1 %c[distance](%[a], %[lda], 2)
+                prefetcht1 (%[ahead], %[lda], 2)
+                prefetcht0 (%[nextA], %[lda], 2)
             .else
-                prefetcht1 %c[distance](%[a], %[a3])
+                prefetcht1 (%[ahead], %[a3])
+                prefetcht0 (%[nextA], %[a3])
             .endif
         .endm
         # Vector v of an even and an odd row of B.
@@ -192,6 +197,8 @@ template <size_t MR, size_t NV, bool WIDE = false, bool FETCH = true, typename T
         .if !%c[wide]
             add $4 * %c[size], %[a3]
             add $32, %[ahead]
+        .elseif %c[fetch]
+            lea (%[ahead], %[lda], 4), %[ahead]
         .endif
         dec %[rounds]
         jnz 1b
@@ -223,7 +230,7 @@ template <size_t MR, size_t NV, bool WIDE = false, bool FETCH = true, typename T
                  : [rounds] "+r"(rounds), [a] "+r"(a), [a3] "+r"(a3), [b] "+r"(b), [ahead] "+r"(ahead),
                    [sums] "+r"(sums), [nextA] "=&r"(nextA), [nextB] "=&r"(nextB), [line] "=&r"(line)
                  : [lda] "r"(lda * sizeof(T)), [sumSkip] "r"(sumSkip * sizeof(T)), [mr] "i"(MR), [nv] "i"(NV),
-                   [size] "i"(sizeof(T)), [wide] "i"(WIDE), [fetch] "i"(FETCH), [distance] "i"(WIDE_AHEAD_BYTES)
+                   [size] "i"(sizeof(T)), [wide] "i"(WIDE), [fetch] "i"(FETCH)
                  : "memory", "cc", "zmm0", "zmm1", "zmm2", "zmm3", "zmm4", "zmm5", "zmm6", "zmm7", "zmm8", "zmm9",
                    "zmm10", "zmm11", "zmm12", "zmm13", "zmm14", "zmm15", "zmm16", "zmm17", "zmm18", "zmm19", "zmm20",
                    "zmm21", "zmm22", "zmm23", "zmm24", "zmm25", "zmm26", "zmm27", "zmm28", "zmm29", "zmm30");

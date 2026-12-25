@@ -32,7 +32,7 @@ constexpr size_t FP_STREAM_DEPTH = 22, INT_STREAM_DEPTH = 24, STREAM_AHEAD_BYTES
 constexpr size_t INT_MR = 4, INT_NV = 4;
 // How far ahead B is prefetched when it is read in place, see wide.hpp, and up to
 // what size it is assumed to be in L3.
-constexpr size_t WIDE_AHEAD_BYTES = 128, WIDE_L3_BYTES = 16 << 20;
+constexpr size_t WIDE_L3_BYTES = 16 << 20;
 template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 // For lambdas, which do not take over the target of the region they are in.
