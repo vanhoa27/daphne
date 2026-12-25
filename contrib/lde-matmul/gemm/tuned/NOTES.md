@@ -339,6 +339,22 @@ these sizes:
 - Tiny products fit a single tile. Going there directly saves a third: 8 x 8 x 8 double
   146 -> 113 cycles, 10 x 10 x 10 float 217 -> 143.
 
+## Small integers
+
+The score uses integers from the full range, but real ones are often small. Van Hoa allowed a
+faster path if it costs full-range data nothing noticeable (Dec 24). `short_integers.hpp`
+multiplies 32 pairs of 16-bit numbers at once. Before that it looks at all elements of both
+operands. That ends at the first that does not fit, one of the first 16 for random data.
+
+| p/c on one core, values 0 to 100 | 64 | 100 | 500 | 1000 | 2048 | 64x2048x2048 |
+|---|---|---|---|---|---|---|
+| int32 before / now | 9.6 / 18.9 | 9.8 / 21.2 | 12.0 / 26.4 | 12.8 / 27.2 | 13.2 / 26.7 | 10.4 / 17.5 |
+| int64 | 4.4 / 15.5 | 4.5 / 18.0 | 5.1 / 23.3 | 5.3 / 21.7 | 5.4 / 22.9 | 4.2 / 9.8 |
+
+Full-range data: -0.4% on average, up to -3% at 16 x 16 x 16. int64 also needs the largest
+magnitudes of A and B to be small enough for sums of 32 products in 32 bits, 8191 each for
+example. If one large element comes at the very end, looking costs 3% at 1000, 15% for 64 rows.
+
 ## Choosing a driver
 
 Five drivers compute a tile (`enum Driver` in choose.hpp). For few rows no simple rule was

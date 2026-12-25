@@ -161,6 +161,9 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     const size_t M = i1 - i0, N = j1 - j0;
+    if constexpr (std::is_integral_v<T> && sizeof(T) > 1)
+        if (const size_t depth = shortDepth(pr, i0, j0, M, N))
+            return shortDriver(pr, i0, i1, j0, j1, depth);
     const Driver driver = chooseDriver(pr, M, N);
     // Two drivers go over C several times. If other threads write the same rows, the cache
     // lines at the borders of the tile move back and forth each time: float 64x64x3000 ran

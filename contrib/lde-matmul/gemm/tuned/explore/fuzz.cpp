@@ -48,9 +48,14 @@ std::mt19937_64 rng;
 
 size_t below(size_t n) { return rng() % n; }
 
+// Integers of one operand have at most so many bits, with their sign.
+unsigned bitsPerElement = 64;
+
 template <typename T> T randomValue() {
     if constexpr (std::is_floating_point_v<T>)
         return T(2 * (double(rng() >> 11) * 0x1p-53) - 1);
+    else if (bitsPerElement < 8 * sizeof(T))
+        return T(int64_t(rng()) >> (64 - bitsPerElement));
     else
         // Extremes often: they are what saturates and overflows.
         return below(4) == 0 ? (below(2) ? std::numeric_limits<T>::min() : std::numeric_limits<T>::max()) : T(rng());
@@ -78,9 +83,15 @@ template <typename T> bool check(size_t max, const char *type) {
     const size_t lda = skip(colsA), ldb = skip(colsB), ldc = skip(N);
     auto extent = [](size_t rows, size_t cols, size_t ld) { return rows && cols ? (rows - 1) * ld + cols : 0; };
 
+    // There is a path for integers of up to 16 bits.
+    const bool small = below(4) == 0;
+    const auto randomBits = [&] { return small ? 1 + unsigned(below(17)) : 64; };
+
     Guarded<T> a(extent(rowsA, colsA, lda)), b(extent(rowsB, colsB, ldb)), c(extent(M, N, ldc));
+    bitsPerElement = randomBits();
     for (size_t i = 0; i < a.size; ++i)
         a.data[i] = randomValue<T>();
+    bitsPerElement = randomBits();
     for (size_t i = 0; i < b.size; ++i)
         b.data[i] = randomValue<T>();
     std::memset(c.data, 0xA5, c.size * sizeof(T));

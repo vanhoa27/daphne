@@ -71,6 +71,8 @@ inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, si
 
 #include "direct.hpp"
 
+#include "short_integers.hpp"
+
 #include "choose.hpp"
 
 #undef TARGET_ISA
