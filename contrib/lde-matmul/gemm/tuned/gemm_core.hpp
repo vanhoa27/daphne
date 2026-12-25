@@ -32,7 +32,7 @@ template <typename T> void tile(const Problem<T> &pr, RowShare &share, size_t j0
 
     // In pieces, because each needs memory for its transposed result.
     static constinit thread_local Scratch scratch;
-    static const size_t LARGEST = explore("GEMM_PIECE", 1024);
+    static const size_t LARGEST = explore("GEMM_PIECE", 4200);
     const size_t rows = evenPart(M, LARGEST), cols = evenPart(N, LARGEST);
     const size_t skip = rowSkipFor<T>(rows);
     T *result = scratch.get<T>(cols * skip);

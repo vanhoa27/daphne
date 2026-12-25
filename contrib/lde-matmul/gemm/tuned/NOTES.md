@@ -132,7 +132,12 @@ score is not tuned.
   into NN and moves the expensive transpose from a large operand to a small one
   or to C. `Problem::cheaperTransposed` estimates which side is cheaper. double
   NT at 64x1500x1500: 7.0 -> 12.7 p/c, TN at 1500x64x1500: 7.0 -> 8.6; int64 and
-  int8 10-40%. Squares: no difference.
+  int8 10-40%. For squares with both transposed, the estimate was an exact tie and took the usual
+  way. The other one is 1 to 5% faster since its pieces may have 4200 rows and columns instead of
+  1024 (Dec 26), but not for int8, and not if rows of C are a multiple of 4 KiB apart.
+- **Large transposed copies are fetched for writing first**: every store goes to another row, which
+  no prefetcher follows. 5.3 -> 3.3 cycles per element for 8 bytes at 1000. Copies that stay in L2
+  lose 7%.
 - **The thread grid follows an estimate**: whole vectors per tile, and packing B
   counts more than reading A. 2048 columns over 6 threads left 341 each, a third
   of a vector wasted in each row. 24 cores: float 2.0 -> 2.6 T/s, int8 3.7-4.4 ->
