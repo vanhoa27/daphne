@@ -77,6 +77,14 @@ template <typename T> bool rowsShareL2(const Problem<T> &pr, size_t cols) {
     return !pr.transA && std::min(beyond, SETS - beyond) <= 512 && cols >= FROM;
 }
 
+// How large a packed block of B may be. With many threads, loading A and C takes longer, and
+// both are loaded less often if B takes more of L2: 1.5 to 3% faster with 24. One thread gains
+// nothing, flat products lose, and so do those with a copy of A in L2.
+inline size_t fpBlockBytes(size_t threads, size_t K, bool copyA) {
+    static const size_t FEW = explore("GEMM_L2", FP_L2_BYTES), MANY = explore("GEMM_L2", FP_L2_BYTES + (128 << 10));
+    return threads <= 8 || K < FP_KC || copyA ? FEW : MANY;
+}
+
 struct FpScratch {
     Scratch b;
     CopiedRows a;
@@ -88,11 +96,12 @@ template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_
     using S = Simd<T>;
     constexpr size_t W = S::W, NV = FP_NV, MR = FP_MR, NR = NV * W;
     static constinit thread_local FpScratch scratch;
-    static const size_t L2 = explore("GEMM_L2", FP_L2_BYTES) / sizeof(T), KC = explore("GEMM_KC", FP_KC);
+    static const size_t KC = explore("GEMM_KC", FP_KC);
     static const size_t MC = explore("GEMM_MC", 1024);
 
     const size_t M = share.mostRows(), N = j1 - j0;
     const bool byColumns = readsByColumns(pr, N), copyA = pr.transA ? !byColumns : rowsShareL2(pr, N);
+    const size_t L2 = fpBlockBytes(pr.threads, pr.K, copyA) / sizeof(T);
     const size_t mcMax = copyA ? evenPart(M, MC) : M;
     const size_t ncTarget = std::min(N, std::max(NR, divide(L2, std::min(pr.K, KC))));
     const size_t ncMax = roundUp(evenPart(N, ncTarget), NR);

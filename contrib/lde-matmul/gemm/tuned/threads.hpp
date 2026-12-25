@@ -146,6 +146,13 @@ template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, siz
     return last.grid;
 }
 
+// Whether threads share rows, see share.hpp. Products of less than some 40 us per thread are over
+// before that pays off.
+template <typename T> bool sharesRows(double M, double N, double K, double threads) {
+    static const double ENOUGH = double(explore("GEMM_SHAREFROM", 100000));
+    return M * N * K >= ENOUGH * PRODUCTS_PER_CYCLE<T> * threads;
+}
+
 // The threads of a product, in teams. Each team computes some columns of C, for all or a part
 // of the inner indices, and shares the rows. All teams but those with the first inner indices
 // add up copies of C.

@@ -244,7 +244,7 @@ score is not tuned.
 - Loading B without masks in the stream driver. A masked load takes a slot of port 0 or 5,
   but these ports are idle with few rows, and the compiler then spills 22 pointers.
 - Prefetching the destination while packing: -5 to -8% of the packing time, 0.3% in total.
-- Other block sizes for floats. KC of 320 to 480 and 512 to 832 KiB for B are within 1%.
+- Other block sizes for floats on one core. KC of 320 to 480 and 512 to 832 KiB for B are within 1%.
 
 ## The two speeds of int64
 
@@ -479,8 +479,7 @@ thread sanitizer.
 | int64 | 1.21 -> 1.00 | 8.2 -> 4.9 | 44 -> 40.5 | 270 -> 268 |
 
 Ten random shapes of 3e8 to 1e10 products each: +18 to 42% for NN, +17 to 30% for TN, -4 to +29%
-for NT. TT computes the transposed product and does not share yet. Calls without a pause take
-as long as before, within 2% on average (int8 TN: 4% longer).
+for NT. Calls without a pause take as long as before, within 2% on average (int8 TN: 4% longer).
 
 The first version gained all that, but calls without a pause got slower: int8 at 500 from 58 to
 88 us. Each step below was needed to get that back, and most of my explanations on the way were
@@ -544,6 +543,48 @@ What helped on the way:
   blocks took 1 to 3% at such sizes.
 - Every thread of a team starts packing at another row, and finds in the caches of its neighbours
   what they have loaded: about 1%.
+
+## Transposed operands and threads
+
+Until midnight of Dec 26 I had timed threads only with NN. With 24, TN was up to 50% slower. Every
+thread transposed the rows of A that it needed, and the threads next to each other in the grid need
+the same ones, so each row was transposed 3 to 8 times. Now all threads copy the operand together
+first, and what follows is an NN product, which shares rows and uses Strassen's algorithm. If both
+operands are transposed, or if it takes smaller copies, they compute C^T instead and copy that.
+
+| 24 threads, ms, before -> now | 1000 | 2048 | 4096 | 1500x3000x5000 |
+|---|---|---|---|---|
+| float TN | 1.22 -> 0.87 | 9.2 -> 7.0 | 53.6 -> 50.0 | 18.2 -> 17.3 |
+| the same after a pause | 1.83 -> 1.37 | 14.6 -> 8.6 | 60.7 -> 54.4 | 20.2 -> 22.6 |
+| double TN | 2.28 -> 1.92 | 16.3 -> 14.0 | 109 -> 110 | 42.4 -> 35.9 |
+| after a pause | 2.99 -> 2.58 | 24.5 -> 20.1 | 118 -> 117 | 48.3 -> 39.9 |
+| int64 TN | 4.78 -> 4.32 | 36.1 -> 33.8 | 274 -> 243 | 95 -> 89 |
+| int8 TN | 0.40 -> 0.40 | 3.42 -> 3.05 | 24.7 -> 23.0 | 8.9 -> 8.4 |
+| int64 TT | 4.1 -> 5.5 | 35.0 -> 34.1 | 262 -> 242 | 91 -> 88 |
+
+It does not pay off below 2 MiB of A, for less than 500 rows or columns, or with fewer than 4
+threads. My first version copied A whenever it was transposed, which made 3703x35x4815 take 2 to 4
+times as long. Cubes did not show that, random shapes did. A transposed B alone needs no copy, it
+is packed as fast as any other. Only Strassen's algorithm needs it by rows.
+
+## MKL and double
+
+The recorded times of the judge show MKL ahead for large double products with threads. Measured in
+turns, it is 2 to 5% faster at 4096 with 4 to 8 threads and 5 to 9% with 24, while one core is 5%
+slower than here. (Float is ahead of MKL everywhere, 56 against 63 ms at 4096.) Counters say that
+the kernel does 13.4 products per cycle with 8 threads as with one, but 12.3 with 24. Packing B
+takes 6.4% of the time there instead of 2%, and the kernel is 3% slower, probably because lines from
+the memory of the other socket occupy the fill buffers for longer.
+
+- Packed blocks of 768 instead of 640 KiB with more than 8 threads: 1.5 to 3% for large products.
+- Copying A like MKL does: no gain.
+- Packing in a different order per thread, as for Strassen: no gain.
+- A new estimate for the grid of threads, with strips and depths of blocks as the drivers cut them,
+  fitted to 45000 timings: 3 to 7% for large float cubes with 2 or 3 rows of threads, but 0.3% on
+  450 random shapes, and losses of 10% for some with few rows. Not worth it. A perfect choice would
+  gain 4%, half of which is within the scatter of the timings.
+- One row of threads is fastest on a quiet machine, but if other programs use some cores, a team of
+  one cannot pass on its rows: double at 8192 1460 instead of 1110 ms.
 
 ## Hyperthreads
 

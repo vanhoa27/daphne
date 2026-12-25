@@ -34,7 +34,7 @@ template <typename T> void tile(const Problem<T> &pr, RowShare &share, size_t j0
     static constinit thread_local Scratch scratch;
     static const size_t LARGEST = explore("GEMM_PIECE", 1024);
     const size_t rows = evenPart(M, LARGEST), cols = evenPart(N, LARGEST);
-    const size_t skip = avx512::rowSkipFor<T>(rows);
+    const size_t skip = rowSkipFor<T>(rows);
     T *result = scratch.get<T>(cols * skip);
     for (size_t j = j0; j < j1; j += cols)
         for (size_t i = i0; i < i1; i += rows) {
@@ -94,7 +94,8 @@ void runTeams(const Teams<T> &teams, bool sharing, const Compute &compute, Probe
         forMyParts([&](size_t team, size_t member) {
             const auto work = teams.workOf(team);
             RowTeam rows = rowsOf(team);
-            RowShare share = sharing ? RowShare(rows, member) : RowShare(M * member / members, M * (member + 1) / members);
+            RowShare share =
+                sharing ? RowShare(rows, member) : RowShare(M * member / members, M * (member + 1) / members);
             if (!work.pr.K && member == 0)
                 clear(work.pr);
             else if (work.any() && share.firstRow() < share.lastRow())
@@ -146,7 +147,92 @@ template <typename T, class Probe> bool runStrassen(const Problem<T> &pr, Probe 
     return true;
 }
 
-template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &pr, Probe probe = {}) {
+// Copies the transpose of rows x cols of src to dst, with several threads. Each writes some rows
+// of dst.
+template <typename T>
+void transposeTogether(const T *src, size_t srcSkip, size_t rows, size_t cols, T *dst, size_t dstSkip, size_t threads) {
+#pragma omp parallel num_threads(int(threads))
+    {
+        const size_t me = omp_get_thread_num(), all = omp_get_num_threads();
+        const size_t first = columnCut<T>(cols, me, all), count = columnCut<T>(cols, me + 1, all) - first;
+        if (count)
+            useAvx512() ? avx512::transposeExactly(src + first, srcSkip, rows, count, dst + first * dstSkip, dstSkip)
+                        : avx2::transposeExactly(src + first, srcSkip, rows, count, dst + first * dstSkip, dstSkip);
+    }
+}
+
+// Whether all threads should first copy operands that are stored the other way round. Otherwise
+// every thread copies the rows of A that it needs, and threads next to each other in the grid
+// need the same ones. A transposed B can be packed as fast as any other, but Strassen's
+// algorithm needs it by rows. The limits are from cubes of 300 to 4096 on 2 to 24 threads, and
+// from random shapes: with few rows or columns, the copies cost more than they save.
+template <typename T> bool copiesFirst(const Problem<T> &pr, size_t threads) {
+    static const size_t WHEN = explore("GEMM_COPYFIRST", 1); // 0 is never, 2 is always
+    if (WHEN != 1 || !(pr.transA || pr.transB))
+        return (pr.transA || pr.transB) && WHEN;
+    const size_t bytesOfA = pr.M * pr.K * sizeof(T), bytesOfB = pr.K * pr.N * sizeof(T);
+    if (threads < 4 || std::min(pr.M, pr.N) < 500)
+        return false;
+    if (pr.transA)
+        return pr.transB ? bytesOfA + bytesOfB >= 32 << 20 : bytesOfA >= 2 << 20;
+    if constexpr (std::is_integral_v<T>)
+        return useAvx512() && avx512::planStrassen<T>(pr.M, pr.N, pr.K, threads).levels;
+    return false;
+}
+
+template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &pr, Probe probe = {});
+
+// Computes the product of operands that are stored by rows. There are two ways to get there: copy
+// what is transposed, or compute C^T = op(B)^T op(A)^T, copy whatever is transposed in that, and
+// the result. If both operands are, that is only the result. Takes the one with the smaller
+// copies. Large products are computed in parts, so that these do not take too much memory.
+template <typename T, class Probe> void runWithCopies(const Problem<T> &pr, size_t threads, Probe probe) {
+    static constinit thread_local Scratch copyOfA, copyOfB, copyOfC;
+    static const size_t MOST = explore("GEMM_COPYBYTES", size_t(160) << 20) / sizeof(T);
+    const auto partOf = [](size_t n, size_t others) { return evenPart(n, std::max(MOST / others, size_t(64))); };
+    const double inA = double(pr.M) * pr.K, inB = double(pr.K) * pr.N, inC = double(pr.M) * pr.N;
+    // Not for A B^T: seen from the other side, that is the same problem again.
+    if (pr.transA && inC + (pr.transB ? 0 : inB) < inA + (pr.transB ? inB : 0)) {
+        const size_t skip = rowSkipFor<T>(pr.M), cols = partOf(pr.N, skip);
+        T *result = copyOfC.get<T>(cols * skip);
+        for (size_t j = 0; j < pr.N; j += cols) {
+            Problem<T> part = pr;
+            part.N = std::min(cols, pr.N - j);
+            part.B = pr.b(0, j);
+            runThreads(part.transposed(result, skip), probe);
+            transposeTogether(result, skip, part.N, pr.M, pr.c(0, j), pr.ldc, threads);
+        }
+        return;
+    }
+    const size_t skipOfA = rowSkipFor<T>(pr.K), rows = pr.transA ? partOf(pr.M, skipOfA) : pr.M;
+    const size_t cols = pr.transB ? partOf(pr.N, pr.K) : pr.N;
+    for (size_t j = 0; j < pr.N; j += cols) {
+        Problem<T> part = pr;
+        part.transA = part.transB = false;
+        part.N = std::min(cols, pr.N - j);
+        part.B = pr.b(0, j);
+        if (pr.transB) {
+            part.ldb = rowSkipFor<T>(part.N);
+            T *copy = copyOfB.get<T>(pr.K * part.ldb);
+            transposeTogether(pr.b(0, j), pr.ldb, part.N, pr.K, copy, part.ldb, threads);
+            part.B = copy;
+        }
+        for (size_t i = 0; i < pr.M; i += rows) {
+            part.M = std::min(rows, pr.M - i);
+            part.A = pr.a(i, 0);
+            part.C = pr.c(i, j);
+            if (pr.transA) {
+                T *copy = copyOfA.get<T>(part.M * skipOfA);
+                transposeTogether(pr.a(i, 0), pr.lda, pr.K, part.M, copy, skipOfA, threads);
+                part.A = copy;
+                part.lda = skipOfA;
+            }
+            runThreads(part, probe);
+        }
+    }
+}
+
+template <typename T, class Probe> void runThreads(const Problem<T> &pr, Probe probe) {
     if (pr.M == 0 || pr.N == 0)
         return;
     if (pr.K == 0)
@@ -162,12 +248,10 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
     const Teams<T> teams(pr, chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K));
     if (teams.threads() == 1)
         return runAlone(pr);
-
-    // Products of less than some 40 us per thread are over before that pays off.
-    static const size_t ENOUGH = explore("GEMM_SHAREFROM", 100000);
-    const bool sharing = double(pr.M) * pr.N * pr.K >= ENOUGH * PRODUCTS_PER_CYCLE<T> * double(teams.threads());
+    if (copiesFirst(pr, teams.threads()))
+        return runWithCopies(pr, teams.threads(), probe);
     runTeams(
-        teams, sharing,
+        teams, sharesRows<T>(pr.M, pr.N, pr.K, teams.threads()),
         [](size_t, const auto &work, RowShare &share) {
             if (!share.helps())
                 tile(work.pr, share, work.left, work.right);

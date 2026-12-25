@@ -64,13 +64,6 @@ void packBlock(const Problem<T> &pr, size_t p0, size_t kc, size_t jc, size_t nc,
     }
 }
 
-// A row skip for cols elements that keeps rows from sharing an L1 set: whole
-// cache lines, and an odd number of them.
-template <typename T> constexpr size_t rowSkipFor(size_t cols) {
-    const size_t line = CACHE_LINE / sizeof(T), lines = divUp(cols, line);
-    return (lines | 1) * line;
-}
-
 // Copies rows x cols of a matrix that is stored the other way round. Goes along
 // the rows of the source, which the hardware prefetcher follows. Writes whole
 // vectors: up to W elements past the last row and column.

@@ -26,6 +26,13 @@ constexpr size_t divide(size_t n, size_t d) {
 constexpr size_t divUp(size_t n, size_t d) { return divide(n + d - 1, d); }
 constexpr size_t roundUp(size_t n, size_t unit) { return divUp(n, unit) * unit; }
 
+// A row skip for cols elements that keeps rows from sharing an L1 set: whole
+// cache lines, and an odd number of them.
+template <typename T> constexpr size_t rowSkipFor(size_t cols) {
+    const size_t line = CACHE_LINE / sizeof(T), lines = divUp(cols, line);
+    return (lines | 1) * line;
+}
+
 // The size of the parts when n is cut evenly into as few as possible, of at most
 // that size.
 constexpr size_t evenPart(size_t n, size_t most) { return n <= most ? n : divUp(n, divUp(n, most)); }

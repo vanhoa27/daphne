@@ -8,7 +8,7 @@
 # "threads" shard also uses as many threads as it may, however small the product, the
 # "depths" shard divides the inner indices among them, the "shared" shard lets three of them
 # share the rows, the "teams" shards take one or two levels of Strassen's algorithm with all
-# threads together, and the "copies" shard always copies A for floats, which is otherwise only
+# threads together and always copy transposed operands first, and the "copies" shard always copies A for floats, which is otherwise only
 # done for certain row skips. With more threads than cores, they overtake each other often.
 #
 # The stress test for sharing rows runs at the same time, once with the thread sanitizer.
@@ -47,8 +47,8 @@ for isa in avx512 avx2; do
         blocks=()
         [[ $shard == *-* ]] && blocks=("${tight[@]}")
         [[ $shard == 120-tight ]] && blocks+=(GEMM_STRASSEN=1)
-        [[ $shard == *-threads ]] && blocks+=("${sharing[@]}" GEMM_START=0 GEMM_STRASSEN=0)
-        [[ $shard == *-teams? ]] && blocks+=("${sharing[@]}" GEMM_STRASSEN="${shard#*-teams}")
+        [[ $shard == *-threads ]] && blocks+=("${sharing[@]}" GEMM_START=0 GEMM_STRASSEN=0 GEMM_COPYFIRST=2 GEMM_COPYBYTES=9000)
+        [[ $shard == *-teams? ]] && blocks+=("${sharing[@]}" GEMM_STRASSEN="${shard#*-teams}" GEMM_COPYFIRST=2 GEMM_COPYBYTES=30000)
         [[ $shard == *-depths ]] && blocks+=("${sharing[@]}" GEMM_ROWS=2 GEMM_DEPTHS=3 GEMM_THREADS=12 GEMM_STRASSEN=0)
         [[ $shard == *-shared ]] && blocks+=("${sharing[@]}" GEMM_ROWS=3 GEMM_THREADS=12 GEMM_DRIVER=5 GEMM_STRASSEN=0)
         [[ $shard == *-copies ]] && blocks+=(GEMM_SETS=64 GEMM_COPYFROM=1 GEMM_DRIVER=5)
