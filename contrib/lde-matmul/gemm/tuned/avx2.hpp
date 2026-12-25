@@ -68,8 +68,7 @@ template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, s
     if constexpr (sizeof(T) > 1)
         if (i1 - i0 <= (std::is_floating_point_v<T> ? 16 : sizeof(T) == 4 ? 8 : 24) && share.keep()) {
             using Kernels = std::conditional_t<std::is_floating_point_v<T>, FpStreamKernels<T>, IntStreamKernels<T>>;
-            fewRows<Kernels>(pr, i0, i1, j0, j1);
-            return pr.deliver(i0, i1, j0, j1);
+            return fewRows<Kernels>(pr, i0, i1, j0, j1);
         }
     packedTile(pr, share, j0, j1);
 }

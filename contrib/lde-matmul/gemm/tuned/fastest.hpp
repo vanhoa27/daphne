@@ -1,16 +1,16 @@
 // Written by explore/drivers.py. See choose.hpp for the meaning.
 // 0.986 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<float> = {
-    {{"ppppppsspdpp", "ppppppsspdpp", "ppppppsspdpp"}, {"dddddddddddd", "dddddddppppp", "spwwdwwpwppp"}},
+    {{"ppppppsspdpp", "ppppppsspdpp", "ppppppsspdpp"}, {"dddddddddddd", "ddddddpppppp", "spwwdwwpwppp"}},
     {{"dddsssssssss", "dddsssssssss", "dddsssssssss"}, {"ddddddddddpp", "ddddddwdwwpp", "ssswswwwwwwp"}},
-    {{"dddddddddppp", "dddddddddppp", "dddddddddppp"}, {"dddddddddddp", "ddddddwwwdpp", "ssswwwwwwwpp"}},
+    {{"dddddddddppp", "dddddddddppp", "dddddddddppp"}, {"ddddddddddpp", "ddddddwwwdpp", "ssswwwwwwwpp"}},
     {{"dddddddddppp", "dddddddddppp", "dddddddddppp"}, {"dddddddddddp", "ddddpwwdwppp", "ssswwwwwwwpp"}}};
-// 0.983 of the speed of the fastest driver, on average.
+// 0.982 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<double> = {
-    {{"sdppddddddsp", "sdppddddddsp", "sdppddddddsp"}, {"dddddddddddd", "dddwwwpppppp", "wwwwwwwppppp"}},
-    {{"ddssssssssss", "ddssssssssss", "ddssssssssss"}, {"ddddddddddpp", "dddwwwwwwwpp", "ssswswwwwwwp"}},
-    {{"sddddddssppp", "sddddddssppp", "sddddddssppp"}, {"dddddddddddp", "dddwwwwdwpdp", "ssswwwwwwwpp"}},
-    {{"dddddddppppp", "dddddddppppp", "dddddddppppp"}, {"dddddddddddp", "dddwwwwdddpp", "swwwwwwwwwpp"}}};
+    {{"ssppddddddsp", "ssppddddddsp", "ssppddddddsp"}, {"dddddddddddd", "dddwwwpppppp", "wwwwwwwppppp"}},
+    {{"ddssddssssss", "ddssddssssss", "ddssddssssss"}, {"ddddddddddpp", "ddddwwwwwwpp", "ssswswwwwwwp"}},
+    {{"sdddddddsppp", "sdddddddsppp", "sdddddddsppp"}, {"dddddddddddp", "dddddwddwpdp", "ssswwwwwwwpp"}},
+    {{"sdddddddpppp", "sdddddddpppp", "sdddddddpppp"}, {"dddddddddddp", "dddwwwwdddpp", "swwwwwwwwwpp"}}};
 // 0.992 of the speed of the fastest driver, on average.
 template <> inline constexpr Fastest FASTEST<uint32_t> = {
     {{"ppppppddddwd", "ppppppddddwd", "ppppppddddwd"}, {"dddddddppppp", "ddddddpppppp", "ddpwdppppppp"}},

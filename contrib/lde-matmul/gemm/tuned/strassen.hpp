@@ -257,5 +257,4 @@ template <typename T> void integerTile(const Problem<T> &pr, RowShare &share, si
             }
         }
     }
-    pr.deliver(i0, i1, j0, j1);
 }

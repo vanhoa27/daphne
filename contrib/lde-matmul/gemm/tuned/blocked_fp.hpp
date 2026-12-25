@@ -189,8 +189,6 @@ template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_
                         const auto &kernels = byColumns ? FpKernels<T, true>::table : FpKernels<T, false>::table;
                         kernels[mr - 1](kc, first, nc, tileOfA, lda, packedB, c, pr.ldc, p0 != 0, ahead);
                     }
-                    if (p0 + kcMax >= pr.K)
-                        pr.deliver(rows.begin, rows.end, jc, jc + nc);
                     share.finish(rows);
                 }
             }

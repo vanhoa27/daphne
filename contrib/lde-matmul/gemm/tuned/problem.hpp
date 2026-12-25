@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <cstring>
 
 namespace gemm_tuned {
 
@@ -18,20 +17,10 @@ template <typename T> struct Problem {
     T *C;
     size_t ldc;
     size_t threads = 1; // that share the L3 and memory bandwidth
-    // If C is private memory: where the result belongs.
-    T *out = nullptr;
-    size_t outSkip = 0;
 
     const T *a(size_t i, size_t p) const { return transA ? A + p * lda + i : A + i * lda + p; }
     const T *b(size_t p, size_t j) const { return transB ? B + j * ldb + p : B + p * ldb + j; }
     T *c(size_t i, size_t j) const { return C + i * ldc + j; }
-
-    // Moves a finished part of C to where it belongs.
-    void deliver(size_t i0, size_t i1, size_t j0, size_t j1) const {
-        if (out)
-            for (size_t i = i0; i < i1; ++i)
-                std::memcpy(out + i * outSkip + j0, c(i, j0), (j1 - j0) * sizeof(T));
-    }
 
     // Bytes of all operands of an m x n part of C.
     size_t bytes(size_t m, size_t n) const { return (m * K + K * n + m * n) * sizeof(T); }

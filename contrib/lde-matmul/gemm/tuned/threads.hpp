@@ -154,14 +154,8 @@ template <typename T> class Teams {
     // Of the copies, one for each part of the inner indices but the first. Rows are an odd
     // number of cache lines apart, so that they do not collide in L1.
     const size_t skip, elements;
-    const bool isPrivate;
     T *const copies;
     const size_t lead;
-
-    static bool wantsPrivate(const Problem<T> &pr, const ThreadGrid &grid) {
-        static const size_t MOST = explore("GEMM_PRIVATE", 0), DEPTH = explore("GEMM_PRIVATEK", 100);
-        return grid.cols > 1 && grid.depths == 1 && pr.K >= DEPTH && pr.M * pr.N * sizeof(T) <= MOST;
-    }
 
     static T *memoryFor(size_t count) {
         static constinit thread_local Scratch scratch;
@@ -182,8 +176,7 @@ template <typename T> class Teams {
         : pr(problem), grid(threadGrid),
           skip((divUp(divUp(pr.N, COLUMN_UNIT<T>), grid.cols) | 1) * COLUMN_UNIT<T>),
           elements(roundUp(pr.M * skip, 4096 / sizeof(T))),
-          isPrivate(wantsPrivate(pr, grid)),
-          copies(memoryFor((isPrivate ? 1 : grid.depths - 1) * grid.cols * elements)), lead(leadToLines(pr, grid.cols)) {}
+          copies(memoryFor((grid.depths - 1) * grid.cols * elements)), lead(leadToLines(pr, grid.cols)) {}
 
     size_t count() const { return grid.cols * grid.depths; }
     // Threads next to each other share rows, and then columns.
@@ -194,15 +187,6 @@ template <typename T> class Teams {
         const size_t depth = team / grid.cols, part = team % grid.cols;
         Work work{pr, firstColumn(part), firstColumn(part + 1)};
         work.pr.threads = count() * grid.rows;
-        if (isPrivate) {
-            work.pr.B = pr.b(0, work.left);
-            work.pr.N = work.right - work.left;
-            work.pr.C = copies + team * elements;
-            work.pr.ldc = skip;
-            work.pr.out = pr.c(0, work.left);
-            work.pr.outSkip = pr.ldc;
-            return {work.pr, 0, work.pr.N};
-        }
         if (grid.depths == 1)
             return work;
         // Whole groups of 8, the most that any kernel takes at a time.

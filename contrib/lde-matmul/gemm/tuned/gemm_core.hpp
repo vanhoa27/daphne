@@ -48,7 +48,6 @@ template <typename T> void tile(const Problem<T> &pr, RowShare &share, size_t j0
             tileAsStored(piece.transposed(result, skip), all, 0, m);
             useAvx512() ? avx512::transposeExactly(result, skip, n, m, pr.c(i, j), pr.ldc)
                         : avx2::transposeExactly(result, skip, n, m, pr.c(i, j), pr.ldc);
-            pr.deliver(i, i + m, j, j + n);
         }
 }
 

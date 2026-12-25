@@ -215,9 +215,17 @@ template <typename T>
             const size_t parts = cut.parts(), last = rows[cut[parts - 1] - 1].parts();
             return parts == 1 ? last : last + rows[cut[parts - 2] - 1].parts() + (parts - 2) * rows[cut[0] - 1].parts();
         };
-        const CutWithEvenEnd narrower(divUp(N - first, W), 3);
+        const size_t vectors = divUp(N - first, W);
+        const CutWithEvenEnd narrower(vectors, 3);
         if (tiles(narrower) < tiles(widths))
             widths = narrower;
+        // Tiles with two vectors have up to 12 rows, so that B is loaded less often. That is
+        // faster if the ones with three would not be full: 13 to 21% for 9 to 12 rows, 3 to 7%
+        // for 17 to 20 and 33 or 34, if a strip does not stay in L1 anyway.
+        const size_t wide = rows[2].parts(), bytesOfB = pr.K * N * sizeof(T);
+        if (3 * rows[1].parts() <= 2 * wide && M < 7 * wide && vectors >= 6 && !copy && pr.K > 128 &&
+            bytesOfB < 10 << 20)
+            widths = CutWithEvenEnd(vectors, 2);
     }
     // If B fits L1 and C does not, C is what has to be loaded. Then go along its rows.
     if (pr.K * roundUp(N, W) * sizeof(T) <= 20 << 10 && M * N * sizeof(T) > 16 << 10 && !narrow) {
@@ -269,6 +277,12 @@ template <typename T> void direct(const Problem<T> &pr, size_t i0, size_t i1, si
     const size_t M = i1 - i0, N = j1 - j0, nv = divUp(N, S::W);
     if (pr.transB || nv > Tiles::NV)
         return directStrips(pr, i0, i1, j0, j1);
+    // For 7 or 8 rows, two strips of two vectors take a tile each. One of four takes two, and
+    // loads B twice, which costs 15% if that is not in L1.
+    if (nv == 4 && (M == 7 || M == 8) && pr.K * N * sizeof(T) > 32 << 10) {
+        direct(pr, i0, i1, j0, j0 + 2 * S::W);
+        return direct(pr, i0, i1, j0 + 2 * S::W, j1);
+    }
     const auto &kernels = tilesInPlace(pr, N)[nv - 1];
     const size_t rowA = pr.transA ? 1 : pr.lda, stepA = pr.transA ? pr.lda : 1;
     const size_t most = endsEarly<T>(N, pr.ldb) ? 8 : Tiles::MOST_ROWS[nv - 1];

@@ -228,6 +228,8 @@ score is not tuned.
   L2 streamer leaves gaps, and the pair prefetcher ignores software prefetches.
 - An even pace of prefetches for the integer kernels: they load too little to care.
 - Copying strips of B that collide in L1, before or during a tile (explore/12).
+- Private memory for the columns of C that a team computes, against threads that take lines
+  from each other (explore/14): +2 to 7% if several passes over C are needed, -20% if not.
 - Transposing with 128-bit lanes inserted from memory, which takes half of the shuffles.
   20 to 25% slower: the traffic from L2 is the limit, and it reads every line four times.
 - Loading B without masks in the stream driver. A masked load takes a slot of port 0 or 5,
@@ -339,6 +341,25 @@ these sizes:
 - A 32 KiB buffer on the stack costs 13 cycles per call, even if it is not used.
 - Tiny products fit a single tile. Going there directly saves a third: 8 x 8 x 8 double
   146 -> 113 cycles, 10 x 10 x 10 float 217 -> 143.
+
+### Reading B in place
+
+MKL was up to 1.4 times as fast for few rows with a long B, for example 15x1768x75 float. The
+direct driver reads B from L2 there for every row of tiles, and the core does not get far
+enough ahead by itself. What helped, in products per cycle:
+
+- Fetching rows of B into L1 four steps ahead: float 8x1000x200 15.2 -> 23.7, int64 1.4 -> 3.3.
+  With B in L1 it costs 1 to 4%, so there are two sets of tiles.
+- Then nothing has to stay in L1 any more. Blocks are up to ten times deeper, a fifth of L2,
+  and copying strips only pays if rows of B collide.
+- Strips of two vectors for 9 to 12, 17 to 20 and 33 or 34 rows, if they do not stay in L1
+  anyway: tiles have up to 12 rows then, and B is loaded less often. 12x1000x1000 float 15.6 ->
+  19.6. The best width depends on nothing else: time relative to three vectors, float / double:
+
+  | rows | 7, 8 | 9, 10 | 11, 12 | 13 to 16 | 17 to 20 | 21 to 32 | 33 to 36 |
+  |---|---|---|---|---|---|---|---|
+  | 2 vectors | 1.14 / 1.14 | 0.81 / 0.81 | 0.88 / 0.87 | 1.12 / 1.12 | 0.94 / 0.97 | 1.01 / 1.04 | 0.97 / 0.98 |
+  | 4 vectors | 1.22 / 1.25 | 0.97 / 0.97 | 0.98 / 0.98 | 1.08 / 1.07 | 1.01 / 1.00 | 1.03 / 1.03 | 1.00 / 0.98 |
 
 ## Small integers
 
