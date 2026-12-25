@@ -36,6 +36,21 @@ class EvenCut {
     constexpr size_t operator[](size_t part) const { return smaller + (part >= firstLarger); }
 };
 
+// Cuts n into parts of size most, but the last two parts are even. Nearly as good as
+// EvenCut, and it takes no division if most is a constant, which small products notice.
+class CutWithEvenEnd {
+    size_t count, most, lastTwo;
+
+  public:
+    constexpr CutWithEvenEnd(size_t n, size_t mostPerPart)
+        : count(n <= mostPerPart ? 1 : divUp(n, mostPerPart)), most(mostPerPart),
+          lastTwo(count == 1 ? 2 * n : n - (count - 2) * mostPerPart) {}
+    constexpr size_t parts() const { return count; }
+    constexpr size_t operator[](size_t part) const {
+        return part + 2 < count ? most : part + 2 == count ? divUp(lastTwo, 2) : lastTwo / 2;
+    }
+};
+
 // A 64-byte vector that is not aligned touches two cache lines, and large blocks from
 // malloc start 16 bytes behind a line. So the first of several vectors along the rows of
 // C should be narrower. Returns its width: up to the next line, or W if that changes

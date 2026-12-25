@@ -67,6 +67,8 @@ inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, si
     transposeBytes(src, srcSkip, rows, cols, dst, dstSkip);
 }
 
+#include "fp_direct_avx512.hpp"
+
 #include "direct.hpp"
 
 #include "choose.hpp"

@@ -73,7 +73,7 @@ struct SmallLimits {
     size_t rows, kibForRows;
 };
 template <typename T>
-constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{48, 32, SIZE_MAX, 16, 800}
+constexpr SmallLimits SMALL = std::is_floating_point_v<T> ? SmallLimits{160, 96, SIZE_MAX, 48, 800}
                               : sizeof(T) == 1            ? SmallLimits{2, 128, 32, 8, 128}
                               : sizeof(T) == 4            ? SmallLimits{16, 128, SIZE_MAX, 12, 400}
                                                           : SmallLimits{4, 128, SIZE_MAX, 8, 200};
@@ -135,9 +135,9 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
 
     constexpr SmallLimits MOST = SMALL<T>;
     const size_t bytesOfB = pr.K * N * sizeof(T), bytesOfC = M * N * sizeof(T);
-    // A transposed B has to be copied anyway, which makes packing cheaper. And in a part
-    // of a wide matrix, short rows of B take more lines, and more pages.
-    const bool half = pr.transB || pr.ldb >= 2 * N;
+    // A transposed B has to be copied anyway, which makes packing cheaper for integers. And
+    // in a part of a wide matrix, short rows of B take more lines, and more pages.
+    const bool half = pr.transB ? std::is_integral_v<T> : pr.ldb >= 2 * N;
     if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && pr.K <= MOST.depth)
         return Driver::DIRECT;
     // Flat products are streamed in one pass over C. For floats that only pays if C
@@ -159,7 +159,7 @@ template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t 
     // Two drivers go over C several times. If other threads write the same rows, the cache
     // lines at the borders of the tile move back and forth each time: float 64x64x3000 ran
     // at a quarter of the speed on 24 threads. So the tile is computed elsewhere.
-    const bool severalPasses = (driver == Driver::DIRECT && pr.K > DIRECT_KC) ||
+    const bool severalPasses = (driver == Driver::DIRECT && pr.K > DirectTiles<T>::KC) ||
                                (driver == Driver::STREAM && pr.K > (std::is_floating_point_v<T> ? FP_STREAM_DEPTH
                                                                                                 : INT_STREAM_DEPTH));
     if (severalPasses && pr.threads > 1 && M * N * sizeof(T) <= 1 << 20) {

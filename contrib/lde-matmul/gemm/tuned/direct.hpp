@@ -41,7 +41,20 @@ template <> struct DirectSums<uint8_t> {
     }
 };
 
-constexpr size_t DIRECT_MR = 8, DIRECT_NV = 3, DIRECT_KC = 100;
+// Copies kc rows of nv vectors, so that they are aligned and next to each other.
+template <typename T>
+[[gnu::noinline]] const T *copyStrip(size_t kc, size_t nv, const T *b, size_t ldb, typename DirectSums<T>::Mask last) {
+    using S = DirectSums<T>;
+    static thread_local Scratch scratch;
+    T *const copy = scratch.get<T>(kc * nv * S::W), *dst = copy;
+    for (size_t p = 0; p < kc; ++p, b += ldb, dst += nv * S::W) {
+#pragma GCC unroll 1
+        for (size_t v = 0; v + 1 < nv; ++v)
+            S::store(dst + v * S::W, S::load(b + v * S::W));
+        S::store(dst + (nv - 1) * S::W, S::load(b + (nv - 1) * S::W, last));
+    }
+    return copy;
+}
 
 // C[MR x NV vectors] = A[MR x K] * B[K x NV vectors]. Element (i, p) of A is at
 // a[i * rowA + p * stepA]. Only the lanes of last are used in the last vector.
@@ -88,25 +101,64 @@ void directTile(size_t K, const T *a, size_t rowA, size_t stepA, const T *b, siz
     }
 }
 
-template <typename T> struct DirectKernels {
+// The widest tile in vectors, the most rows of tiles with 1, 2 and so on vectors, and how
+// deep a strip of B may be to stay in L1.
+template <typename T> struct DirectTiles {
+    static constexpr size_t NV = 3, MOST_ROWS[NV] = {8, 8, 8}, KC = 100;
+    template <size_t MR, size_t V, bool> static constexpr auto tile = directTile<T, MR, V>;
+};
+template <typename T>
+    requires std::is_floating_point_v<T>
+struct DirectTiles<T> {
+    static constexpr size_t NV = 4, MOST_ROWS[NV] = {24, 12, 8, 6}, KC = 128;
+    // With one vector, a multiply-add that takes its element of A from memory is two
+    // micro-operations, unless there is a pointer per row. The compiler makes those.
+    static constexpr bool inAssembly(size_t rows, size_t vectors) { return vectors > 1 || rows > 8; }
+    template <size_t MR, size_t V, bool BY_COLUMNS> static constexpr auto choose() {
+        if constexpr (inAssembly(MR, V))
+            return fpDirectTile<T, MR, V, BY_COLUMNS>;
+        else
+            return directTile<T, MR, V>;
+    }
+    template <size_t MR, size_t V, bool BY_COLUMNS> static constexpr auto tile = choose<MR, V, BY_COLUMNS>();
+};
+
+template <typename T, bool BY_COLUMNS> struct DirectKernels {
+    using Tiles = DirectTiles<T>;
     using Fn = void (*)(size_t, const T *, size_t, size_t, const T *, size_t, T *, size_t,
                         typename DirectSums<T>::Mask, bool);
-    template <size_t NV, size_t... I> static constexpr std::array<Fn, DIRECT_MR> rows(std::index_sequence<I...>) {
-        return {directTile<T, I + 1, NV>...};
+    using Rows = std::array<Fn, *std::max_element(Tiles::MOST_ROWS, std::end(Tiles::MOST_ROWS))>;
+    template <size_t V, size_t... I> static constexpr Rows rows(std::index_sequence<I...>) {
+        return {Tiles::template tile<I + 1, V, BY_COLUMNS>...};
     }
-    template <size_t... V> static constexpr std::array<std::array<Fn, DIRECT_MR>, DIRECT_NV> all(std::index_sequence<V...>) {
-        return {rows<V + 1>(std::make_index_sequence<DIRECT_MR>{})...};
+    template <size_t... V> static constexpr std::array<Rows, Tiles::NV> all(std::index_sequence<V...>) {
+        return {rows<V + 1>(std::make_index_sequence<Tiles::MOST_ROWS[V]>{})...};
     }
-    static constexpr auto table = all(std::make_index_sequence<DIRECT_NV>{});
+    static constexpr auto table = all(std::make_index_sequence<Tiles::NV>{});
 };
+
+// How deep a strip of 1, 2 and so on vectors may be to take three quarters of L1.
+constexpr size_t DEPTH_IN_PLACE[] = {192, 128, 96, 76};
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 template <typename T> void direct(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
     using S = DirectSums<T>;
+    using Tiles = DirectTiles<T>;
     constexpr size_t W = S::W;
+    constexpr bool FLOATS = std::is_floating_point_v<T>;
     const size_t M = i1 - i0, N = j1 - j0;
-    const T *b = pr.b(0, j0);
+    const auto &kernels = pr.transA ? DirectKernels<T, true>::table : DirectKernels<T, false>::table;
+    const T *a = pr.a(i0, 0), *b = pr.b(0, j0);
+    const size_t rowA = pr.transA ? 1 : pr.lda, stepA = pr.transA ? pr.lda : 1;
     size_t ldb = pr.ldb;
+    // For the tiles in assembly, the end of B may not be in the second to last row.
+    const bool narrow = FLOATS && N < W && pr.ldb + N < W;
+
+    // A single tile: the rest of this function would take a third of the time.
+    if (const size_t nv = divUp(N, W); !pr.transB && nv <= Tiles::NV && M <= (narrow ? 8 : Tiles::MOST_ROWS[nv - 1]))
+        return kernels[nv - 1][M - 1](pr.K, a, rowA, stepA, b, ldb, pr.c(i0, j0), pr.ldc,
+                                      S::firstLanes(N - (nv - 1) * W), false);
+
     if (pr.transB) {
         static thread_local Scratch scratch;
         ldb = roundUp(N, CACHE_LINE / sizeof(T));
@@ -114,23 +166,54 @@ template <typename T> void direct(const Problem<T> &pr, size_t i0, size_t i1, si
         transposeExactly(b, pr.ldb, N, pr.K, rows, ldb);
         b = rows;
     }
-    const T *a = pr.a(i0, 0);
-    const size_t rowA = pr.transA ? 1 : pr.lda, stepA = pr.transA ? pr.lda : 1;
-    const size_t vectors = divUp(N, W), across = divUp(vectors, DIRECT_NV), down = divUp(M, DIRECT_MR);
-    const EvenCut widths(vectors, across), heights(M, down);
-    // B is read once per row of tiles. So the columns of one tile are computed for
-    // all rows, and only so deep that these rows of B stay in L1.
-    static const size_t KC = explore("GEMM_DKC", DIRECT_KC);
-    const size_t kcMax = down == 1 ? pr.K : evenPart(pr.K, KC);
-    for (size_t w = 0, j = 0; w < across; ++w) {
+    // The rows for tiles of 1, 2 and so on vectors. All of them, since the compiler can
+    // only do without divisions if the divisors are constants.
+    const auto cutRows = [&]<size_t... V>(std::index_sequence<V...>) {
+        return std::array{CutWithEvenEnd(M, V == 0 && narrow ? 8 : Tiles::MOST_ROWS[V])...};
+    };
+    const auto rows = cutRows(std::make_index_sequence<Tiles::NV>{});
+    CutWithEvenEnd widths(divUp(N, W), Tiles::NV);
+    if constexpr (Tiles::NV > 3) {
+        // Tiles with up to three vectors may have more rows. Take whatever makes fewer.
+        const auto tiles = [&](const CutWithEvenEnd &cut) {
+            const size_t parts = cut.parts(), last = rows[cut[parts - 1] - 1].parts();
+            return parts == 1 ? last : last + rows[cut[parts - 2] - 1].parts() + (parts - 2) * rows[cut[0] - 1].parts();
+        };
+        const CutWithEvenEnd narrower(divUp(N, W), 3);
+        if (tiles(narrower) < tiles(widths))
+            widths = narrower;
+    }
+    for (size_t w = 0, j = 0; w < widths.parts(); ++w) {
         const size_t nv = widths[w], cols = std::min(N - j, nv * W);
+        const CutWithEvenEnd &heights = rows[nv - 1];
+        const size_t down = heights.parts();
         const auto last = S::firstLanes(cols - (nv - 1) * W);
+        // B is read once per row of tiles. So the columns of one tile are computed for
+        // all rows, and only so deep that these rows of B stay in L1. In place, a strip
+        // has a line more per row, since it hardly ever starts at one.
+        //
+        // With enough rows of C, copying a strip pays off: first if its rows share few
+        // sets of L1, or are on more pages than the first TLB has entries. Later also
+        // just to go deeper and save a pass over C.
+        const size_t block = std::min(pr.K, Tiles::KC);
+        const bool conflicts = (ldb * sizeof(T) % 512 == 0 && block >= 32) || block * ldb * sizeof(T) > 64 << 12;
+        const bool copy = FLOATS && !narrow && ((M >= 24 && conflicts) || (M >= 64 && block > DEPTH_IN_PLACE[nv - 1]));
+        const size_t kcMax = copy        ? evenPart(pr.K, Tiles::KC)
+                             : down == 1 ? pr.K
+                                         : evenPart(pr.K, FLOATS ? DEPTH_IN_PLACE[nv - 1] : Tiles::KC);
         for (size_t p0 = 0; p0 < pr.K; p0 += kcMax) {
             const size_t kc = std::min(kcMax, pr.K - p0);
+            const T *strip = b + p0 * ldb + j;
+            size_t skip = ldb;
+            if constexpr (FLOATS)
+                if (copy) {
+                    strip = copyStrip(kc, nv, strip, ldb, last);
+                    skip = nv * W;
+                }
             for (size_t r = 0, i = 0; r < down; ++r) {
                 const size_t mr = heights[r];
-                DirectKernels<T>::table[nv - 1][mr - 1](kc, a + i * rowA + p0 * stepA, rowA, stepA, b + p0 * ldb + j, ldb,
-                                                        pr.c(i0 + i, j0 + j), pr.ldc, last, p0 != 0);
+                kernels[nv - 1][mr - 1](kc, a + i * rowA + p0 * stepA, rowA, stepA, strip, skip, pr.c(i0 + i, j0 + j),
+                                        pr.ldc, last, p0 != 0);
                 i += mr;
             }
         }
