@@ -60,6 +60,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | b6517374 | 5.384 full | 6.912 | 1.691 | cheaper copies of transposed operands, number of threads by estimate |
 | a4ede57e | 5.402 full | 7.083 | 1.681 | even prefetches, table of drivers, small and flat products. **best/05** |
 | 0985793b | 5.539 full | 6.838 | 1.716 | whole cache lines of C, small products in assembly, tall tiles. **best/06** |
+| 363a606c | 5.544 full | 7.284 | 1.699 | threads: cheaper first calls, better grids for small products, cuts at cache lines, A copied at 64 KiB. **best/07** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
