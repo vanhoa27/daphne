@@ -10,10 +10,10 @@
 //   jr: NR columns, along the rows of C: few pages, and the hardware
 //       prefetcher follows them
 //
-// A is read in place, or from a transposed copy. That works for any row skip
-// because the tile is only 6 rows high: rows a multiple of 4 KiB apart share one
-// L1 set of 8 lines. The taller 14 x 2 tile has to copy A then, which costs more
-// than it gains.
+// A is read in place. That works for any row skip because the tile is only 6 rows
+// high: rows a multiple of 4 KiB apart share one L1 set of 8 lines. The taller
+// 14 x 2 tile has to copy A then, which costs more than it gains. A transposed A is
+// copied unless readsByColumns() says otherwise.
 
 // A row of tiles, as wide as the block of B. One call per row instead of one per
 // tile: for 64 inner indices, calling takes 7% of the time of a tile.
@@ -44,6 +44,19 @@ template <typename T, bool BY_COLUMNS> struct FpKernels {
     static constexpr auto table = make(std::make_index_sequence<MR>{});
 };
 
+// Whether to read a transposed A in place. A tile takes six neighbours from each of
+// kc stored rows, which saves the copy but touches kc pages. More than the 64 entries
+// of the first TLB cost more than the copy does, unless C has so few columns that the
+// copy is hardly used. Fitted to 230 shapes, reaches 99.6% of the better way.
+template <typename T> bool readsByColumns(const Problem<T> &pr, size_t cols) {
+    static const size_t INPLACE = explore("GEMM_INPLACE", 1);
+    if (INPLACE != 1)
+        return pr.transA && INPLACE;
+    // Rows a large power of two apart share few sets of L1.
+    const bool collide = pr.lda * sizeof(T) % 2048 == 0;
+    return pr.transA && !collide && (pr.K <= 48 || (cols <= 130 && pr.K <= 400));
+}
+
 struct FpScratch {
     Scratch b, a;
     RowsAhead ahead;
@@ -64,10 +77,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, size_t i0, size_t i1, 
     if constexpr (HAS_WIDE)
         if (WIDE && wideIsCheaper(pr, M))
             return wideDriver(pr, i0, i1, j0, j1);
-    static const size_t INPLACE = explore("GEMM_INPLACE", 1);
-    const size_t apart = pr.lda * sizeof(T);
-    const bool byColumns = pr.transA && (INPLACE == 2 || (INPLACE == 1 && std::min(apart & -apart, size_t(4096)) <= 256));
-    const bool copyA = pr.transA && !byColumns;
+    const bool byColumns = readsByColumns(pr, N), copyA = pr.transA && !byColumns;
     const size_t mcMax = copyA ? divUp(M, divUp(M, MC)) : M;
     const size_t ncTarget = std::min(N, std::max(NR, L2 / std::min(pr.K, KC)));
     const size_t ncMax = roundUp(divUp(N, divUp(N, ncTarget)), NR);
