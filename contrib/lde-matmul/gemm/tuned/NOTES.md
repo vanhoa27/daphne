@@ -189,8 +189,8 @@ score is not tuned.
 - **Fetching the start of the next block of rows** at the end of a strip: up to 14% for B
   with 200 to 400 columns. The prefetches ran past the end of the rows before.
 - **Writing whole cache lines of C.** See "Alignment".
-- **Copying A if its rows are close to a multiple of 64 KiB apart**, in blocks of up to 1024
-  rows. They fall into the same sets of L2 then, where the packed block of B takes most ways
+- **Copying A if its rows are close to a multiple of 64 KiB apart**, in blocks of up to 2048
+  rows (1024 at first, 4 to 5% slower at 8192 on 24 threads, because B is packed again for each). They fall into the same sets of L2 then, where the packed block of B takes most ways
   already. 1000 x 1000 x 8192 double 11.2 -> 13.0 p/c, x 16384 float 22.8 -> 26.6. It pays
   within 512 bytes of the multiple and from 200 columns on. 8192 double on 24 threads: 1.13
   -> 1.30 T/s.
@@ -241,6 +241,8 @@ score is not tuned.
 - Copying the rows of A for each float tile (explore/10), against conflicts at 2048: a
   tile has six rows, and L1 has eight ways.
 - (At 64 KiB it does pay, there the rows also share a set of L2: "What worked".)
+- Copying A for double when its rows are a multiple of 16 or 32 KiB apart: 1 to 2% faster at 2048 and
+  4096, but up to 12% slower with 250 to 1000 columns.
 - Reading a transposed A in place at any size (explore/11): 4 to 10% slower. Each step is
   on another page, and the first TLB has 64 entries.
 - Prefetching only every second or third line and leaving the rest to the hardware. The

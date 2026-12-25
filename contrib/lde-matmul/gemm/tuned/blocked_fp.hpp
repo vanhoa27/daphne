@@ -97,7 +97,7 @@ template <typename T> void fpDriver(const Problem<T> &pr, RowShare &share, size_
     constexpr size_t W = S::W, NV = FP_NV, MR = FP_MR, NR = NV * W;
     static constinit thread_local FpScratch scratch;
     static const size_t KC = explore("GEMM_KC", FP_KC);
-    static const size_t MC = explore("GEMM_MC", 1024);
+    static const size_t MC = explore("GEMM_MC", 2048);
 
     const size_t M = share.mostRows(), N = j1 - j0;
     const bool byColumns = readsByColumns(pr, N), copyA = pr.transA ? !byColumns : rowsShareL2(pr, N);
