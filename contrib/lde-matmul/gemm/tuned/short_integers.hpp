@@ -65,6 +65,15 @@ template <typename T> size_t shortDepth(const Problem<T> &pr, size_t i0, size_t 
     return depth >= LEAST_DEPTH ? depth : 0;
 }
 
+// Whether the first elements of both operands are small, which makes it likely that all are.
+template <typename T> bool startsSmall(const Problem<T> &pr) {
+    if constexpr (sizeof(T) == 1)
+        return false;
+    else
+        return (magnitudeBits(pr.A, 0, 1, std::min<size_t>(pr.transA ? pr.M : pr.K, 16)) |
+                magnitudeBits(pr.B, 0, 1, std::min<size_t>(pr.transB ? pr.K : pr.N, 16))) >> 15 == 0;
+}
+
 // The low 16 bits of n elements, which do not reach further than whole vectors of dst.
 template <typename T> void narrow(const T *src, size_t n, int16_t *dst) {
     using S = Simd<T>;

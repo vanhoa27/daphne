@@ -162,8 +162,6 @@ class RowShare {
         return (left.opened < step || (left.opened == step && left.count())) && blockOf(who, step);
     }
 
-    bool helps() const { return member == team->members; }
-
     // A helper has nothing else to do, so it waits for threads that are not in this step
     // yet. Returns whether there are any. It does not look too often, because that slows
     // them down.
@@ -230,6 +228,12 @@ class RowShare {
           last(itsMember < itsTeam.members ? itsTeam.firstRow(itsMember + 1) : 0) {}
 
     bool shared() const { return team; }
+    bool helps() const { return team && member == team->members; }
+    // Where to start with n things that all threads of a team have to load.
+    size_t startOf(size_t n, size_t unit) const {
+        static const size_t TURN = explore("GEMM_TURN", 1);
+        return TURN && team && !helps() ? n * member / team->members / unit * unit : 0;
+    }
     size_t firstRow() const { return first; }
     size_t lastRow() const { return last; }
     bool owns(const Rows &rows) const { return rows.begin >= first && rows.end <= last; }

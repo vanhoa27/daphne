@@ -175,12 +175,7 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
 
 // The kernels that pack B, and share rows with other threads.
 template <typename T> void packedTile(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
-    if constexpr (sizeof(T) == 1) {
-        const size_t i0 = share.firstRow(), i1 = share.lastRow();
-        if (const size_t levels = int8StrassenLevels(i1 - i0, j1 - j0, pr.K, pr.threads); levels && share.keep())
-            return int8StrassenTile(pr, i0, i1, j0, j1, levels);
-        int8Tile(pr, share, j0, j1);
-    } else if constexpr (std::is_floating_point_v<T>)
+    if constexpr (std::is_floating_point_v<T>)
         fpDriver(pr, share, j0, j1);
     else
         integerTile(pr, share, j0, j1);

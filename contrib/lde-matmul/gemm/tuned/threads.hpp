@@ -180,6 +180,10 @@ template <typename T> class Teams {
           copies(memoryFor((grid.depths - 1) * grid.cols * elements)), lead(leadToLines(pr, grid.cols)) {}
 
     size_t count() const { return grid.cols * grid.depths; }
+    size_t members() const { return grid.rows; }
+    size_t threads() const { return count() * members(); }
+    size_t rows() const { return pr.M; }
+    bool haveCopies() const { return grid.depths > 1; }
     // Threads next to each other share rows, and then columns.
     size_t teamOf(size_t thread) const { return thread / grid.rows; }
     size_t memberOf(size_t thread) const { return thread % grid.rows; }
@@ -187,7 +191,7 @@ template <typename T> class Teams {
     Work workOf(size_t team) const {
         const size_t depth = team / grid.cols, part = team % grid.cols;
         Work work{pr, firstColumn(part), firstColumn(part + 1)};
-        work.pr.threads = count() * grid.rows;
+        work.pr.threads = threads();
         if (grid.depths == 1)
             return work;
         // Whole groups of 8, the most that any kernel takes at a time.

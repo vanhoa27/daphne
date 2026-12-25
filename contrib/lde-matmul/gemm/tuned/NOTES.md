@@ -103,6 +103,8 @@ score is not tuned.
   than the 30% of the operation count: 7-17% for int64, 3-6% for int32. The
   kernel is as fast as before, but each block of A, B and C is touched 2.9 times
   per product and lives in L3.
+- **Strassen with all threads together**, and one driver for all integers, since Dec 25 21:00. See
+  "Strassen" below.
 - **Strassen for int8** (`strassen_bytes.hpp`), since Dec 25 18:30. I had put it off as worth 3 to
   6%, by estimating the traffic. It is 16% at 2048, 57.4 -> 66.7 p/c, more than the kernel
   reaches alone: one level from 960 on, two from 1440, blocks of up to 1250 rows. With 2 to 12
@@ -134,7 +136,8 @@ score is not tuned.
   of a vector wasted in each row. 24 cores: float 2.0 -> 2.6 T/s, int8 3.7-4.4 ->
   5.4 (at 4096).
 - **Strassen only with up to 8 threads.** With 24, two levels cost up to 20%: too
-  little L3 per thread for the extra traffic.
+  little L3 per thread for the extra traffic. (Until I cut the whole matrices instead of the
+  tile of each thread, see "Strassen".)
 - **A stream kernel for few rows** (`few_rows.hpp`) that holds 22-24 rows by one
   vector of B in registers and never packs. Up to 16 rows for floats, 8 for
   int32, 24 for int64: up to 80% faster than packing at one row, 0-30% at 16.
@@ -503,6 +506,43 @@ shared rows 482 (int32 1019x4917x49).
 
 The guard pages found a bug that only this could trigger: the list of prefetches kept its first
 size, which was always the largest as long as all threads started at the first block.
+
+## Strassen
+
+At first every thread used Strassen's algorithm for its own tile. That triples the traffic of all
+operands per level, and on 24 threads it lost. Now the whole matrices are cut into blocks, and all
+threads divide each of the 7 or 49 products like an ordinary one. A thread has the same rows and
+columns of every block, so nobody waits between products, and rows are still shared.
+
+A team adds up a product in memory of its own, and only the sum goes to the blocks of C. So C is
+loaded and stored 12/7 times per product, however deep the blocks are. Tiles have to do that for
+every block of 500 inner indices. This turned out to be better on one core, too, so there is only
+one driver now, for all types and any number of threads.
+
+| ms, before -> now | 2048 | 4096 | 8192 |
+|---|---|---|---|
+| int32, 24 threads | 13.8 -> 14.4 | 108 -> 102 | 865 -> 783 |
+| int64 | 32.7 -> 32.4 | 258 -> 241 | 2089 -> 1798 |
+| int8 | 2.8 -> 2.8 | 23.1 -> 22.1 | 184 -> 162 |
+| int32, 8 threads | 36.8 -> 35.8 | 289 -> 279 | 2193 -> 2015 |
+| int64 | 96 -> 83 | 716 -> 615 | 5832 -> 4737 |
+
+Each level saves 12.5% of the multiplications. On 24 threads, half of that goes into sums: at 4096
+they take 8 to 10% of the time, packing before took 2 to 3%. How large that part is depends on the
+rows per thread (sums of B), the columns of a strip (sums of A) and the depth of a block (C). An
+estimate with one constant for each chooses the number of levels and the grid of threads. The
+constants are fitted on one core, 400 random shapes per type, where the choice reaches 99.7% of the
+best one. For 8 to 24 threads the same ones are good enough: 2 to 7% faster than without Strassen on
+average over random shapes, of 4 to 7% with the best grid for each.
+
+What helped on the way:
+
+- Shallow and wide blocks of B: 300 inner indices instead of 500, if the sums stay in the memory of
+  the team anyway. Sums of A are formed once per strip. int64 at 4096 on one core: 5.40 -> 5.78 p/c.
+- Where a block reaches past the end of the matrix, only the last panel is copied. Copying whole
+  blocks took 1 to 3% at such sizes.
+- Every thread of a team starts packing at another row, and finds in the caches of its neighbours
+  what they have loaded: about 1%.
 
 ## Hyperthreads
 

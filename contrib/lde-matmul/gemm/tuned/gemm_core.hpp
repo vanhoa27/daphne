@@ -66,32 +66,18 @@ template <typename T> void runAlone(const Problem<T> &pr) {
     tile(pr, all, 0, pr.N);
 }
 
+// Every thread computes its part of a product with compute(team, work, share). If they share
+// rows, it then helps others with compute, as long as there are rows that nobody has taken.
 // probe(thread, done) is called around the work of each thread, for explore/.
-template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &pr, Probe probe = {}) {
-    if (pr.M == 0 || pr.N == 0)
-        return;
-    if (pr.K == 0)
-        return clear(pr);
-    // Too small for more threads. Even estimating that would take a while, compared
-    // to a product of a few hundred cycles.
-    static const size_t ALONE = explore("GEMM_ALONE", 1 << 16);
-    if (pr.M * pr.N * pr.K <= ALONE)
-        return runAlone(pr);
-    const ThreadGrid grid = chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K);
-    const Teams<T> teams(pr, grid);
-    const size_t threads = teams.count() * grid.rows;
-    if (threads == 1)
-        return runAlone(pr);
-
-    // Products of less than some 40 us per thread are over before that pays off.
-    static const size_t ENOUGH = explore("GEMM_SHAREFROM", 100000);
-    const bool sharing = double(pr.M) * pr.N * pr.K >= ENOUGH * PRODUCTS_PER_CYCLE<T> * double(threads);
+template <typename T, class Compute, class Probe>
+void runTeams(const Teams<T> &teams, bool sharing, const Compute &compute, Probe probe) {
+    const size_t threads = teams.threads(), M = teams.rows(), members = teams.members();
     static constinit thread_local Scratch scratch;
-    const size_t bytes = RowTeam::bytesFor(pr.M, grid.rows);
+    const size_t bytes = RowTeam::bytesFor(M, members);
     char *state = sharing ? scratch.get<char>(teams.count() * bytes + APART) : nullptr;
     state += -reinterpret_cast<uintptr_t>(state) % APART;
     Counter openTeams;
-    const auto rowsOf = [&](size_t team) { return RowTeam(pr.M, grid.rows, state + team * bytes, openTeams); };
+    const auto rowsOf = [&](size_t team) { return RowTeam(M, members, state + team * bytes, openTeams); };
     for (size_t team = 0; sharing && team < teams.count(); ++team)
         if (teams.workOf(team).any())
             rowsOf(team).start();
@@ -108,32 +94,89 @@ template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &p
         forMyParts([&](size_t team, size_t member) {
             const auto work = teams.workOf(team);
             RowTeam rows = rowsOf(team);
-            RowShare share = sharing ? RowShare(rows, member)
-                                     : RowShare(pr.M * member / grid.rows, pr.M * (member + 1) / grid.rows);
+            RowShare share = sharing ? RowShare(rows, member) : RowShare(M * member / members, M * (member + 1) / members);
             if (!work.pr.K && member == 0)
                 clear(work.pr);
             else if (work.any() && share.firstRow() < share.lastRow())
-                tile(work.pr, share, work.left, work.right);
+                compute(team, work, share);
         });
-        // Then help others, as long as there are rows that nobody has taken.
         size_t looks = 0;
         for (size_t x = teams.teamOf(me); sharing && openTeams.value.load(std::memory_order_acquire); ++x) {
             const size_t team = x % teams.count();
             const auto work = teams.workOf(team);
             RowTeam rows = rowsOf(team);
             if (work.any() && rows.isOpen()) {
-                RowShare helper(rows, grid.rows);
-                useAvx512() ? avx512::packedTile(work.pr, helper, work.left, work.right)
-                            : avx2::packedTile(work.pr, helper, work.left, work.right);
+                RowShare helper(rows, members);
+                compute(team, work, helper);
             }
             waitABit(looks);
         }
         probe(me, true);
-        if (grid.depths > 1) {
+        if (teams.haveCopies()) {
 #pragma omp barrier
             forMyParts([&](size_t team, size_t member) { teams.addCopies(team, member); });
         }
     }
+}
+
+// Strassen's algorithm with all threads together. Returns false if it does not pay off.
+template <typename T, class Probe> bool runStrassen(const Problem<T> &pr, Probe probe) {
+    const size_t most = std::min<size_t>(omp_get_max_threads(), coresAvailable());
+    if (most == 1 || !useAvx512() || pr.transA || pr.transB || avx512::startsSmall(pr))
+        return false;
+    const avx512::StrassenPlan plan = avx512::planStrassen<T>(pr.M, pr.N, pr.K, most);
+    if (!plan.levels)
+        return false;
+    const avx512::StrassenCut cut = avx512::strassenCut<T>(plan.levels, pr.M, pr.N, pr.K);
+    const Problem<T> block{cut.m, cut.n, cut.k, pr.A, pr.lda, false, pr.B, pr.ldb, false, nullptr, 0};
+    const Teams<T> teams(block, {plan.threadRows, plan.threadColumns});
+    // Every team adds up its part of a product in memory of its own.
+    size_t largest = 0;
+    for (size_t team = 0; team < teams.count(); ++team)
+        if (const auto work = teams.workOf(team); work.any())
+            largest = std::max(largest, avx512::StrassenBlocking<T>(work.right - work.left, cut.k).skip * cut.m);
+    static constinit thread_local Scratch scratch;
+    T *const sums = scratch.get<T>(largest * teams.count());
+    runTeams(
+        teams, true,
+        [&](size_t team, const auto &work, RowShare &share) {
+            avx512::strassen(pr, cut, share, work.left, work.right, sums + team * largest, false);
+        },
+        probe);
+    return true;
+}
+
+template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &pr, Probe probe = {}) {
+    if (pr.M == 0 || pr.N == 0)
+        return;
+    if (pr.K == 0)
+        return clear(pr);
+    // Too small for more threads. Even estimating that would take a while, compared
+    // to a product of a few hundred cycles.
+    static const size_t ALONE = explore("GEMM_ALONE", 1 << 16);
+    if (pr.M * pr.N * pr.K <= ALONE)
+        return runAlone(pr);
+    if constexpr (std::is_integral_v<T>)
+        if (runStrassen(pr, probe))
+            return;
+    const Teams<T> teams(pr, chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K));
+    if (teams.threads() == 1)
+        return runAlone(pr);
+
+    // Products of less than some 40 us per thread are over before that pays off.
+    static const size_t ENOUGH = explore("GEMM_SHAREFROM", 100000);
+    const bool sharing = double(pr.M) * pr.N * pr.K >= ENOUGH * PRODUCTS_PER_CYCLE<T> * double(teams.threads());
+    runTeams(
+        teams, sharing,
+        [](size_t, const auto &work, RowShare &share) {
+            if (!share.helps())
+                tile(work.pr, share, work.left, work.right);
+            else if (useAvx512())
+                avx512::packedTile(work.pr, share, work.left, work.right);
+            else
+                avx2::packedTile(work.pr, share, work.left, work.right);
+        },
+        probe);
 }
 
 template <typename T> void run(const Problem<T> &pr) {

@@ -7,7 +7,8 @@
 # see enum Driver, because small shapes would hardly use some of them otherwise. The
 # "threads" shard also uses as many threads as it may, however small the product, the
 # "depths" shard divides the inner indices among them, the "shared" shard lets three of them
-# share the rows, and the "copies" shard always copies A for floats, which is otherwise only
+# share the rows, the "teams" shards take one or two levels of Strassen's algorithm with all
+# threads together, and the "copies" shard always copies A for floats, which is otherwise only
 # done for certain row skips. With more threads than cores, they overtake each other often.
 #
 # The stress test for sharing rows runs at the same time, once with the thread sanitizer.
@@ -27,25 +28,29 @@ fi
 "$here/run.sh" fuzz --seconds=0 >/dev/null
 "$here/run.sh" sharing 0 >/dev/null
 GEMM_EXPLORE_FLAGS="${GEMM_EXPLORE_FLAGS:-} -fsanitize=thread" GEMM_EXPLORE_OUT=$GEMM_EXPLORE_OUT/tsan "$here/run.sh" sharing 0 >/dev/null
-tight=(GEMM_SMALLEST=6 GEMM_LEAF=14 GEMM_SL2=6144 GEMM_CACHED=0 GEMM_KC=24 GEMM_NC=64 GEMM_MC=30
+tight=(GEMM_STRASSEN=2 GEMM_SKC=14 GEMM_SKC1=20 GEMM_SL2=6144 GEMM_SPIECE=60 GEMM_CACHED=0 GEMM_KC=24 GEMM_NC=64 GEMM_MC=30
     GEMM_L2=12288 GEMM_WKC=7 GEMM_WT=4096 GEMM_KCF=16 GEMM_NCF=64 GEMM_PIECE=40 GEMM_STRIP=4096
     GEMM_DOTL2=4096 GEMM_STRIP_VECTORS=60 GEMM_SHORTFROM=0)
 seed=$RANDOM
 pids=()
-shards=(40 200 900 40-tight 120-tight 80-threads 50-depths 300-shared 80-copies)
 sharing=(GEMM_ALONE=0 GEMM_SHAREFROM=0 GEMM_CHUNKWORK=1)
 # As many threads as fuzz asks for, although each shard only gets two cores.
 export GEMM_CORES=48
 for isa in avx512 avx2; do
-    [[ $isa == avx512 ]] && drivers=(40-1 60-2 60-3 60-4 60-5) || drivers=()
+    shards=(40 900 40-tight 120-tight 80-threads 50-depths 300-shared 80-copies) drivers=()
+    if [[ $isa == avx512 ]]; then
+        shards+=(200 90-teams1 200-teams2) drivers=(40-1 60-2 60-3 60-4 60-5)
+    fi
     for shard in "${shards[@]}" "${drivers[@]}"; do
         seed=$((seed + 1))
         first=$((${#pids[@]} * 2))
         blocks=()
         [[ $shard == *-* ]] && blocks=("${tight[@]}")
-        [[ $shard == *-threads ]] && blocks+=("${sharing[@]}" GEMM_START=0)
-        [[ $shard == *-depths ]] && blocks+=("${sharing[@]}" GEMM_ROWS=2 GEMM_DEPTHS=3 GEMM_THREADS=12)
-        [[ $shard == *-shared ]] && blocks+=("${sharing[@]}" GEMM_ROWS=3 GEMM_THREADS=12 GEMM_DRIVER=5)
+        [[ $shard == 120-tight ]] && blocks+=(GEMM_STRASSEN=1)
+        [[ $shard == *-threads ]] && blocks+=("${sharing[@]}" GEMM_START=0 GEMM_STRASSEN=0)
+        [[ $shard == *-teams? ]] && blocks+=("${sharing[@]}" GEMM_STRASSEN="${shard#*-teams}")
+        [[ $shard == *-depths ]] && blocks+=("${sharing[@]}" GEMM_ROWS=2 GEMM_DEPTHS=3 GEMM_THREADS=12 GEMM_STRASSEN=0)
+        [[ $shard == *-shared ]] && blocks+=("${sharing[@]}" GEMM_ROWS=3 GEMM_THREADS=12 GEMM_DRIVER=5 GEMM_STRASSEN=0)
         [[ $shard == *-copies ]] && blocks+=(GEMM_SETS=64 GEMM_COPYFROM=1 GEMM_DRIVER=5)
         [[ $shard == *-[1-5] ]] && blocks+=("GEMM_DRIVER=${shard#*-}")
         env GEMM_TUNED_ISA=$isa "${blocks[@]}" taskset -c "$first-$((first + 1))" "$GEMM_EXPLORE_OUT/fuzz" \

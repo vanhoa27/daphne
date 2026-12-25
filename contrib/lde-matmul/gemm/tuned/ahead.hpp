@@ -34,8 +34,8 @@ class LineQueue {
     const char *harmless = nullptr;
     // Room for capacity lines of parts, and after them for a take of up to longest.
     size_t count = 0, used = 0, capacity = 0, longest = 0;
-    // Strassen's algorithm adds the most: up to four blocks each of A and C.
-    static constexpr size_t MOST_PARTS = 8;
+    // Strassen's algorithm adds the most: up to four blocks each of A and C, and a sum.
+    static constexpr size_t MOST_PARTS = 9;
     Part parts[MOST_PARTS] = {};
     // Parts added since restart, and those that lines still holds from before.
     size_t added = 0, known = 0;

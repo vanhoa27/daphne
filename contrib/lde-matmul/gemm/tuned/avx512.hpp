@@ -57,9 +57,9 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "blocked_fp.hpp"
 
-#include "strassen.hpp"
-
 #include "int8_avx512.hpp"
+
+#include "strassen.hpp"
 
 #include "strassen_bytes.hpp"
 
