@@ -135,8 +135,10 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
 
     constexpr SmallLimits MOST = SMALL<T>;
     const size_t bytesOfB = pr.K * N * sizeof(T), bytesOfC = M * N * sizeof(T);
-    // A transposed B has to be copied anyway, which makes packing cheaper.
-    if (bytesOfB <= MOST.kibOfB << 10 >> pr.transB && bytesOfC <= MOST.kibOfC << 10 && pr.K <= MOST.depth)
+    // A transposed B has to be copied anyway, which makes packing cheaper. And in a part
+    // of a wide matrix, short rows of B take more lines, and more pages.
+    const bool half = pr.transB || pr.ldb >= 2 * N;
+    if (bytesOfB <= MOST.kibOfB << 10 >> half && bytesOfC <= MOST.kibOfC << 10 && pr.K <= MOST.depth)
         return Driver::DIRECT;
     // Flat products are streamed in one pass over C. For floats that only pays if C
     // comes from memory, since their packed kernel is fast enough otherwise.
@@ -152,7 +154,29 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
 
 // Computes rows [i0, i1) and columns [j0, j1) of C on the calling thread.
 template <typename T> void tileAsStored(const Problem<T> &pr, size_t i0, size_t i1, size_t j0, size_t j1) {
-    const Driver driver = chooseDriver(pr, i1 - i0, j1 - j0);
+    const size_t M = i1 - i0, N = j1 - j0;
+    const Driver driver = chooseDriver(pr, M, N);
+    // Two drivers go over C several times. If other threads write the same rows, the cache
+    // lines at the borders of the tile move back and forth each time: float 64x64x3000 ran
+    // at a quarter of the speed on 24 threads. So the tile is computed elsewhere.
+    const bool severalPasses = (driver == Driver::DIRECT && pr.K > DIRECT_KC) ||
+                               (driver == Driver::STREAM && pr.K > (std::is_floating_point_v<T> ? FP_STREAM_DEPTH
+                                                                                                : INT_STREAM_DEPTH));
+    if (severalPasses && pr.threads > 1 && M * N * sizeof(T) <= 1 << 20) {
+        static thread_local Scratch scratch;
+        Problem<T> alone = pr;
+        alone.M = M;
+        alone.N = N;
+        alone.A = pr.a(i0, 0);
+        alone.B = pr.b(0, j0);
+        alone.ldc = roundUp(N, CACHE_LINE / sizeof(T)) + CACHE_LINE / sizeof(T);
+        alone.C = scratch.get<T>(M * alone.ldc);
+        alone.threads = 1;
+        avx512::tileAsStored(alone, size_t(0), M, size_t(0), N);
+        for (size_t i = 0; i < M; ++i)
+            std::memcpy(pr.c(i0 + i, j0), alone.c(i, 0), N * sizeof(T));
+        return;
+    }
     if (driver == Driver::DOTS)
         return fewColumns(pr, i0, i1, j0, j1);
     if (driver == Driver::DIRECT)

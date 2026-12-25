@@ -9,7 +9,8 @@
 // operands for a while, and the others fall asleep. At 24 threads that matters.
 //
 // Operands are allocated and filled like those of gemm_bench. --small draws
-// integers from 0..100 instead of the whole value range.
+// integers from 0..100 instead of the whole value range. --wider=n lets the rows of all
+// operands be n elements further apart than they have to, as in a part of a larger matrix.
 // GEMM_TUNED_ISA=avx2 times the AVX2 path.
 
 #include <algorithm>
@@ -36,6 +37,7 @@ struct Options {
     std::vector<std::string> shapes{"1000"}, types{"f32", "f64", "i8", "i32", "i64"}, trans{"NN"}, threads{"1"};
     int reps = 3;
     double time = 0.05;
+    size_t wider = 0;
     bool fullRange = true, cold = false;
 };
 
@@ -81,12 +83,14 @@ template <typename T> void run(const Options &opt, const char *type) {
         const auto dims = split(shape, 'x');
         const size_t M = std::stoul(dims[0]), N = dims.size() > 1 ? std::stoul(dims[1]) : M,
                      K = dims.size() > 2 ? std::stoul(dims[2]) : M;
-        const auto a = randomMatrix<T>(M * K, 1, opt.fullRange), b = randomMatrix<T>(K * N, 2, opt.fullRange);
-        std::unique_ptr<T[]> c(new T[M * N]);
-        std::memset(c.get(), 0xFF, M * N * sizeof(T));
+        const size_t more = opt.wider, most = std::max({M, N, K});
+        const auto a = randomMatrix<T>(M * K + more * most, 1, opt.fullRange),
+                   b = randomMatrix<T>(K * N + more * most, 2, opt.fullRange);
+        std::unique_ptr<T[]> c(new T[M * (N + more)]);
+        std::memset(c.get(), 0xFF, M * (N + more) * sizeof(T));
         for (const auto &trans : opt.trans) {
             const bool ta = trans[0] == 'T', tb = trans[1] == 'T';
-            const gemm_tuned::Problem<T> problem{M, N, K, a.get(), ta ? M : K, ta, b.get(), tb ? K : N, tb, c.get(), N};
+            const gemm_tuned::Problem<T> problem{M, N, K, a.get(), (ta ? M : K) + more, ta, b.get(), (tb ? K : N) + more, tb, c.get(), N + more};
             for (const auto &t : opt.threads) {
                 omp_set_num_threads(std::stoi(t));
                 double best = 1e30, bestCycles = 0;
@@ -102,7 +106,7 @@ template <typename T> void run(const Options &opt, const char *type) {
                         }
                         volatile T keep = sum;
                         (void)keep;
-                        std::memset(static_cast<void *>(c.get()), 0xFF, M * N * sizeof(T));
+                        std::memset(static_cast<void *>(c.get()), 0xFF, M * (N + more) * sizeof(T));
                     }
                     const uint64_t c0 = cycleCounter.read();
                     const double t0 = now();
@@ -150,6 +154,8 @@ int main(int argc, char **argv) {
             opt.reps = std::stoi(value);
         else if (key == "--time")
             opt.time = std::stod(value);
+        else if (key == "--wider")
+            opt.wider = std::stoul(value);
         else if (key == "--cold")
             opt.cold = true;
         else if (key == "--small")

@@ -5,7 +5,8 @@
 # from the smallest size on, so that small shapes, thousands per second, cover all
 # borders between blocks and both levels of Strassen. The numbered ones force a driver,
 # see enum Driver, because small shapes would hardly use some of them otherwise. The
-# "threads" shard also uses as many threads as it may, however small the product.
+# "threads" shard also uses as many threads as it may, however small the product, and
+# the "depths" shard divides the inner indices among them.
 #
 #   ./check.sh [seconds per shard] [types]
 set -euo pipefail
@@ -19,7 +20,7 @@ tight=(GEMM_SMALLEST=6 GEMM_LEAF=14 GEMM_SL2=6144 GEMM_CACHED=0 GEMM_KC=24 GEMM_
     GEMM_DOTL2=4096 GEMM_DKC=9)
 seed=$RANDOM
 pids=()
-shards=(40 200 900 40-tight 120-tight 80-threads)
+shards=(40 200 900 40-tight 120-tight 80-threads 50-depths)
 for isa in avx512 avx2; do
     [[ $isa == avx512 ]] && drivers=(40-1 60-2 60-3 60-4 60-5) || drivers=()
     for shard in "${shards[@]}" "${drivers[@]}"; do
@@ -28,6 +29,7 @@ for isa in avx512 avx2; do
         blocks=()
         [[ $shard == *-* ]] && blocks=("${tight[@]}")
         [[ $shard == *-threads ]] && blocks+=(GEMM_START=0 GEMM_ALONE=0)
+        [[ $shard == *-depths ]] && blocks+=(GEMM_ROWS=2 GEMM_DEPTHS=3 GEMM_THREADS=12 GEMM_ALONE=0)
         [[ $shard == *-[1-5] ]] && blocks+=("GEMM_DRIVER=${shard#*-}")
         env GEMM_TUNED_ISA=$isa "${blocks[@]}" taskset -c "$first-$((first + 1))" "$GEMM_EXPLORE_OUT/fuzz" \
             --seconds="$seconds" --seed="$seed" --max="${shard%-*}" --types="$types" \
