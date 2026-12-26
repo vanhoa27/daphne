@@ -95,8 +95,13 @@ ThreadGrid estimateGrid(size_t most, size_t M, size_t N, size_t K, bool transA =
         // The hardware prefetcher runs past the end of a row into the columns of the next
         // thread, which then has to fetch its own lines of C back before it can write them.
         const double borders = c > 1 ? rows * (125 + 27 * vectors) : 0;
+        // Columns of threads cut the rows of B, and in every piece from memory the hardware
+        // prefetcher has to start again. If B is transposed, a thread has whole rows of it. This is
+        // fitted to products with few rows, where B is most of what is loaded. With more rows it
+        // made no difference.
+        const double pieces = c > 1 && !transB && M <= 300 ? 800 * far * depth : 0;
         const double narrow = vectors == 1 ? 1.15 : vectors == 2 ? 1.04 : 1;
-        return rows * cols * depth / PRODUCTS_PER_CYCLE<T> * narrow + borders +
+        return rows * cols * depth / PRODUCTS_PER_CYCLE<T> * narrow + borders + pieces +
                BYTES * (rows * depth * perA + cols * depth * perB + rows * cols * perC);
     };
 

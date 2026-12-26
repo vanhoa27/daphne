@@ -537,6 +537,18 @@ buffers.
 Cutting the columns at lines of C, so that no line belongs to two threads, gains 0 to 8%
 for floats. It is only done if no thread gets an additional vector, which would cost more.
 
+**Few rows need long pieces of B** (Dec 26, 4:20). The estimate gave each thread its own columns, and
+44x1578x1445 double became 24 pieces of 66 columns. The hardware prefetcher starts again in every
+piece, so 8 columns of threads times 3 parts of the inner indices take half the time. 800 cycles per
+piece from memory, for up to 300 rows, bring the choice from 0.948 to 0.958 of the best grid on 40
+random shapes that the fit had not seen. On 30 to 46 more, double gains 5% on 24 threads and 3% on 12, float
+1 and 5%, integers 0 to 4%, single shapes up to 60%. After a pause it is 2% with a lot of scatter.
+
+My first attempts looked better and were wrong. They were fitted to 18 shapes, and to timings that went
+through all grids in turns. In real calls that follow each other, B stays in the L2 of the same thread.
+On fresh shapes nothing was left of 8%. So: time the second of two equal calls, and never believe a
+fit before it has seen other shapes.
+
 - Parts of the inner indices: with 40 random shapes on 24 threads, float +17%, double +18%,
   int8 +11%, int32 +9%, int64 +7%. Cubes do not use it.
 - Drivers that go over C several times slowed down to a quarter with neighbours in the same
