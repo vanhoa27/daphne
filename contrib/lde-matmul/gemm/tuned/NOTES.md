@@ -142,6 +142,11 @@ score is not tuned.
   bytes 64 x 16 at a time: 50x662x175 33.7 -> 41.3 p/c, 65x247x191 31.6 -> 42.4, int32 the same shape
   8.5 -> 10.1. A survey of random shapes with all transposes had shown these cases at half to two
   thirds of the speed of NN. In a profile it was the kernel that took longer, not the copies.
+- **No dot products for floats if A and B do not fit L2** (Dec 26). With B transposed and few rows
+  or columns, they save transposing. The estimate for that had only seen sides of up to 400. Double
+  134x20x3785 did 5.0 p/c that way, and 10.1 with B packed. On random shapes with 4 to 300 rows and
+  columns and 300 to 4000 inner indices: double +23%, float +6 to 9%. Both rules for dot products
+  are in `dots.hpp` now, because the choice of the transposed product needs them as well.
 - **Large transposed copies are fetched for writing first**: every store goes to another row, which
   no prefetcher follows. 5.3 -> 3.3 cycles per element for 8 bytes at 1000. Copies that stay in L2
   lose 7%.

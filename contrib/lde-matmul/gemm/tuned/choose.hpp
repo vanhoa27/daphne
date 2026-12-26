@@ -10,33 +10,6 @@ enum class Driver {
     PACKED,   // blocked_fp.hpp, winograd.hpp, strassen.hpp, int8_avx512.hpp
 };
 
-// For a narrow C: whether dot products beat packing. Adding up lanes takes a fixed time
-// per row, so it needs a certain depth. Fitted to 1 to 32 columns and 16 to 4000 inner
-// indices.
-template <typename T> bool dotsBeatPacked(size_t N, size_t K) {
-    struct Limit {
-        size_t columns, depth;
-    };
-    constexpr Limit LIMIT = std::is_same_v<T, float>    ? Limit{10, 30}
-                            : std::is_same_v<T, double> ? Limit{6, 30}
-                            : sizeof(T) == 1            ? Limit{28, 300}
-                            : sizeof(T) == 4            ? Limit{24, 100}
-                                                        : Limit{12, 30};
-    return N * (K + LIMIT.depth) <= LIMIT.columns * K;
-}
-
-// Estimates in cycles for comparing dot products with the direct driver. They use all
-// lanes even for a narrow C, but have to add up the lanes of every sum. Per row of C and
-// inner index, for a vector of columns or for one column, then per sum. Fitted to 4000
-// shapes per type and transpose with sides of 1 to 400.
-struct DotCost {
-    float direct, dots, reduce;
-    float saved(size_t M, float vectors, float n, float k) const {
-        return float(M) * (direct * k * vectors - n * (dots * k + reduce));
-    }
-};
-template <typename T> float vectorsFor(size_t N) { return divUp(N, sizeof(T) == 1 ? 32 : CACHE_LINE / sizeof(T)); }
-
 // For a narrow C, where dot products beat packing. But they transpose B first.
 template <typename T> bool dotsBeatDirect(const Problem<T> &pr, size_t M, size_t N) {
     constexpr DotCost COST = std::is_same_v<T, float>    ? DotCost{0.5f, 0, 3}
@@ -50,19 +23,6 @@ template <typename T> bool dotsBeatDirect(const Problem<T> &pr, size_t M, size_t
         return true;
     const float pack = contiguousColumn(pr, N) ? 0 : PACK * float(pr.K * N);
     return COST.saved(M, vectorsFor<T>(N), N, pr.K) > START + pack;
-}
-
-// If B is transposed, its columns are contiguous like the rows of A. Then it is every
-// other way that has to transpose one of the two, and dot products are up to 6 times as
-// fast for small shapes that are deep enough.
-template <typename T> bool dotsSaveTransposing(size_t M, size_t N, size_t K) {
-    constexpr DotCost COST = std::is_same_v<T, float>    ? DotCost{0.85f, 0.062f, 4}
-                             : std::is_same_v<T, double> ? DotCost{0.4f, 0.031f, 4}
-                             : sizeof(T) == 1            ? DotCost{0.85f, 0.062f, 6}
-                             : sizeof(T) == 4            ? DotCost{0.85f, 0.062f, 2}
-                                                         : DotCost{0.5f, 0.062f, 1};
-    constexpr float TRANSPOSE = sizeof(T) == 1 ? 2 : sizeof(T) == 4 ? 0.5f : 0;
-    return M <= 300 && N <= 32 && COST.saved(M, vectorsFor<T>(N), N, K) > -TRANSPOSE * float(K * N);
 }
 
 // When preparing anything costs more than it gains. Fitted to some 7000 shapes per type.
@@ -142,7 +102,7 @@ template <typename T> Driver chooseDriver(const Problem<T> &pr, size_t M, size_t
                                                          : true;
         return possible ? driver : Driver::PACKED;
     }
-    if (!pr.transA && pr.transB && (dotsBeatPacked<T>(N, pr.K) || dotsSaveTransposing<T>(M, N, pr.K)))
+    if (!pr.transA && pr.transB && dotsAreFastest<T>(M, N, pr.K, true))
         return Driver::DOTS;
     if (!pr.transA && !pr.transB && dotsBeatPacked<T>(N, pr.K))
         return dotsBeatDirect(pr, M, N) ? Driver::DOTS : Driver::DIRECT;

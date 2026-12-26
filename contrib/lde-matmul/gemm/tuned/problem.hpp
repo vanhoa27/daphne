@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <type_traits>
 
+#include "dots.hpp"
+
 namespace gemm_tuned {
 
 // C = op(A) * op(B) on raw row-major storage. op(A) is M x K, op(B) is K x N.
@@ -39,12 +41,18 @@ template <typename T> struct Problem {
         const double inA = double(m) * K, inB = double(n) * K, inC = double(m) * n;
         const double perC = sizeof(T) == 1 || ldc * sizeof(T) % 4096 == 0 ? 1 : 0.9;
         // Kernels compute whole vectors of columns, which are rows on the other side. So many
-        // products take as long as packing an element.
+        // products take as long as packing an element. Only dot products compute no more columns
+        // than there are.
         constexpr size_t W = sizeof(T) == 1 ? 16 : 64 / sizeof(T);
-        constexpr double PRODUCTS = std::is_floating_point_v<T> ? 40 : 25;
-        const auto lost = [&](size_t rows, size_t cols) { return double((W - cols % W) % W) * rows * K / PRODUCTS; };
-        const double here = (transA ? 1.2 * inA : 0) + (transB ? 0.8 : 1) * inB + lost(m, n);
-        const double there = (transB ? 0 : 1.2 * inB) + (transA ? 1 : 0.8) * inA + perC * inC + lost(n, m);
+        constexpr double PRODUCTS = std::is_floating_point_v<T> ? 40 : sizeof(T) == 1 ? 10 : 15;
+        const auto lost = [&](size_t rows, size_t cols, bool leftTransposed, bool rightTransposed) {
+            if (!leftTransposed && dotsAreFastest<T>(rows, cols, K, rightTransposed))
+                return 0.0;
+            return double((W - cols % W) % W) * rows * K / PRODUCTS;
+        };
+        const double here = (transA ? 1.2 * inA : 0) + (transB ? 0.8 : 1) * inB + lost(m, n, transA, transB);
+        const double there =
+            (transB ? 0 : 1.2 * inB) + (transA ? 1 : 0.8) * inA + perC * inC + lost(n, m, !transB, !transA);
         return there < here;
     }
 };
