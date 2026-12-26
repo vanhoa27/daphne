@@ -2,9 +2,10 @@
 
 ## Summary
 
-The final code is best/13. The judge measures **5.69 times the speed of v1 on one core and 7.96 times
-on 24**. Against the fastest of the other libraries, floats are 6 to 12% faster and integers 5 to 78
-times. The exception is double on 24 threads, 4% behind MKL.
+The final code is best/14. The judge measures **5.6 to 5.7 times the speed of v1 on one core and 7.96
+times on 24**. (5.56 and 5.69 are the same code for one core, on a more and a less restless machine.)
+Against the fastest of the other libraries, floats are 4 to 12% faster and integers 5 to 78 times. The
+exception is double on 24 threads, 4 to 6% behind MKL.
 
 | products per cycle, one core | limit of the kernel | 16 | 100 | 256 | 1000 | 2048 | 4096 | 64x2048x2048 | 2048x64x2048 | 2048x2048x64 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -42,7 +43,7 @@ Integers get past that limit at 2048 because Strassen's algorithm saves multipli
 - Few rows with a large B, limited by memory: 58% of the limit for double at 64x2048x2048.
 - int8 up to 100, below 60% of the limit.
 - Flat products on 24 threads: double 1000x1000x80 reaches 70 to 80% of MKL.
-- Fewer than 10 inner indices: OpenBLAS is up to 30% faster on one core.
+- 10 inner indices or fewer, and small sides: OpenBLAS is 10 to 37% faster on one core.
 
 **What I would do differently**
 
@@ -51,6 +52,8 @@ Integers get past that limit at 2048 because Strassen's algorithm saves multipli
   threads. The surveys that show such things take two minutes each.
 - Try an idea instead of estimating that it is not worth it. I put off Strassen for int8 and sharing
   rows for a day each. They gained 16% on one core and up to 40% on 24 after a pause.
+- Never believe a fit before it has seen other shapes. Two estimates for the threads looked 3 to 8%
+  better on the timings they were fitted to, and gained nothing on new ones.
 - Never measure while something else of mine is running. It misled me several times.
 
 **Where to start reading**: `gemm_core.hpp` (the way of a product), `threads.hpp` and `share.hpp` (how
@@ -129,6 +132,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | bc7334dd | 5.629 full | 7.916 | 1.680 | C^T for cubes with both operands transposed, larger blocks of copied rows, findings of a review. **best/11** |
 | c3574744 | 5.610 full | 7.935 | 1.689 | better choices for transposed operands and for a long K, which the judge hardly sees. **best/12** |
 | cc0082bf | 5.693 full | 7.958 | 1.683 | a transposed A is copied by all threads only where that is faster. One core as before, the rest of that gain is scatter. **best/13** |
+| ab8c95ce | 5.563 full | 7.963 | 1.716 | longer pieces of B for few rows with threads. One core has the same code and takes the same cycles as best/13, but the clock was lower. **best/14** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
@@ -707,7 +711,9 @@ more than 3% faster:
 | 24 threads, 60 to 6000 | 40 | 1.18, 4 | 1.44, 2 | 1.08, 12 | 1.33, 6 | 1.14, 6 | 1.14, 5 | 1.06, 16 | 1.14, 9 |
 
 It loses to MKL with about 1000 x 1000 x 80 on 24 threads (0.7 to 0.8), and to OpenBLAS with 9 inner
-indices (0.75 to 0.85).
+indices (0.73 to 0.9). For double 968x1071x81, 24 rows of threads would take 0.15 instead of 0.20 ms,
+as fast as MKL, but 0.62 instead of 0.46 after a pause, so I left that. This was measured before
+best/14, which only changes few rows.
 
 ### MKL and double
 
