@@ -187,7 +187,9 @@ template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, s
     if constexpr (std::is_integral_v<T> && sizeof(T) > 1)
         if (const size_t depth = shortDepth(pr, i0, j0, M, N); depth && share.keep())
             return shortDriver(pr, i0, i1, j0, j1, depth);
-    const Driver driver = chooseDriver(pr, M, N);
+    const Driver driver = chooseDriver(pr, share.rowsForChoice<T>(), N);
+    if (driver != Driver::PACKED && share.helpsInVain<T>())
+        return;
     if (driver == Driver::PACKED || !share.keep())
         return packedTile(pr, share, j0, j1);
 

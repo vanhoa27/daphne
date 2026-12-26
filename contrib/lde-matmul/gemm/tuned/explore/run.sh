@@ -9,6 +9,7 @@
 #   ./run.sh allcore           clock, peak and memory bandwidth with many threads
 #   ./run.sh prefetch_block    what a prefetch leaves in L2
 #   ./run.sh sharing [seconds] tests how threads share the rows of C, see sharing.cpp
+#   ./run.sh repeat [seconds]  whether products of floats have the same bits each time
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${GEMM_EXPLORE_OUT:-${TMPDIR:-/tmp}/gemm-explore-$USER}

@@ -190,7 +190,7 @@ score is not tuned.
   with 200 to 400 columns. The prefetches ran past the end of the rows before.
 - **Writing whole cache lines of C.** See "Alignment".
 - **Copying A if its rows are close to a multiple of 64 KiB apart**, in blocks of up to 2048
-  rows (1024 at first, 4 to 5% slower at 8192 on 24 threads, because B is packed again for each). They fall into the same sets of L2 then, where the packed block of B takes most ways
+  rows (1024 at first, 1 to 4% slower at 8192 on 24 threads, because B is packed again for each). They fall into the same sets of L2 then, where the packed block of B takes most ways
   already. 1000 x 1000 x 8192 double 11.2 -> 13.0 p/c, x 16384 float 22.8 -> 26.6. It pays
   within 512 bytes of the multiple and from 200 columns on. 8192 double on 24 threads: 1.13
   -> 1.30 T/s.
@@ -516,6 +516,13 @@ switching off one part at a time.
 It also helps if someone else uses a core: during one such run, fixed parts took 687 us and
 shared rows 482 (int32 1019x4917x49).
 
+Sharing rows made float results depend on timing, which I noticed only when a reviewer pointed at
+it (Dec 26). For some shapes every thread computes its rows without packing, and helpers that came
+before a late thread packed them. That adds up inner indices in other blocks, so the last bits
+differ. `explore/repeat.cpp` delays random threads: 125 of 1140 products came out different. Now the
+threads of a team and their helpers all make the same choice for floats, and none of 6412 do.
+Integers are exact, there helpers still take what they can.
+
 The guard pages found a bug that only this could trigger: the list of prefetches kept its first
 size, which was always the largest as long as all threads started at the first block.
 
@@ -660,6 +667,9 @@ cold` in explore/ imitate it.
   were left out. Wrong from the first version on, the fuzzer had not tried it.
 - best/04 read B in place for int32 at any height, 17% too slow. I had compared up to 100
   rows only. Since then, explore/regress.sh runs before every commit.
+
+- The word that threads share per part had 24 bits for steps. 2^24 of them take sides beyond 100000,
+  but then all threads would have waited forever. A reviewer found it. It has 30 bits now.
 
 ## Open questions
 

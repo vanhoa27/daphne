@@ -7,6 +7,7 @@
 #include <cstring>
 #include <immintrin.h>
 #include <sched.h>
+#include <type_traits>
 
 #include "memory.hpp"
 #include "tuning.hpp"
@@ -46,7 +47,9 @@ class RowTeam {
     struct Left {
         uint32_t opened, begin, end;
 
-        static constexpr unsigned BITS = 20;
+        // A block has at most 65 chunks. Steps need the other bits: there are 15 million if all
+        // sides are 100000.
+        static constexpr unsigned BITS = 17;
         static constexpr uint64_t MASK = (uint64_t(1) << BITS) - 1;
         static Left from(uint64_t word) {
             return {uint32_t(word >> 2 * BITS), uint32_t(word >> BITS & MASK), uint32_t(word & MASK)};
@@ -240,7 +243,20 @@ class RowShare {
     // product into the same blocks, so nothing about those may depend on the own rows.
     size_t mostRows() const { return team ? team->mostRows() : last - first; }
 
-    // For computing the own rows in some other way. Fails if somebody has taken some already.
+    // How many rows to base a choice on between packing B, for which threads share rows, and any
+    // other way, for which they do not. Ways differ in how they round. So for floats, all threads
+    // of a team and their helpers have to choose the same, or the result would depend on who
+    // comes first. Integers are exact, there each thread may choose for its own rows, and helpers
+    // take what the late ones leave.
+    template <typename T> size_t rowsForChoice() const {
+        return std::is_floating_point_v<T> ? mostRows() : last - first;
+    }
+    // Whether the calling thread helps where threads do not share rows, so that there is nothing to
+    // do for it.
+    template <typename T> bool helpsInVain() const { return std::is_floating_point_v<T> && helps(); }
+
+    // For computing the own rows in some other way than others would. Fails if somebody has taken
+    // some already, which happens only with integers.
     bool keep() {
         uint64_t untouched = 0;
         if (!team || helps())

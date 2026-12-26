@@ -265,6 +265,14 @@ template <typename T, size_t NV>
         acc[v] = S::add(acc[v], S::mul(S::add(odd[v], x), S::add(even[v], y)));
 }
 
+// The sum of all lanes modulo 2^64. The intrinsic for this adds signed numbers, which must not
+// overflow.
+inline uint64_t sumOfLanes(__m512i v) {
+    const __m256i four = _mm256_add_epi64(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
+    const __m128i two = _mm_add_epi64(_mm256_castsi256_si128(four), _mm256_extracti128_si256(four, 1));
+    return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_add_epi64(two, _mm_unpackhi_epi64(two, two))));
+}
+
 // The terms of one row of A: sum over q of a[2q] * a[2q + 1]. An odd last element
 // has no partner.
 inline uint32_t rowTerm(const uint32_t *a, size_t kc) {
@@ -278,7 +286,7 @@ inline uint32_t rowTerm(const uint32_t *a, size_t kc) {
         step(_mm512_loadu_si512(a));
     if (kc)
         step(_mm512_maskz_loadu_epi32(__mmask16(0xFFFFu >> (16 - kc)), a));
-    return static_cast<uint32_t>(_mm512_reduce_add_epi64(sum));
+    return static_cast<uint32_t>(sumOfLanes(sum));
 }
 
 inline uint64_t rowTerm(const uint64_t *a, size_t kc) {
@@ -293,5 +301,5 @@ inline uint64_t rowTerm(const uint64_t *a, size_t kc) {
         step(_mm512_maskz_loadu_epi64(__mmask8(mask), a),
              kc > 8 ? _mm512_maskz_loadu_epi64(__mmask8(mask >> 8), a + 8) : _mm512_setzero_si512());
     }
-    return static_cast<uint64_t>(_mm512_reduce_add_epi64(sum));
+    return sumOfLanes(sum);
 }

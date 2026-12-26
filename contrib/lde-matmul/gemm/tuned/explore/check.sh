@@ -11,7 +11,8 @@
 # threads together and always copy transposed operands first, and the "copies" shard always copies A for floats, which is otherwise only
 # done for certain row skips. With more threads than cores, they overtake each other often.
 #
-# The stress test for sharing rows runs at the same time, once with the thread sanitizer.
+# The stress test for sharing rows runs at the same time, once with the thread sanitizer, and
+# the test for repeatable results.
 #
 # GUARDED=1 puts a page that cannot be used behind every scratch buffer. Writing past the
 # end of one crashes then, instead of changing whatever comes next.
@@ -27,6 +28,7 @@ if [[ -n ${GUARDED:-} ]]; then
 fi
 "$here/run.sh" fuzz --seconds=0 >/dev/null
 "$here/run.sh" sharing 0 >/dev/null
+"$here/run.sh" repeat 0 >/dev/null
 GEMM_EXPLORE_FLAGS="${GEMM_EXPLORE_FLAGS:-} -fsanitize=thread" GEMM_EXPLORE_OUT=$GEMM_EXPLORE_OUT/tsan "$here/run.sh" sharing 0 >/dev/null
 tight=(GEMM_STRASSEN=2 GEMM_SKC=14 GEMM_SKC1=20 GEMM_SL2=6144 GEMM_SPIECE=60 GEMM_CACHED=0 GEMM_KC=24 GEMM_NC=64 GEMM_MC=30
     GEMM_L2=12288 GEMM_WKC=7 GEMM_WT=4096 GEMM_KCF=16 GEMM_NCF=64 GEMM_PIECE=40 GEMM_STRIP=4096
@@ -64,6 +66,9 @@ for kind in . tsan; do
     "$GEMM_EXPLORE_OUT/$kind/sharing" "$seconds" "$seed" >"$GEMM_EXPLORE_OUT/fuzz-$kind-$seed.log" 2>&1 &
     pids+=("$!:$kind:sharing:$seed")
 done
+seed=$((seed + 1))
+"$GEMM_EXPLORE_OUT/repeat" "$seconds" "$seed" >"$GEMM_EXPLORE_OUT/fuzz-floats-$seed.log" 2>&1 &
+pids+=("$!:floats:repeat:$seed")
 failed=0
 for entry in "${pids[@]}"; do
     IFS=: read -r pid isa max seed <<<"$entry"

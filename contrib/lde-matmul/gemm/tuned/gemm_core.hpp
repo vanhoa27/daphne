@@ -26,7 +26,10 @@ template <typename T> void tileAsStored(const Problem<T> &pr, RowShare &share, s
 template <typename T> void tile(const Problem<T> &pr, RowShare &share, size_t j0, size_t j1) {
     static const size_t SWAP = explore("GEMM_SWAP", 1); // 0 is never, 2 is always
     const size_t i0 = share.firstRow(), i1 = share.lastRow(), M = i1 - i0, N = j1 - j0;
-    const bool swap = SWAP == 1 ? (pr.transA || pr.transB) && pr.cheaperTransposed(M, N) : SWAP == 2;
+    const bool cheaper = (pr.transA || pr.transB) && pr.cheaperTransposed(share.rowsForChoice<T>(), N);
+    const bool swap = SWAP == 1 ? cheaper : SWAP == 2;
+    if (swap && share.helpsInVain<T>())
+        return;
     if (!swap || !share.keep())
         return tileAsStored(pr, share, j0, j1);
 
@@ -253,7 +256,7 @@ template <typename T, class Probe> void runThreads(const Problem<T> &pr, Probe p
     runTeams(
         teams, sharesRows<T>(pr.M, pr.N, pr.K, teams.threads()),
         [](size_t, const auto &work, RowShare &share) {
-            if (!share.helps())
+            if (!share.helps() || std::is_floating_point_v<T>)
                 tile(work.pr, share, work.left, work.right);
             else if (useAvx512())
                 avx512::packedTile(work.pr, share, work.left, work.right);
