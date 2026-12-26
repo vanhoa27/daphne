@@ -1,5 +1,67 @@
 # Tuning notes
 
+## Summary
+
+The final code is best/13. The judge measures **5.69 times the speed of v1 on one core and 7.96 times
+on 24**. Against the fastest of the other libraries, floats are 6 to 12% faster and integers 5 to 78
+times. The exception is double on 24 threads, 4% behind MKL.
+
+| products per cycle, one core | limit of the kernel | 16 | 100 | 256 | 1000 | 2048 | 4096 | 64x2048x2048 | 2048x64x2048 | 2048x2048x64 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| float | 31.9 | 15.1 | 24.4 | 28.5 | 28.8 | 27.9 | 28.3 | 22.0 | 29.0 | 27.7 |
+| double | 16.0 | 8.6 | 12.6 | 13.6 | 13.6 | 13.4 | 13.6 | 9.4 | 13.5 | 13.4 |
+| int8 | 62 | 6.9 | 35.9 | 55.1 | 59.5 | 66.7 | 67.1 | 50.4 | 53.6 | 48.3 |
+| int32 | 12.8 | 6.6 | 9.8 | 11.8 | 12.7 | 13.5 | 13.9 | 10.4 | 11.7 | 11.2 |
+| int64 | 5.3 | 3.2 | 4.4 | 4.9 | 5.3 | 5.6 | 5.8 | 4.1 | 4.9 | 4.6 |
+
+Integers get past that limit at 2048 because Strassen's algorithm saves multiplications.
+
+| ms on 24 threads, calls in a row / each after a pause | 500 | 1000 | 2048 | 4096 | 8192 |
+|---|---|---|---|---|---|
+| float | 0.19 / 0.35 | 0.70 / 1.1 | 6.3 / 8.1 | 47 / 53 | 370 / 381 |
+| double | 0.25 / 0.50 | 1.6 / 2.2 | 12.8 / 17.9 | 101 / 108 | 807 / 814 |
+| int8 | 0.08 / 0.30 | 0.36 / 0.76 | 2.8 / 3.8 | 22 / 28 | 162 / 170 |
+| int32 | 0.25 / 0.55 | 1.6 / 2.6 | 14.3 / 20.2 | 102 / 110 | 785 / 792 |
+| int64 | 0.65 / 1.0 | 4.0 / 5.3 | 32 / 40 | 236 / 243 | 1801 / 1811 |
+
+**What brought the most**
+
+1. Kernels close to the limit of the CPU. Floats: tiles of 6 rows x 4 vectors in assembly. int32 and
+   int64: Winograd's inner product, one multiplication for two products. int8: vpmaddubsw, which
+   saturates, and a cheap repair for that.
+2. Data in L2 before the kernel needs it: B is packed along its rows, and the next rows of A and C
+   are fetched at an even pace during the computation.
+3. Strassen's algorithm for integers, where all threads divide each of the smaller products. Floats
+   cannot use it, it would break the error bound that the tests check.
+4. Ways without packing for few rows, few columns, few inner indices and small products, and a table
+   of the fastest one, measured on thousands of random shapes.
+5. Threads that share the rows of C, so that nobody waits for a core that is still slow.
+
+**What is still weak**
+
+- Few rows with a large B, limited by memory: 58% of the limit for double at 64x2048x2048.
+- int8 up to 100, below 60% of the limit.
+- Flat products on 24 threads: double 1000x1000x80 reaches 70 to 80% of MKL.
+- Fewer than 10 inner indices: OpenBLAS is up to 30% faster on one core.
+
+**What I would do differently**
+
+- Time random shapes, all transposes and the other libraries from the first day on. I looked at cubes
+  without transposes for 30 hours, and did not see that a transposed A was up to 50% slower on 24
+  threads. The surveys that show such things take two minutes each.
+- Try an idea instead of estimating that it is not worth it. I put off Strassen for int8 and sharing
+  rows for a day each. They gained 16% on one core and up to 40% on 24 after a pause.
+- Never measure while something else of mine is running. It misled me several times.
+
+**Where to start reading**: `gemm_core.hpp` (the way of a product), `threads.hpp` and `share.hpp` (how
+threads divide it), `choose.hpp` (which driver computes a tile). Then the drivers: `blocked_fp.hpp`,
+`winograd.hpp` and `int8_avx512.hpp` pack, `direct.hpp`, `wide.hpp`, `few_rows.hpp` and
+`few_columns.hpp` do not, `strassen.hpp` is on top. `explore/check.sh` tests correctness in less than
+a minute (longer with an argument), `explore/regress.sh` compares the speed of two versions. Dead ends
+have the tags explore/01 to explore/14.
+
+## About these notes
+
 Search log of the tuned GEMM kernel. Machine: 2 x Xeon Gold 6126 (Skylake-SP,
 12 cores each), L1d 32 KiB, L2 1 MiB, L3 19.25 MiB per socket, GCC 14.3.
 Started Thu Dec 24 17:32 CET 2026, 36 hours.
@@ -66,6 +128,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 729e4cfc | 5.523 full | 7.899 | 1.653 | threads copy transposed operands together, which the judge does not see. v1 ran 1 to 3% slow. **best/10** |
 | bc7334dd | 5.629 full | 7.916 | 1.680 | C^T for cubes with both operands transposed, larger blocks of copied rows, findings of a review. **best/11** |
 | c3574744 | 5.610 full | 7.935 | 1.689 | better choices for transposed operands and for a long K, which the judge hardly sees. **best/12** |
+| cc0082bf | 5.693 full | 7.958 | 1.683 | a transposed A is copied by all threads only where that is faster. One core as before, the rest of that gain is scatter. **best/13** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
@@ -618,7 +681,23 @@ threads that copy their own rows are 8 to 14% faster (float 4000x600x2000 4.56 -
 times as long. Cubes did not show that, random shapes did. A transposed B alone needs no copy, it
 is packed as fast as any other. Only Strassen's algorithm needs it by rows.
 
-## MKL and double
+## Other libraries
+
+On Dec 26, 3:00, I compared random shapes with the better of MKL and OpenBLAS (AVX-512) in
+gemm_bench. This is the average speed relative to that, and the number of shapes where a library is
+more than 3% faster:
+
+| | shapes | float NN | NT | TN | TT | double NN | NT | TN | TT |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 thread, sides 8 to 2000 | 60 | 1.08, 12 | 1.30, 5 | 1.09, 17 | 1.23, 4 | 1.02, 19 | 1.24, 4 | 1.03, 21 | 1.18, 10 |
+| 1 thread, 60 to 4000 | 36 | 1.09, 4 | 1.14, 0 | 1.08, 6 | 1.13, 4 | 1.11, 1 | 1.16, 3 | 1.13, 2 | 1.16, 6 |
+| 8 threads, 60 to 5000 | 36 | 1.10, 6 | 1.33, 2 | 1.06, 11 | 1.33, 3 | 1.13, 3 | 1.19, 0 | 1.08, 8 | 1.19, 2 |
+| 24 threads, 60 to 6000 | 40 | 1.18, 4 | 1.44, 2 | 1.08, 12 | 1.33, 6 | 1.14, 6 | 1.14, 5 | 1.06, 16 | 1.14, 9 |
+
+It loses to MKL with about 1000 x 1000 x 80 on 24 threads (0.7 to 0.8), and to OpenBLAS with 9 inner
+indices (0.75 to 0.85).
+
+### MKL and double
 
 The recorded times of the judge show MKL ahead for large double products with threads. Measured in
 turns, it is 2 to 5% faster at 4096 with 4 to 8 threads and 5 to 9% with 24, while one core is 5%
