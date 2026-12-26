@@ -41,7 +41,7 @@ RESULTS = HERE / "judge-results"
 BASELINE = RESULTS / "baseline.json"
 
 # The branch that holds the agreed tests, benchmark, baseline and this script.
-LOCKED_REF = "gemm-baseline-rename"
+LOCKED_REF = "gemm-baseline-refactor"
 TUNED_DIR = "contrib/lde-matmul/gemm/tuned"
 
 TYPES = ["float", "double", "int8_t", "int32_t", "int64_t", "uint8_t", "uint32_t", "uint64_t"]
