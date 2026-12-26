@@ -65,6 +65,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 9392716b | 5.584 full | 7.876 | 1.683 | Strassen for int8 and with all threads together, threads share rows. **best/09** |
 | 729e4cfc | 5.523 full | 7.899 | 1.653 | threads copy transposed operands together, which the judge does not see. v1 ran 1 to 3% slow. **best/10** |
 | bc7334dd | 5.629 full | 7.916 | 1.680 | C^T for cubes with both operands transposed, larger blocks of copied rows, findings of a review. **best/11** |
+| c3574744 | 5.610 full | 7.935 | 1.689 | better choices for transposed operands and for a long K, which the judge hardly sees. **best/12** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
@@ -590,7 +591,7 @@ Until midnight of Dec 26 I had timed threads only with NN. With 24, TN was up to
 thread transposed the rows of A that it needed, and the threads next to each other in the grid need
 the same ones, so each row was transposed 3 to 8 times. Now all threads copy the operand together
 first, and what follows is an NN product, which shares rows and uses Strassen's algorithm. If both
-operands are transposed, or if it takes smaller copies, they compute C^T instead and copy that.
+operands are transposed, they compute C^T instead and copy that.
 
 | 24 threads, ms, before -> now | 1000 | 2048 | 4096 | 1500x3000x5000 |
 |---|---|---|---|---|
@@ -611,8 +612,9 @@ rows of a transposed A it needs, and packs a transposed B more slowly: 0.8 and 0
 fitted to 10000 timings. TN reached 0.93 of the best grid before and 0.96 with it, NT 0.94 and 0.95.
 On fresh shapes TN and NT gain 2% on average, 122x79x3675 on 8 threads 2 to 3 times.
 
-It does not pay off below 2 MiB of A, for less than 500 rows or columns, or with fewer than 4
-threads. My first version copied A whenever it was transposed, which made 3703x35x4815 take 2 to 4
+It does not pay off below 2 MiB of A, for less than 500 rows or columns, with fewer than 4 threads,
+or if A is larger than B and C: there are few columns to divide then, and since the two changes above,
+threads that copy their own rows are 8 to 14% faster (float 4000x600x2000 4.56 -> 3.92 ms). My first version copied A whenever it was transposed, which made 3703x35x4815 take 2 to 4
 times as long. Cubes did not show that, random shapes did. A transposed B alone needs no copy, it
 is packed as fast as any other. Only Strassen's algorithm needs it by rows.
 

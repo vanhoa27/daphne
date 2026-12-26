@@ -166,18 +166,21 @@ void transposeTogether(const T *src, size_t srcSkip, size_t rows, size_t cols, T
 
 // Whether all threads should first copy operands that are stored the other way round. Otherwise
 // every thread copies the rows of A that it needs, and threads next to each other in the grid
-// need the same ones. A transposed B can be packed as fast as any other, but Strassen's
+// need the same ones. That is still better if A is larger than B and C, because there are few
+// columns to divide then. A transposed B can be packed as fast as any other, but Strassen's
 // algorithm needs it by rows. The limits are from cubes of 300 to 4096 on 2 to 24 threads, and
 // from random shapes: with few rows or columns, the copies cost more than they save.
 template <typename T> bool copiesFirst(const Problem<T> &pr, size_t threads) {
     static const size_t WHEN = explore("GEMM_COPYFIRST", 1); // 0 is never, 2 is always
     if (WHEN != 1 || !(pr.transA || pr.transB))
         return (pr.transA || pr.transB) && WHEN;
-    const size_t bytesOfA = pr.M * pr.K * sizeof(T), bytesOfB = pr.K * pr.N * sizeof(T);
     if (threads < 4 || std::min(pr.M, pr.N) < 500)
         return false;
+    const size_t inA = pr.M * pr.K, inB = pr.K * pr.N, inC = pr.M * pr.N;
+    if (pr.transA && pr.transB)
+        return (inA + inB) * sizeof(T) >= 32 << 20;
     if (pr.transA)
-        return pr.transB ? bytesOfA + bytesOfB >= 32 << 20 : bytesOfA >= 2 << 20;
+        return inA * sizeof(T) >= 2 << 20 && inA <= inB + inC;
     if constexpr (std::is_integral_v<T>)
         return useAvx512() && avx512::planStrassen<T>(pr.M, pr.N, pr.K, threads).levels;
     return false;
@@ -185,17 +188,14 @@ template <typename T> bool copiesFirst(const Problem<T> &pr, size_t threads) {
 
 template <typename T, class Probe = NoProbe> void runThreads(const Problem<T> &pr, Probe probe = {});
 
-// Computes the product of operands that are stored by rows. There are two ways to get there: copy
-// what is transposed, or compute C^T = op(B)^T op(A)^T, copy whatever is transposed in that, and
-// the result. If both operands are, that is only the result. Takes the one with the smaller
-// copies. Large products are computed in parts, so that these do not take too much memory.
+// Copies what is transposed, and computes the product of operands that are stored by rows. If both
+// are transposed, C^T = op(B)^T op(A)^T is such a product, and only the result has to be copied.
+// Large products are computed in parts, so that the copies do not take too much memory.
 template <typename T, class Probe> void runWithCopies(const Problem<T> &pr, size_t threads, Probe probe) {
     static constinit thread_local Scratch copyOfA, copyOfB, copyOfC;
     static const size_t MOST = explore("GEMM_COPYBYTES", size_t(160) << 20) / sizeof(T);
     const auto partOf = [](size_t n, size_t others) { return evenPart(n, std::max(MOST / others, size_t(64))); };
-    const double inA = double(pr.M) * pr.K, inB = double(pr.K) * pr.N, inC = double(pr.M) * pr.N;
-    // Not for A B^T: seen from the other side, that is the same problem again.
-    if (pr.transA && inC + (pr.transB ? 0 : inB) < inA + (pr.transB ? inB : 0)) {
+    if (pr.transA && pr.transB && pr.M * pr.N < (pr.M + pr.N) * pr.K) {
         const size_t skip = rowSkipFor<T>(pr.M), cols = partOf(pr.N, skip);
         T *result = copyOfC.get<T>(cols * skip);
         for (size_t j = 0; j < pr.N; j += cols) {
