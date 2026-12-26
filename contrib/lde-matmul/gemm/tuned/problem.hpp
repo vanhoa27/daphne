@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <type_traits>
 
 namespace gemm_tuned {
 
@@ -37,8 +38,13 @@ template <typename T> struct Problem {
     bool cheaperTransposed(size_t m, size_t n) const {
         const double inA = double(m) * K, inB = double(n) * K, inC = double(m) * n;
         const double perC = sizeof(T) == 1 || ldc * sizeof(T) % 4096 == 0 ? 1 : 0.9;
-        const double here = (transA ? 1.2 * inA : 0) + (transB ? 0.8 : 1) * inB;
-        const double there = (transB ? 0 : 1.2 * inB) + (transA ? 1 : 0.8) * inA + perC * inC;
+        // Kernels compute whole vectors of columns, which are rows on the other side. So many
+        // products take as long as packing an element.
+        constexpr size_t W = sizeof(T) == 1 ? 16 : 64 / sizeof(T);
+        constexpr double PRODUCTS = std::is_floating_point_v<T> ? 40 : 25;
+        const auto lost = [&](size_t rows, size_t cols) { return double((W - cols % W) % W) * rows * K / PRODUCTS; };
+        const double here = (transA ? 1.2 * inA : 0) + (transB ? 0.8 : 1) * inB + lost(m, n);
+        const double there = (transB ? 0 : 1.2 * inB) + (transA ? 1 : 0.8) * inA + perC * inC + lost(n, m);
         return there < here;
     }
 };

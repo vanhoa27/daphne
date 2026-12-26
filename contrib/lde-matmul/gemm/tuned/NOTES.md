@@ -64,6 +64,7 @@ With many cores busy, 512-bit code clocks lower (explore/allcore.cpp):
 | 11cc8d4f | 5.500 full | 7.314 | 1.723 | direct driver fetches B ahead, new driver table. v1 itself ran 2% slow. **best/08** |
 | 9392716b | 5.584 full | 7.876 | 1.683 | Strassen for int8 and with all threads together, threads share rows. **best/09** |
 | 729e4cfc | 5.523 full | 7.899 | 1.653 | threads copy transposed operands together, which the judge does not see. v1 ran 1 to 3% slow. **best/10** |
+| bc7334dd | 5.629 full | 7.916 | 1.680 | C^T for cubes with both operands transposed, larger blocks of copied rows, findings of a review. **best/11** |
 
 The one-core scores of b6517374 and a4ede57e suffer from a lower clock. Counted in cycles, best/05 is
 3.0% faster than best/04 on the judge's own shapes: int32 8.0%, double 3.9%, float 2.8%,
@@ -135,6 +136,12 @@ score is not tuned.
   int8 10-40%. For squares with both transposed, the estimate was an exact tie and took the usual
   way. The other one is 1 to 5% faster since its pieces may have 4200 rows and columns instead of
   1024 (Dec 26), but not for int8, and not if rows of C are a multiple of 4 KiB apart.
+- **Counting wasted columns when choosing the transposed product** (Dec 26). Kernels compute whole
+  vectors of columns. If B is transposed and there are few rows, C^T looked cheaper because less is
+  copied, but 50 rows are 50 columns there, and the kernel computes 64. For int8 this and packing
+  bytes 64 x 16 at a time: 50x662x175 33.7 -> 41.3 p/c, 65x247x191 31.6 -> 42.4, int32 the same shape
+  8.5 -> 10.1. A survey of random shapes with all transposes had shown these cases at half to two
+  thirds of the speed of NN. In a profile it was the kernel that took longer, not the copies.
 - **Large transposed copies are fetched for writing first**: every store goes to another row, which
   no prefetcher follows. 5.3 -> 3.3 cycles per element for 8 bytes at 1000. Copies that stay in L2
   lose 7%.

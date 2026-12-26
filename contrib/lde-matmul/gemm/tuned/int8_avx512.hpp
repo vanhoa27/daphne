@@ -224,6 +224,57 @@ inline void transposeBytes(const uint8_t *src, size_t stride, size_t rows, size_
                              std::min<size_t>(16, cols - j), dst + j * dstStride + i, dstStride);
 }
 
+// The same for up to 64 x 16 bytes, four tiles in the four lanes of a vector, with a quarter of the
+// shuffles. For packing. To copy large operands it is 1 to 2% slower, because 64 rows are more
+// streams than the hardware prefetcher follows.
+inline void transposeBytes64(const uint8_t *src, size_t stride, size_t rows, size_t cols, uint8_t *dst,
+                             size_t dstStride) {
+    __m512i r[16], t[16];
+    const __mmask16 columns = __mmask16(0xFFFFu >> (16 - cols));
+    // Row i + 16 * lane goes to that lane.
+    const auto gather = [&](const auto &row) __attribute__((always_inline, target(TARGET_ISA))) {
+#pragma GCC unroll 16
+        for (size_t i = 0; i < 16; ++i) {
+            __m512i x = _mm512_castsi128_si512(row(i));
+            x = _mm512_inserti32x4(x, row(i + 16), 1);
+            x = _mm512_inserti32x4(x, row(i + 32), 2);
+            r[i] = _mm512_inserti32x4(x, row(i + 48), 3);
+        }
+    };
+    // Inserting from memory takes no shuffle, but it cannot be masked.
+    if (rows == 64 && cols == 16)
+        gather([&](size_t i) __attribute__((always_inline, target(TARGET_ISA))) {
+            return _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + i * stride));
+        });
+    else
+        gather([&](size_t i) __attribute__((always_inline, target(TARGET_ISA))) {
+            return i < rows ? _mm_maskz_loadu_epi8(columns, src + i * stride) : _mm_setzero_si128();
+        });
+#pragma GCC unroll 8
+    for (int i = 0; i < 8; ++i) {
+        t[2 * i] = _mm512_unpacklo_epi8(r[i], r[i + 8]);
+        t[2 * i + 1] = _mm512_unpackhi_epi8(r[i], r[i + 8]);
+    }
+#pragma GCC unroll 8
+    for (int i = 0; i < 8; ++i) {
+        r[2 * i] = _mm512_unpacklo_epi8(t[i], t[i + 8]);
+        r[2 * i + 1] = _mm512_unpackhi_epi8(t[i], t[i + 8]);
+    }
+#pragma GCC unroll 8
+    for (int i = 0; i < 8; ++i) {
+        t[2 * i] = _mm512_unpacklo_epi8(r[i], r[i + 8]);
+        t[2 * i + 1] = _mm512_unpackhi_epi8(r[i], r[i + 8]);
+    }
+#pragma GCC unroll 8
+    for (int i = 0; i < 8; ++i) {
+        r[2 * i] = _mm512_unpacklo_epi8(t[i], t[i + 8]);
+        r[2 * i + 1] = _mm512_unpackhi_epi8(t[i], t[i + 8]);
+    }
+    const __mmask64 written = firstBytes(rows);
+    for (size_t i = 0; i < cols; ++i)
+        _mm512_mask_storeu_epi8(dst + i * dstStride, written, r[i]);
+}
+
 // Interleaves the 16 bytes of lane v of four rows, for a narrow panel.
 inline __m512i interleaveLane(const __m512i (&r)[4], int v) {
     const auto lane = [v](__m512i x) __attribute__((target("avx512f"))) {
@@ -311,7 +362,7 @@ inline void packInt8Block(const Problem<uint8_t> &pr, size_t p0, size_t kc, size
         for (size_t p = 0; p < kc; p += 16) {
             // Rows of zeros beyond the end, but whatever was there before in
             // columns beyond the end.
-            transposeBytes(pr.b(p0 + p, jc + j), pr.ldb, cols, std::min<size_t>(16, kc - p), rows[0], 64);
+            transposeBytes64(pr.b(p0 + p, jc + j), pr.ldb, cols, std::min<size_t>(16, kc - p), rows[0], 64);
             for (size_t half = 0; half < 16 && p + half < kc; half += 8) {
                 const size_t depth = std::min<size_t>(8, kc - p - half);
 #pragma GCC unroll 8
