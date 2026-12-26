@@ -602,6 +602,10 @@ operands are transposed, or if it takes smaller copies, they compute C^T instead
 | int8 TN | 0.40 -> 0.40 | 3.42 -> 3.05 | 24.7 -> 23.0 | 8.9 -> 8.4 |
 | int64 TT | 4.1 -> 5.5 | 35.0 -> 34.1 | 262 -> 242 | 91 -> 88 |
 
+Where threads still copy their own rows of A^T, they take a short piece out of every stored row. The
+copy fetched 512 bytes ahead along the row, which belongs to the next thread. Now it fetches the same
+columns 8 or 16 rows further: double 2167x127x2364 2.24 -> 1.83 ms, 285x1533x960 0.91 -> 0.84.
+
 It does not pay off below 2 MiB of A, for less than 500 rows or columns, or with fewer than 4
 threads. My first version copied A whenever it was transposed, which made 3703x35x4815 take 2 to 4
 times as long. Cubes did not show that, random shapes did. A transposed B alone needs no copy, it
