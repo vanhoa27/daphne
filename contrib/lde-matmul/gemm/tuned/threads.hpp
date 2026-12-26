@@ -50,7 +50,10 @@ struct ThreadGrid {
 // 230 random shapes of 3e5 to 1.5e10 products and squares of 64 to 4096, each divided in 16
 // to 30 ways among up to 24 threads. The choice reaches 97% of the best way for small shapes
 // of floats, 93% of doubles, and 94 to 98% for the others, on average.
-template <typename T> ThreadGrid estimateGrid(size_t most, size_t M, size_t N, size_t K) {
+//
+// The costs of transposed operands are fitted to 10000 more timings on 8 and 24 threads.
+template <typename T>
+ThreadGrid estimateGrid(size_t most, size_t M, size_t N, size_t K, bool transA = false, bool transB = false) {
     static const size_t ROWS = explore("GEMM_ROWS", 0), THREADS = explore("GEMM_THREADS", 0);
     static const size_t DEPTHS = explore("GEMM_DEPTHS", 1);
     if (THREADS || ROWS || DEPTHS > 1) {
@@ -80,12 +83,13 @@ template <typename T> ThreadGrid estimateGrid(size_t most, size_t M, size_t N, s
         // From memory it takes longer, but threads that need the same bytes at about the
         // same time share the cost.
         const double far = full * full / (1 + full * full);
-        const double perA = 0.05 + far * (0.16 + 3.4 / c);
+        // A thread copies the rows of a transposed A that it needs, whoever else does so.
+        const double perA = 0.05 + far * (0.16 + 3.4 / c) + (transA ? 0.8 : 0);
         // A small part of B stays in L2 from one call to the next, or needs no packing.
         // Nothing is computed while B is packed, which hurts the fast float kernels most.
         const bool smallB = cols * depth * BYTES <= 250 << 10;
-        const double perB =
-            (std::is_floating_point_v<T> ? (smallB ? 0.014 : 0.26) : (smallB ? 0.13 : 0.18)) + far * 3.7 / r;
+        const double perB = (std::is_floating_point_v<T> ? (smallB ? 0.014 : 0.26) : (smallB ? 0.13 : 0.18)) +
+                            far * 3.7 / r + (transB ? 0.3 : 0);
         // C is loaded again for every further block of inner indices. Then copies are added.
         const double perC = 0.09 + 0.4 * std::max(0.0, depth / 384 - 1) + (d > 1 ? 1.4 : 0);
         // The hardware prefetcher runs past the end of a row into the columns of the next
@@ -136,15 +140,21 @@ template <typename T> ThreadGrid estimateGrid(size_t most, size_t M, size_t N, s
 
 // Estimating takes about a microsecond, a third of the time of the smallest products that
 // use threads. Programs tend to multiply the same shape many times.
-template <typename T> ThreadGrid chooseGrid(size_t most, size_t M, size_t N, size_t K) {
-    struct Choice {
+template <typename T>
+ThreadGrid chooseGrid(size_t most, size_t M, size_t N, size_t K, bool transA = false, bool transB = false) {
+    struct Call {
         size_t most, M, N, K;
-        ThreadGrid grid;
+        bool transA, transB;
+        bool operator==(const Call &) const = default;
     };
-    static thread_local Choice last{0, 0, 0, 0, {1, 1}};
-    if (last.most != most || last.M != M || last.N != N || last.K != K)
-        last = {most, M, N, K, estimateGrid<T>(most > 1 ? std::min(most, coresAvailable()) : 1, M, N, K)};
-    return last.grid;
+    static thread_local Call last{};
+    static thread_local ThreadGrid grid{1, 1};
+    const Call call{most, M, N, K, transA, transB};
+    if (!(call == last)) {
+        grid = estimateGrid<T>(most > 1 ? std::min(most, coresAvailable()) : 1, M, N, K, transA, transB);
+        last = call;
+    }
+    return grid;
 }
 
 // Whether threads share rows, see share.hpp. Products of less than some 40 us per thread are over

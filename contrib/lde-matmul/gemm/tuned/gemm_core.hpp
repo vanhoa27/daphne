@@ -248,7 +248,7 @@ template <typename T, class Probe> void runThreads(const Problem<T> &pr, Probe p
     if constexpr (std::is_integral_v<T>)
         if (runStrassen(pr, probe))
             return;
-    const Teams<T> teams(pr, chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K));
+    const Teams<T> teams(pr, chooseGrid<T>(omp_get_max_threads(), pr.M, pr.N, pr.K, pr.transA, pr.transB));
     if (teams.threads() == 1)
         return runAlone(pr);
     if (copiesFirst(pr, teams.threads()))

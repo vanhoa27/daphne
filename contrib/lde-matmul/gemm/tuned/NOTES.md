@@ -427,9 +427,9 @@ vectors. `fastest.hpp` is a table for that, measured on 4000 random shapes per t
 
 At the end (Dec 26) I timed the choice against all drivers, on both sides of the product, for 70
 random shapes per type and transpose with sides of 4 to 4000. It reaches 0.96 to 0.99 of the best one,
-which includes some luck of the best of ten timings. What is left are mostly 7 to 10 inner indices,
-where the stream driver is 10% faster for floats already from 0.4 MB of C on, and integers with 17
-columns, where C^T would be 20 to 30% faster even if nothing is transposed.
+which includes some luck of the best of ten timings: the stream driver seemed 10% faster for floats
+with 7 to 10 inner indices, but on 340 more shapes it was not. What is left are integers with 17
+columns and few inner indices, where C^T would be 20 to 30% faster even if nothing is transposed.
 
 What I learned about measuring:
 
@@ -605,6 +605,11 @@ operands are transposed, or if it takes smaller copies, they compute C^T instead
 Where threads still copy their own rows of A^T, they take a short piece out of every stored row. The
 copy fetched 512 bytes ahead along the row, which belongs to the next thread. Now it fetches the same
 columns 8 or 16 rows further: double 2167x127x2364 2.24 -> 1.83 ms, 285x1533x960 0.91 -> 0.84.
+
+For those shapes, the estimate for the grid knows since Dec 26, 3:00, that every thread copies the
+rows of a transposed A it needs, and packs a transposed B more slowly: 0.8 and 0.3 cycles per byte,
+fitted to 10000 timings. TN reached 0.93 of the best grid before and 0.96 with it, NT 0.94 and 0.95.
+On fresh shapes TN and NT gain 2% on average, 122x79x3675 on 8 threads 2 to 3 times.
 
 It does not pay off below 2 MiB of A, for less than 500 rows or columns, or with fewer than 4
 threads. My first version copied A whenever it was transposed, which made 3703x35x4815 take 2 to 4
