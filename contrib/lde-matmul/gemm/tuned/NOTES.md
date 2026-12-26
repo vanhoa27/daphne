@@ -147,6 +147,9 @@ score is not tuned.
   134x20x3785 did 5.0 p/c that way, and 10.1 with B packed. On random shapes with 4 to 300 rows and
   columns and 300 to 4000 inner indices: double +23%, float +6 to 9%. Both rules for dot products
   are in `dots.hpp` now, because the choice of the transposed product needs them as well.
+- **Dot products in blocks of rows** (Dec 26). They take up to 8 columns at a time. With 9, all of A
+  was read twice, from memory if it is large. Now 256 KiB of rows stay in L2 for all columns: float
+  1409x9x3814 6.6 -> 8.9 p/c, 3000x9x700 9.2 -> 11.2, int8 1409x24x3814 34.4 -> 37.7.
 - **Large transposed copies are fetched for writing first**: every store goes to another row, which
   no prefetcher follows. 5.3 -> 3.3 cycles per element for 8 bytes at 1000. Copies that stay in L2
   lose 7%.
@@ -421,6 +424,12 @@ vectors. `fastest.hpp` is a table for that, measured on 4000 random shapes per t
 |---|---|---|---|---|
 | rules before | 0.949 | 0.957 | 0.957 | 0.967 |
 | table | 0.983 | 0.982 | 0.990 | 0.992 |
+
+At the end (Dec 26) I timed the choice against all drivers, on both sides of the product, for 70
+random shapes per type and transpose with sides of 4 to 4000. It reaches 0.96 to 0.99 of the best one,
+which includes some luck of the best of ten timings. What is left are mostly 7 to 10 inner indices,
+where the stream driver is 10% faster for floats already from 0.4 MB of C on, and integers with 17
+columns, where C^T would be 20 to 30% faster even if nothing is transposed.
 
 What I learned about measuring:
 

@@ -311,13 +311,19 @@ template <typename T> void fewColumns(const Problem<T> &pr, size_t i0, size_t i1
         }
         const size_t tiles = divUp(i1 - i0, mrMax);
         const EvenCut heights(i1 - i0, tiles);
-        // A tile loads more of B than of A, so a group of columns stays in L1.
-        for (size_t g = 0; g < groups; ++g)
-            for (size_t r = 0, i = i0; r < tiles; ++r) {
-                const size_t mr = heights[r];
-                DotKernels<T>::table[columnOf(g + 1) - columnOf(g) - 1][mr - 1](
-                    kc, pr.a(i, p0), pr.lda, packedOf(g), pr.c(i, j0 + columnOf(g)), pr.ldc, p0 != 0);
-                i += mr;
+        // Every group of columns needs all rows of A. So many of them stay in L2 for the next group.
+        static const size_t ROWS = explore("GEMM_DOTROWS", 256 << 10) / sizeof(T);
+        const size_t tilesAtOnce = groups == 1 ? tiles : std::max(divide(ROWS, kc * mrMax), size_t(1));
+        for (size_t first = 0, top = i0, bottom = i0; first < tiles; first += tilesAtOnce, top = bottom)
+            // A tile loads more of B than of A, so a group of columns stays in L1.
+            for (size_t g = 0; g < groups; ++g) {
+                bottom = top;
+                for (size_t r = first; r < std::min(first + tilesAtOnce, tiles); ++r) {
+                    const size_t mr = heights[r];
+                    DotKernels<T>::table[columnOf(g + 1) - columnOf(g) - 1][mr - 1](
+                        kc, pr.a(bottom, p0), pr.lda, packedOf(g), pr.c(bottom, j0 + columnOf(g)), pr.ldc, p0 != 0);
+                    bottom += mr;
+                }
             }
     }
 }
