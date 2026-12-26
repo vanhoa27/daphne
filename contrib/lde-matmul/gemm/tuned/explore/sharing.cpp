@@ -14,7 +14,7 @@
 #include <thread>
 #include <vector>
 
-#include "share.hpp"
+#include "threads/share.hpp"
 
 using namespace gemm_tuned;
 

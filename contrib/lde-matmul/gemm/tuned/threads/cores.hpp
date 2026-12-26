@@ -12,7 +12,7 @@
 #include <sched.h>
 #include <vector>
 
-#include "tuning.hpp"
+#include "../core/tuning.hpp"
 
 namespace gemm_tuned {
 

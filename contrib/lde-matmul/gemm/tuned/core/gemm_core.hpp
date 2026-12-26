@@ -9,12 +9,12 @@
 #include <omp.h>
 #include <type_traits>
 
-#include "avx2.hpp"
-#include "avx512.hpp"
+#include "../simd/avx2.hpp"
+#include "../simd/avx512.hpp"
 #include "isa.hpp"
 #include "problem.hpp"
-#include "share.hpp"
-#include "threads.hpp"
+#include "../threads/share.hpp"
+#include "../threads/threads.hpp"
 
 namespace gemm_tuned {
 

@@ -8,9 +8,9 @@
 #include <type_traits>
 
 #include "cores.hpp"
-#include "memory.hpp"
-#include "problem.hpp"
-#include "tuning.hpp"
+#include "../memory/memory.hpp"
+#include "../core/problem.hpp"
+#include "../core/tuning.hpp"
 
 namespace gemm_tuned {
 

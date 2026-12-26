@@ -5,7 +5,7 @@
 
 #include <stdexcept>
 
-#include "gemm_core.hpp"
+#include "core/gemm_core.hpp"
 
 namespace gemm_tuned {
 

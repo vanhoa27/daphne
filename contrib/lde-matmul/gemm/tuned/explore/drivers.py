@@ -6,7 +6,7 @@ loses the least against the best one, summed over the group.
 The shapes are random. A grid of round numbers hides that some drivers are only fast
 for depths or rows that fill whole registers.
 
-  ./drivers.py > ../fastest.hpp
+  ./drivers.py > ../core/fastest.hpp
   ./drivers.py f32 i32              only for these types
   KEEP=dir ./drivers.py             keeps the times in dir and measures only what is missing
   ./drivers.py --check f32 7        how good the present choice is, on 7 x 40 random shapes

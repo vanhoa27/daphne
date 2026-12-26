@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <vector>
 
-#include "gemm_core.hpp"
+#include "core/gemm_core.hpp"
 
 namespace {
 

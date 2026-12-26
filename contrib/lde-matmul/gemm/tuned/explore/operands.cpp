@@ -3,7 +3,7 @@
 // executes the same instructions.
 //
 //   PIN=11 ./run.sh operands [types [shapes]]
-#include "gemm_core.hpp"
+#include "core/gemm_core.hpp"
 #include <asm/unistd.h>
 #include <cstdio>
 #include <cstdlib>

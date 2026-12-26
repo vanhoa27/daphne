@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <type_traits>
 
-#include "memory.hpp"
+#include "../memory/memory.hpp"
 
 namespace gemm_tuned {
 

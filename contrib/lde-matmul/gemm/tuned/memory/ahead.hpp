@@ -5,7 +5,7 @@
 #include <immintrin.h>
 
 #include "memory.hpp"
-#include "tuning.hpp"
+#include "../core/tuning.hpp"
 
 namespace gemm_tuned {
 

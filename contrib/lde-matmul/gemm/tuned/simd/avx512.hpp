@@ -8,12 +8,12 @@
 #include <numeric>
 #include <utility>
 
-#include "ahead.hpp"
-#include "memory.hpp"
-#include "problem.hpp"
-#include "share.hpp"
-#include "strassen_table.hpp"
-#include "tuning.hpp"
+#include "../memory/ahead.hpp"
+#include "../memory/memory.hpp"
+#include "../core/problem.hpp"
+#include "../threads/share.hpp"
+#include "../integer/strassen_table.hpp"
+#include "../core/tuning.hpp"
 
 // Everything between the pragmas may use AVX-512, and nothing outside does, so
 // the library still loads and runs on a CPU without it.
@@ -41,42 +41,42 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "simd_avx512.hpp"
 
-#include "copy.hpp"
+#include "../memory/copy.hpp"
 
-#include "winograd_loop_avx512.hpp"
+#include "../integer/winograd_loop_avx512.hpp"
 
-#include "few_rows.hpp"
+#include "../shapes/few_rows.hpp"
 
-#include "winograd.hpp"
+#include "../integer/winograd.hpp"
 
-#include "wide.hpp"
+#include "../shapes/wide.hpp"
 
-#include "fp_tile_avx512.hpp"
+#include "../float/fp_tile_avx512.hpp"
 
-#include "fp_tall_avx512.hpp"
+#include "../float/fp_tall_avx512.hpp"
 
-#include "blocked_fp.hpp"
+#include "../float/blocked_fp.hpp"
 
-#include "int8_avx512.hpp"
+#include "../integer/int8_avx512.hpp"
 
-#include "strassen.hpp"
+#include "../integer/strassen.hpp"
 
-#include "strassen_bytes.hpp"
+#include "../integer/strassen_bytes.hpp"
 
-#include "few_columns.hpp"
+#include "../shapes/few_columns.hpp"
 
 inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, size_t cols, uint8_t *dst,
                              size_t dstSkip) {
     transposeBytes(src, srcSkip, rows, cols, dst, dstSkip);
 }
 
-#include "fp_direct_avx512.hpp"
+#include "../shapes/fp_direct_avx512.hpp"
 
-#include "direct.hpp"
+#include "../shapes/direct.hpp"
 
-#include "short_integers.hpp"
+#include "../integer/short_integers.hpp"
 
-#include "choose.hpp"
+#include "../core/choose.hpp"
 
 #undef TARGET_ISA
 

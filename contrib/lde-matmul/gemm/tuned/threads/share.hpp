@@ -9,8 +9,8 @@
 #include <sched.h>
 #include <type_traits>
 
-#include "memory.hpp"
-#include "tuning.hpp"
+#include "../memory/memory.hpp"
+#include "../core/tuning.hpp"
 
 namespace gemm_tuned {
 

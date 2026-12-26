@@ -7,12 +7,12 @@
 #include <numeric>
 #include <utility>
 
-#include "ahead.hpp"
-#include "memory.hpp"
-#include "problem.hpp"
-#include "share.hpp"
-#include "strassen_table.hpp"
-#include "tuning.hpp"
+#include "../memory/ahead.hpp"
+#include "../memory/memory.hpp"
+#include "../core/problem.hpp"
+#include "../threads/share.hpp"
+#include "../integer/strassen_table.hpp"
+#include "../core/tuning.hpp"
 
 namespace gemm_tuned::avx2 {
 
@@ -30,19 +30,19 @@ template <typename T> constexpr Blocking INT_BLOCKING = {512, 1024 / sizeof(T)};
 
 #include "simd_avx2.hpp"
 
-#include "copy.hpp"
+#include "../memory/copy.hpp"
 
-#include "few_rows.hpp"
+#include "../shapes/few_rows.hpp"
 
-#include "fp_tile_avx2.hpp"
+#include "../float/fp_tile_avx2.hpp"
 
-#include "blocked_fp.hpp"
+#include "../float/blocked_fp.hpp"
 
-#include "winograd.hpp"
+#include "../integer/winograd.hpp"
 
-#include "strassen.hpp"
+#include "../integer/strassen.hpp"
 
-#include "int8_avx2.hpp"
+#include "../integer/int8_avx2.hpp"
 
 inline void transposeExactly(const uint8_t *src, size_t srcSkip, size_t rows, size_t cols, uint8_t *dst,
                              size_t dstSkip) {
