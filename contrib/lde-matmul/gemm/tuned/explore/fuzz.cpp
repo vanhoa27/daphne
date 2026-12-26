@@ -3,7 +3,11 @@
 // range. Operands end right before an unmapped page, so that reading past the
 // end crashes, and the gaps between the rows of C must keep their contents.
 //
-//   ./run.sh fuzz [--seconds=60] [--seed=1] [--max=200] [--types=f32,i8]
+// Large products are checked by multiplying both sides with 12 random vectors: C x = A (B x).
+// That is exact for integers, and each vector finds a mistake with a chance of at least 1/2. For
+// float it only finds what is large compared to the rounding of a whole row.
+//
+//   ./run.sh fuzz [--seconds=60] [--seed=1] [--min=1] [--max=200] [--types=f32,i8]
 
 #include <algorithm>
 #include <chrono>
@@ -61,7 +65,12 @@ template <typename T> T randomValue() {
         return below(4) == 0 ? (below(2) ? std::numeric_limits<T>::min() : std::numeric_limits<T>::max()) : T(rng());
 }
 
+// Sides of at least so many are all equally likely.
+size_t min = 1;
+
 size_t randomDim(size_t max) {
+    if (min > 1)
+        return min + below(max - min + 1);
     switch (below(5)) {
     case 0:
         return 1 + below(std::min<size_t>(max, 8));
@@ -72,6 +81,45 @@ size_t randomDim(size_t max) {
     default:
         return 1 + below(max);
     }
+}
+
+// Whether C x = A (B x) for some random vectors x.
+template <typename T> bool checkByVectors(const gemm_tuned::Problem<T> &pr) {
+    using Wide = std::conditional_t<std::is_floating_point_v<T>, double, uint64_t>;
+    std::vector<Wide> x(pr.N), y(pr.K), size(pr.K);
+    for (int vector = 0; vector < 12; ++vector) {
+        for (Wide &element : x)
+            element = std::is_floating_point_v<T> ? Wide(below(2)) * 2 - 1 : Wide(rng());
+        for (size_t p = 0; p < pr.K; ++p) {
+            Wide sum = 0, most = 0;
+            for (size_t j = 0; j < pr.N; ++j) {
+                const Wide product = Wide(*pr.b(p, j)) * x[j];
+                sum += product;
+                if constexpr (std::is_floating_point_v<T>)
+                    most += std::abs(product);
+            }
+            y[p] = sum;
+            size[p] = most;
+        }
+        for (size_t i = 0; i < pr.M; ++i) {
+            Wide left = 0, right = 0, most = 0;
+            for (size_t j = 0; j < pr.N; ++j)
+                left += Wide(*pr.c(i, j)) * x[j];
+            for (size_t p = 0; p < pr.K; ++p) {
+                right += Wide(*pr.a(i, p)) * y[p];
+                if constexpr (std::is_floating_point_v<T>)
+                    most += std::abs(Wide(*pr.a(i, p))) * size[p];
+            }
+            bool ok;
+            if constexpr (std::is_floating_point_v<T>)
+                ok = std::abs(left - right) <= 2 * (pr.K + 2) * std::numeric_limits<T>::epsilon() * most;
+            else
+                ok = T(left) == T(right);
+            if (!ok)
+                return false;
+        }
+    }
+    return true;
 }
 
 template <typename T> bool check(size_t max, const char *type) {
@@ -110,6 +158,17 @@ template <typename T> bool check(size_t max, const char *type) {
 #pragma omp parallel num_threads(2)
 #pragma omp single
         gemm_tuned::run(problem);
+    }
+
+    if (M * N * K > 200000000) {
+        bool ok = checkByVectors(problem);
+        for (size_t i = 0; i + 1 < M; ++i)
+            for (size_t j = N; j < ldc; ++j)
+                ok = ok && std::memcmp(&c.data[i * ldc + j], &filler, sizeof(T)) == 0;
+        if (!ok)
+            std::printf("WRONG %s M=%zu N=%zu K=%zu ta=%d tb=%d lda=%zu ldb=%zu ldc=%zu threads=%d\n", type, M, N, K,
+                        ta, tb, lda, ldb, ldc, threads);
+        return ok;
     }
 
     std::vector<Wide> row(N), mag(N);
@@ -162,6 +221,8 @@ int main(int argc, char **argv) {
             seed = std::stoull(value);
         else if (arg.starts_with("--max="))
             max = std::stoull(value);
+        else if (arg.starts_with("--min="))
+            min = std::stoull(value);
         else if (arg.starts_with("--types="))
             types = value;
         else
